@@ -106,12 +106,13 @@ export default function StaffClockPage() {
     finally { setBusy(false); }
   }
 
-  function openAdminShift(row) {
+  function openAdminShift(row, choosePay = false) {
     setError('');
     const date = vnMonth() === month ? localStamp(Date.now()).slice(0, 10) : month + '-01';
     setAdminShift({ id: row?.id, teacherId: row?.teacher_id ?? '', teacher: row?.teacher,
       start: row ? localStamp(row.started_ms) : date + 'T08:00', end: row ? localStamp(row.ended_ms) : date + 'T11:30',
-      rest: row?.rest_minutes ?? 0, reason: '', payUnit: row?.payUnit ?? 'default',
+      rest: row?.rest_minutes ?? 0, reason: '', payUnit: row?.payUnit ?? (choosePay ? 'period' : 'default'),
+      choosePay,
       payRate: row?.payRate ?? '', payPeriods: row?.payPeriods || 1 });
   }
   async function saveAdminShift(event) {
@@ -163,6 +164,8 @@ export default function StaffClockPage() {
               onClick={() => setPhotoEvent(item)}>Yêu cầu thay {item.label}</Button>)}
             {row.teacher_id === data.viewerId && <Button size="sm" variant="outline-secondary" onClick={() => setCorrectionShift(row)}>Đề nghị sửa</Button>}
             {data.admin && <Button size="sm" variant="outline-primary" onClick={() => openAdminShift(row)}>Sửa chấm công</Button>}
+            {data.admin && row.ended_ms != null && <Button size="sm" variant="outline-primary"
+              onClick={() => openAdminShift(row, true)}>Chọn giờ / tiết và đơn giá</Button>}
             {row.payUnit && <span>{row.payUnit === 'hour' ? 'Theo giờ' : 'Theo tiết'} · {Number(row.payAmount).toLocaleString('vi-VN')} ₫</span>}
             {data.admin && !row.payUnit && row.ended_ms != null && <Button size="sm" variant="outline-primary" onClick={() => {
               setError(''); setRateEdit({ id: row.id, mode: row.rateMode || 'default', rate: row.rateOverride ?? '', note: row.rateNote || '',
@@ -177,7 +180,8 @@ export default function StaffClockPage() {
     </>}
     <Modal centered show={Boolean(adminShift)} onHide={() => { if (!busy) setAdminShift(null); }}>
       {adminShift && <Form onSubmit={saveAdminShift}>
-        <Modal.Header closeButton={!busy}><Modal.Title>{adminShift.id ? 'Sửa chấm công' : 'Chấm công bổ sung'}</Modal.Title></Modal.Header>
+        <Modal.Header closeButton={!busy}><Modal.Title>{adminShift.choosePay ? 'Chọn cách tính công cho ca'
+          : adminShift.id ? 'Sửa chấm công' : 'Chấm công bổ sung'}</Modal.Title></Modal.Header>
         <Modal.Body>
           {error && <Alert role="alert" variant="danger">{error}</Alert>}
           <fieldset disabled={busy}>
@@ -194,11 +198,11 @@ export default function StaffClockPage() {
             <Form.Group controlId="admin-clock-rest" className="mb-2"><Form.Label>Phút nghỉ không lương</Form.Label>
               <Form.Control required type="number" min={0} max={720} step={15} value={adminShift.rest} onChange={adminField('rest')} /></Form.Group>
             <Form.Group controlId="admin-clock-pay-unit" className="mb-2"><Form.Label>Cách tính lương của ca</Form.Label>
-              <Form.Select value={adminShift.payUnit} onChange={adminField('payUnit')}>
+              <Form.Select autoFocus={adminShift.choosePay} value={adminShift.payUnit} onChange={adminField('payUnit')}>
                 <option value="default">Mặc định theo kỳ lương</option>
                 <option value="hour">Theo giờ</option><option value="period">Theo tiết</option>
               </Form.Select>
-              <Form.Text>Đơn giá riêng được tính một lần trên phiếu lương, tách khỏi công tính theo mặc định.</Form.Text>
+              <Form.Text>Nếu chọn theo tiết, chỉ tính số tiết × đơn giá; không tính thêm giờ vào/ra của ca này và không cần ghi công dạy lần nữa.</Form.Text>
             </Form.Group>
             {adminShift.payUnit !== 'default' && <Form.Group controlId="admin-clock-pay-rate" className="mb-2">
               <Form.Label>{adminShift.payUnit === 'hour' ? 'Đơn giá mỗi giờ (VND)' : 'Đơn giá mỗi tiết (VND)'}</Form.Label>

@@ -264,6 +264,8 @@ test('MySQL: duyệt công theo tiết, không xem chéo và không chấm trùn
     assert.equal((await pay(admin, '/draft/3/2025-02/basis', hourly, 'PUT'))[0], 200);
     const [, manualDraft] = await pay(admin, '?month=2025-02');
     assert.equal(manualDraft.drafts.find((row) => row.teacherId === b.id).amount, 190000);
+    assert.equal(manualDraft.drafts.find((row) => row.teacherId === b.id).manualPeriods, 2);
+    assert.equal(manualDraft.drafts.find((row) => row.teacherId === b.id).periods, 2);
     assert.equal((await pool.query('SELECT COUNT(*) AS n FROM staff_clock_admin_changes WHERE shift_id=?', [addedRow.id]))[0][0].n, 2);
     assert.equal((await manualShift(admin, 'PUT', '/' + fixtureShift.insertId + '/manual', {
       ...manual, start: '2025-03-02T10:00', end: '2025-03-02T11:30',

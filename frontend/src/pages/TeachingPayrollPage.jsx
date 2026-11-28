@@ -192,7 +192,8 @@ export default function TeachingPayrollPage() {
     </div>
       <Table responsive bordered><thead><tr><th>Giáo viên</th><th>Cách tính / Công</th><th>Công chưa hoàn tất</th><th>Tiền công tạm tính</th><th>Đã ứng</th><th>Thao tác</th></tr></thead>
         <tbody>{data.drafts.map((row) => <tr key={row.teacherId}><td>{row.name} · {row.code}</td>
-          <td>{bases[row.basis]}{row.basis === 'period' ? ` · ${row.periods} tiết` : row.basis === 'hour' ? ` · ${row.minutes} phút` : ''}</td>
+          <td>{bases[row.basis]}{row.basis === 'period' ? ` · ${row.periods} tiết` : row.basis === 'hour' ? ` · ${row.minutes} phút` : ''}
+            {row.basis !== 'period' && row.manualPeriods > 0 && <div className="small">{row.manualPeriods} tiết từ ca có đơn giá riêng</div>}</td>
           <td>{row.pending}</td><td>{format(row.amount)}{Number(row.extraAmount) > 0 && <div className="small">Ngoài ca: {format(row.extraAmount)}</div>}
             {Number(row.manualAmount) > 0 && <div className="small">Ca đơn giá riêng: {format(row.manualAmount)}</div>}</td><td>{format(row.advance)}</td><td><div className="d-flex flex-wrap gap-2">
             <Button size="sm" variant="outline-primary" onClick={() => previewDraft(row)}>Xem thử bảng lương</Button>
