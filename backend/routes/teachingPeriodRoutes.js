@@ -91,6 +91,12 @@ router.post('/', route(async (req, res, classId, admin) => {
     const [created] = await conn.query(`INSERT INTO teaching_period_attendance
       (class_id,teacher_id,slot_id,work_date,start_time,end_time,period_count,note) VALUES (?,?,?,?,?,?,?,?)`,
     [classId, req.user.id, data.slotId, data.date, data.start, data.end, data.periods, data.note]);
+    await conn.query(`INSERT INTO notifications (user_id,type,title,body,class_id,link_path,sent_by)
+      SELECT a.id,'teaching_period_pending','Có công dạy chờ duyệt',
+        CONCAT(t.fullname,' · ',c.name,' · ',?,' · ',?,' tiết'),c.id,?,t.id
+      FROM users a JOIN users t ON t.id=? JOIN classes c ON c.id=?
+      WHERE a.role='admin' AND a.status=1 AND (a.admin_scope IS NULL OR a.admin_scope='all')`,
+    [data.date, data.periods, `/teaching-payroll?month=${data.date.slice(0, 7)}&teacher=${req.user.id}`, req.user.id, classId]);
     await conn.commit();
     res.status(201).json({ id: created.insertId });
   } catch (err) {
