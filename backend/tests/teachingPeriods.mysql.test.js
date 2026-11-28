@@ -75,6 +75,13 @@ test('MySQL: duyệt công theo tiết, không xem chéo và không chấm trùn
     const requests = await Promise.all([call(a, 'POST', 7, '', body), call(a, 'POST', 7, '', body)]);
     assert.deepEqual(requests.map(([status]) => status).sort(), [201, 409]);
     const [, created] = requests.find(([status]) => status === 201);
+    const [reviewNotices] = await pool.query("SELECT user_id,link_path FROM notifications WHERE type='teaching_period_pending'");
+    assert.deepEqual(reviewNotices.map((item) => [item.user_id,item.link_path]), [[admin.id,'/teaching-payroll?month=2025-03&teacher=' + a.id]]);
+    const previewPath = '/draft/' + a.id + '/2025-03/preview';
+    assert.equal((await pay(a, previewPath))[0], 403);
+    const [previewStatus, reviewPreview] = await pay(admin, previewPath);
+    assert.equal(previewStatus, 200);
+    assert.deepEqual(reviewPreview.pendingReviews.map((row) => [row.id,row.classId]), [[created.id,7]]);
     assert.equal((await pay(admin, '/close', { teacherId: a.id, month: '2025-03' }))[0], 409);
     assert.equal((await call(a, 'POST', 8, '', { ...body, slotId: null }))[0], 409);
     assert.equal((await call(b))[1].rows.length, 0);

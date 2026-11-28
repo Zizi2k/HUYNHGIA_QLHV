@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Form, Modal, Table } from 'react-bootstrap';
+import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import TeachingPayrollReport from '../components/attendance/TeachingPayrollReport';
 import PayrollTransfer from './PayrollTransfer';
@@ -16,10 +17,15 @@ const units = { period: 'tiết', hour: 'giờ', month: 'tháng', shift: 'ca', j
 const quantity = (row) => row.unit === 'hour' ? `${row.quantity} phút` : `${row.quantity ?? row.periods} ${units[row.unit || 'period']}`;
 
 export default function TeachingPayrollPage() {
+  const [params, setParams] = useSearchParams();
+  const linkedMonth = params.get('month'), linkedTeacher = params.get('teacher');
   const [month, setMonth] = useState(dateVN().slice(0, 7));
   const [data, setData] = useState(null);
   const [detail, setDetail] = useState(null);
   const [draftPreview, setDraftPreview] = useState(null);
+  const [periodReview, setPeriodReview] = useState(null);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState('');
   const [reopenLog, setReopenLog] = useState(null);
   const [debts, setDebts] = useState(null);
   const [debtLoading, setDebtLoading] = useState(false);
@@ -42,12 +48,37 @@ export default function TeachingPayrollPage() {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
-  async function previewDraft(teacher) {
+  const previewDraft = useCallback(async (teacher) => {
+    setPeriodReview(null);
+    setReviewError('');
     setDraftPreview({ loading: true });
     try {
       const { data: result } = await api.get(`${path}/draft/${teacher.teacherId}/${month}/preview`);
       setDraftPreview(result);
     } catch (err) { setDraftPreview({ error: errorText(err) }); }
+  }, [month]);
+  useEffect(() => {
+    if (linkedMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(linkedMonth)) setMonth(linkedMonth);
+  }, [linkedMonth]);
+  useEffect(() => {
+    if (!linkedTeacher || !data?.admin || data.month !== linkedMonth || month !== linkedMonth) return;
+    const row = data.drafts.find((draft) => String(draft.teacherId) === linkedTeacher);
+    const next = new URLSearchParams(params);
+    next.delete('teacher');
+    setParams(next, { replace: true });
+    if (row) void previewDraft(row);
+  }, [data, linkedTeacher, linkedMonth, month, params, setParams, previewDraft]);
+  async function savePeriodReview(event) {
+    event.preventDefault();
+    if (!periodReview || reviewBusy) return;
+    setReviewBusy(true);
+    setReviewError('');
+    try {
+      const { id, classId, status, rate, reason } = periodReview;
+      await api.patch(`/classes/${classId}/teaching-periods/${id}/review`, { status, rate: Number(rate), reason });
+      await Promise.all([previewDraft({ teacherId: draftPreview.teacherId }), load()]);
+    } catch (err) { setReviewError(errorText(err)); }
+    finally { setReviewBusy(false); }
   }
   async function view(id) {
     setFeedback(null);
@@ -179,8 +210,8 @@ export default function TeachingPayrollPage() {
           <td><Button variant="outline-primary" size="sm" onClick={() => view(row.id)}>Xem phiếu</Button></td></tr>)}</tbody></Table>
       {!data.closed.length && <p>Chưa có kỳ lương được chốt trong tháng này.</p>}
     </>}
-    <Modal centered size="xl" show={draftPreview !== null} onHide={() => { if (!draftPreview?.loading) setDraftPreview(null); }}>
-      <Modal.Header closeButton={!draftPreview?.loading}><Modal.Title>Xem thử bảng lương</Modal.Title></Modal.Header>
+    <Modal centered size="xl" scrollable show={draftPreview !== null} onHide={() => { if (!draftPreview?.loading && !reviewBusy) setDraftPreview(null); }}>
+      <Modal.Header closeButton={!draftPreview?.loading && !reviewBusy}><Modal.Title>Xem thử bảng lương</Modal.Title></Modal.Header>
       <Modal.Body>
         {draftPreview?.loading ? <p role="status">Đang tải bảng lương…</p> : draftPreview?.error ? <Alert variant="danger">{draftPreview.error}</Alert> :
           draftPreview && <>
@@ -190,6 +221,40 @@ export default function TeachingPayrollPage() {
               <h3 className="h5 mt-2">Bảng lương tháng {draftPreview.month.slice(5)}/{draftPreview.month.slice(0, 4)}</h3>
               <p>{draftPreview.name} · {draftPreview.code}</p>
             </div>
+            {draftPreview.pendingReviews?.length > 0 && <section className="border rounded p-3 mb-3">
+              <h4 className="h6">Công dạy chờ duyệt ({draftPreview.pendingReviews.length})</h4>
+              <Table responsive size="sm"><thead><tr><th>Ngày</th><th>Lớp</th><th>Số tiết</th><th>Ghi chú</th><th>Thao tác</th></tr></thead>
+                <tbody>{draftPreview.pendingReviews.map((row) => <tr key={row.id}>
+                  <td>{row.date}</td><td>{row.className}</td><td>{row.periods}</td><td>{row.note}</td>
+                  <td><Button size="sm" variant="outline-primary" disabled={reviewBusy} onClick={() => {
+                    setReviewError(''); setPeriodReview({ ...row, status: 'approved', rate: '', reason: '' });
+                  }}>Duyệt</Button></td>
+                </tr>)}</tbody></Table>
+              {periodReview && <Form onSubmit={savePeriodReview}>
+                {reviewError && <Alert variant="danger">{reviewError}</Alert>}
+                <p>{periodReview.className} · {periodReview.date} · {periodReview.periods} tiết</p>
+                <fieldset disabled={reviewBusy}>
+                  <Form.Group controlId="payroll-review-status" className="mb-2"><Form.Label>Kết quả</Form.Label>
+                    <Form.Select value={periodReview.status} onChange={(e) => setPeriodReview({ ...periodReview, status: e.target.value })}>
+                      <option value="approved">Duyệt</option><option value="rejected">Từ chối</option>
+                    </Form.Select>
+                  </Form.Group>
+                  {periodReview.status === 'approved' && <Form.Group controlId="payroll-review-rate" className="mb-2">
+                    <Form.Label>Đơn giá mỗi tiết (VND)</Form.Label>
+                    <Form.Control required type="number" min={0} max={100000000} step={1} value={periodReview.rate}
+                      onChange={(e) => setPeriodReview({ ...periodReview, rate: e.target.value })} />
+                    <Form.Text>Tạm tính: {format(Number(periodReview.rate) * Number(periodReview.periods))}</Form.Text>
+                  </Form.Group>}
+                  <Form.Group controlId="payroll-review-note" className="mb-2">
+                    <Form.Label>{periodReview.status === 'rejected' ? 'Lý do từ chối' : 'Ghi chú duyệt'}</Form.Label>
+                    <Form.Control as="textarea" maxLength={500} required={periodReview.status === 'rejected'} value={periodReview.reason}
+                      onChange={(e) => setPeriodReview({ ...periodReview, reason: e.target.value })} />
+                  </Form.Group>
+                  <Button type="submit" className="me-2">{reviewBusy ? 'Đang lưu…' : 'Xác nhận'}</Button>
+                  <Button variant="secondary" onClick={() => setPeriodReview(null)}>Hủy</Button>
+                </fieldset>
+              </Form>}
+            </section>}
             <Alert variant={draftPreview.conflict ? 'warning' : 'info'}>{draftPreview.conflict
               ? 'Có ca đơn giá riêng trùng tiết dạy. Tổng tạm tính có thể gồm tiền trùng; cần xử lý trước khi chốt.'
               : 'Bản tạm tính. Công chưa hoàn tất không được cộng vào tổng.'}</Alert>

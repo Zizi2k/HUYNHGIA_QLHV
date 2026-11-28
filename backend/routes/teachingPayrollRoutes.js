@@ -109,6 +109,10 @@ router.get('/', endpoint(async (req, account, admin) => {
     rows.set(plan.teacherId, { ...plan, periods: 0, pending: plan.basis === 'hour' ? plan.openShifts : 0,
       amount: plan.basis === 'hour' ? plan.hourlyAmount : plan.rate });
   }
+  for (const draft of drafts) {
+    const row = rows.get(draft.teacherId);
+    if (row.basis !== 'period') row.pending = Number(row.pending) + Number(draft.pending);
+  }
   const [extras] = await pool.query(`SELECT e.teacher_id AS teacherId,u.fullname AS name,u.code,
     SUM(e.amount_vnd) AS addonAmount,SUM(IF(e.manual=0,e.amount_vnd,0)) AS extraAmount,
     SUM(IF(e.manual=1,e.amount_vnd,0)) AS manualAmount,
@@ -234,7 +238,11 @@ router.get('/draft/:teacherId/:month/preview', endpoint(async (req) => {
       WHERE teacher_id=? AND pay_month=? AND voided_at IS NULL`, [teacher, month]);
     const amount = shifts.filter((s) => s.status === 'approved').reduce((sum, s) => sum + Number(s.amount), 0);
     const advance = Number(row.amount);
-    return { name: person.fullname, code: person.code, month, snapshot: shifts, amount, advance, remaining: amount - advance, conflict };
+    const [pendingReviews] = await conn.query(`SELECT a.id,a.class_id AS classId,c.name AS className,
+      DATE_FORMAT(a.work_date,'%Y-%m-%d') AS date,a.period_count AS periods,a.note
+      FROM teaching_period_attendance a JOIN classes c ON c.id=a.class_id
+      WHERE a.teacher_id=? AND ${shiftFilter} AND a.status='pending' ORDER BY a.work_date,a.start_time,a.id`, [teacher, month, month]);
+    return { teacherId: teacher, name: person.fullname, code: person.code, month, snapshot: shifts, amount, advance, remaining: amount - advance, conflict, pendingReviews };
   });
 }, true));
 
@@ -244,8 +252,10 @@ router.post('/close', endpoint(async (req, account) => {
   if (month >= vietnamClock().slice(0, 7)) fail('Chỉ được chốt ở tháng đã kết thúc');
   return transaction(async (conn) => {
     const { person, shifts, conflict } = await draftPayroll(conn, teacher, month, true);
+    const [[pendingPeriod]] = await conn.query(`SELECT a.id FROM teaching_period_attendance a
+      WHERE a.teacher_id=? AND ${shiftFilter} AND a.status='pending' LIMIT 1 FOR UPDATE`, [teacher, month, month]);
     if (conflict) fail('Có ca đặt đơn giá riêng trùng giờ với tiết dạy. Kiểm tra chấm công trước khi chốt.', 409);
-    if (shifts.some((s) => s.status === 'pending')) fail('Còn công chờ duyệt hoặc ca chưa chấm ra', 409);
+    if (pendingPeriod || shifts.some((s) => s.status === 'pending')) fail('Còn công chờ duyệt hoặc ca chưa chấm ra', 409);
     if (!shifts.length) fail('Chưa có dữ liệu công hợp lệ để chốt');
     const periods = shifts.reduce((sum, s) => sum + s.periods, 0);
     const amount = shifts.reduce((sum, s) => sum + Number(s.amount), 0);
