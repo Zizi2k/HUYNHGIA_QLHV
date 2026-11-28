@@ -53,7 +53,8 @@ export default function TeachingPayrollPage() {
     setReviewError('');
     setDraftPreview({ loading: true });
     try {
-      const { data: result } = await api.get(`${path}/draft/${teacher.teacherId}/${month}/preview`);
+      const url = teacher ? `${path}/draft/${teacher.teacherId}/${month}/preview` : `${path}/mine/${month}/preview`;
+      const { data: result } = await api.get(url);
       setDraftPreview(result);
     } catch (err) { setDraftPreview({ error: errorText(err) }); }
   }, [month]);
@@ -181,6 +182,10 @@ export default function TeachingPayrollPage() {
         onOpenPayslip={data.admin ? view : undefined} />}
     </div>
     {!data && !feedback?.error && <p role="status">Đang tải…</p>}
+    {data?.canViewOwnDraft && data.month === month && <section className="mb-3">
+      <h2 className="h5">Phiếu lương của tôi · Chưa chốt</h2>
+      <Button variant="outline-primary" onClick={() => previewDraft()}>Xem phiếu lương tạm tính</Button>
+    </section>}
     {data?.admin && <><div className="d-flex gap-2 align-items-center flex-wrap mb-2">
       <h2 className="h5 mb-0">Chưa chốt</h2>
       <Button variant="outline-primary" size="sm" onClick={() => open({ mode: 'basis', teacherId: '', basis: 'period', rate: '', note: '' })}>Chọn cách tính lương</Button>
@@ -212,7 +217,7 @@ export default function TeachingPayrollPage() {
       {!data.closed.length && <p>Chưa có kỳ lương được chốt trong tháng này.</p>}
     </>}
     <Modal centered size="xl" scrollable show={draftPreview !== null} onHide={() => { if (!draftPreview?.loading && !reviewBusy) setDraftPreview(null); }}>
-      <Modal.Header closeButton={!draftPreview?.loading && !reviewBusy}><Modal.Title>Xem thử bảng lương</Modal.Title></Modal.Header>
+      <Modal.Header closeButton={!draftPreview?.loading && !reviewBusy}><Modal.Title>{data?.admin ? 'Xem thử bảng lương' : 'Phiếu lương tạm tính · Chưa chốt'}</Modal.Title></Modal.Header>
       <Modal.Body>
         {draftPreview?.loading ? <p role="status">Đang tải bảng lương…</p> : draftPreview?.error ? <Alert variant="danger">{draftPreview.error}</Alert> :
           draftPreview && <>
@@ -222,7 +227,8 @@ export default function TeachingPayrollPage() {
               <h3 className="h5 mt-2">Bảng lương tháng {draftPreview.month.slice(5)}/{draftPreview.month.slice(0, 4)}</h3>
               <p>{draftPreview.name} · {draftPreview.code}</p>
             </div>
-            {draftPreview.pendingReviews?.length > 0 && <section className="border rounded p-3 mb-3">
+            {!data?.admin && draftPreview.pendingCount > 0 && <p>{draftPreview.pendingCount} bản ghi công dạy đang chờ duyệt.</p>}
+            {data?.admin && draftPreview.pendingReviews?.length > 0 && <section className="border rounded p-3 mb-3">
               <h4 className="h6">Công dạy chờ duyệt ({draftPreview.pendingReviews.length})</h4>
               <Table responsive size="sm"><thead><tr><th>Ngày</th><th>Lớp</th><th>Số tiết</th><th>Ghi chú</th><th>Thao tác</th></tr></thead>
                 <tbody>{draftPreview.pendingReviews.map((row) => <tr key={row.id}>
