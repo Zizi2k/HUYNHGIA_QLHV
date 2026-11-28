@@ -115,12 +115,12 @@ router.get('/', endpoint(async (req, account, admin) => {
   }
   const [extras] = await pool.query(`SELECT e.teacher_id AS teacherId,u.fullname AS name,u.code,
     SUM(e.amount_vnd) AS addonAmount,SUM(IF(e.manual=0,e.amount_vnd,0)) AS extraAmount,
-    SUM(IF(e.manual=1,e.amount_vnd,0)) AS manualAmount,
+    SUM(IF(e.manual=1,e.amount_vnd,0)) AS manualAmount,SUM(e.period_count) AS manualPeriods,
     (SELECT COALESCE(SUM(o.amount_vnd),0) FROM teaching_payroll_open_advances o
       WHERE o.teacher_id=e.teacher_id AND o.pay_month=e.pay_month AND o.voided_at IS NULL) AS advance
     FROM (
-      SELECT teacher_id,pay_month,amount_vnd,0 AS manual FROM teaching_payroll_extra_work WHERE pay_month=? AND voided_at IS NULL
-      UNION ALL SELECT s.teacher_id,DATE_FORMAT(s.vn_date,'%Y-%m'),mp.amount_vnd,1
+      SELECT teacher_id,pay_month,amount_vnd,0 AS manual,0 AS period_count FROM teaching_payroll_extra_work WHERE pay_month=? AND voided_at IS NULL
+      UNION ALL SELECT s.teacher_id,DATE_FORMAT(s.vn_date,'%Y-%m'),mp.amount_vnd,1,mp.period_count
       FROM staff_clock_manual_pay mp JOIN staff_clock_shifts s ON s.id=mp.shift_id WHERE ${clockFilter}
     ) e JOIN users u ON u.id=e.teacher_id
     WHERE NOT EXISTS (
@@ -128,7 +128,8 @@ router.get('/', endpoint(async (req, account, admin) => {
     GROUP BY e.teacher_id,e.pay_month,u.fullname,u.code`, [month, month, month]);
   for (const extra of extras) {
     const row = rows.get(extra.teacherId) ?? { ...extra, basis: 'period', periods: 0, pending: 0, amount: 0 };
-    rows.set(extra.teacherId, { ...row, extraAmount: extra.extraAmount, manualAmount: extra.manualAmount,
+    rows.set(extra.teacherId, { ...row, extraAmount: extra.extraAmount, manualAmount: extra.manualAmount, manualPeriods: Number(extra.manualPeriods),
+      periods: Number(row.periods) + Number(extra.manualPeriods),
       amount: Number(row.amount) + Number(extra.addonAmount) });
   }
   return { month, closed, drafts: [...rows.values()], teachers, admin, canClose: month < vietnamClock().slice(0, 7) };
