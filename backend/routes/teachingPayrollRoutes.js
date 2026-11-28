@@ -75,7 +75,8 @@ router.get('/', endpoint(async (req, account, admin) => {
     FROM teaching_payroll p LEFT JOIN teaching_payroll_entries e ON e.payroll_id=p.id
     WHERE p.pay_month=? AND ${isClosedPayroll('p')} ${visibleTo('p.teacher_id', admin)} GROUP BY p.id ORDER BY p.teacher_name,p.id`,
   admin ? [month] : [month, account.id, account.id]);
-  if (!admin) return { month, closed, drafts: [], admin, manager: await managerStatus(pool, account.id) };
+  if (!admin) return { month, closed, drafts: [], admin, manager: await managerStatus(pool, account.id),
+    canViewOwnDraft: account.role === 'teacher' && !closed.some((row) => Number(row.teacherId) === Number(account.id)) };
   const [drafts] = await pool.query(`SELECT a.teacher_id AS teacherId,u.fullname AS name,u.code,
     SUM(CASE WHEN a.status='approved' THEN a.period_count ELSE 0 END) AS periods,
     SUM(CASE WHEN a.status='approved' THEN a.amount_vnd ELSE 0 END) AS amount,
@@ -231,8 +232,7 @@ async function draftPayroll(conn, teacher, month, lock = false) {
     return { person, shifts, conflict };
 }
 
-router.get('/draft/:teacherId/:month/preview', endpoint(async (req) => {
-  const teacher = positiveId(req.params.teacherId), month = monthField(req.params.month);
+async function previewPayroll(teacher, month, includeReviewDetails) {
   return transaction(async (conn) => {
     const { person, shifts, conflict } = await draftPayroll(conn, teacher, month);
     const [[row]] = await conn.query(`SELECT COALESCE(SUM(amount_vnd),0) AS amount FROM teaching_payroll_open_advances
@@ -243,9 +243,20 @@ router.get('/draft/:teacherId/:month/preview', endpoint(async (req) => {
       DATE_FORMAT(a.work_date,'%Y-%m-%d') AS date,a.period_count AS periods,a.note
       FROM teaching_period_attendance a JOIN classes c ON c.id=a.class_id
       WHERE a.teacher_id=? AND ${shiftFilter} AND a.status='pending' ORDER BY a.work_date,a.start_time,a.id`, [teacher, month, month]);
-    return { teacherId: teacher, name: person.fullname, code: person.code, month, snapshot: shifts, amount, advance, remaining: amount - advance, conflict, pendingReviews };
+    const snapshot = includeReviewDetails ? shifts : shifts.map(({ override_note, ...line }) => line);
+    return { teacherId: teacher, name: person.fullname, code: person.code, month, snapshot, amount, advance,
+      remaining: amount - advance, conflict, pendingCount: pendingReviews.length,
+      ...(includeReviewDetails ? { pendingReviews } : {}) };
   });
-}, true));
+}
+
+router.get('/mine/:month/preview', endpoint(async (req, account) => {
+  if (account.role !== 'teacher') fail('Chỉ giáo viên được xem phiếu lương cá nhân', 403);
+  return previewPayroll(account.id, monthField(req.params.month), false);
+}));
+
+router.get('/draft/:teacherId/:month/preview', endpoint((req) =>
+  previewPayroll(positiveId(req.params.teacherId), monthField(req.params.month), true), true));
 
 router.post('/close', endpoint(async (req, account) => {
   const month = monthField(req.body?.month);
