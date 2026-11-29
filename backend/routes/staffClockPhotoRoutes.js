@@ -80,3 +80,4 @@ router.post('/:id/replace', (req, res, next) => {
   });
 }));
 module.exports = router;
+module.exports.ensureSchema = ensure;
