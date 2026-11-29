@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Badge, Button, Card, Form, Stack } from 'react-bootstrap';
+import { Alert, Badge, Button, Card, Form, Stack, Table } from 'react-bootstrap';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
@@ -7,7 +7,7 @@ import 'katex/dist/katex.min.css';
 import api from '../../services/api';
 import { readFormulaClipboard } from './formulaPaste';
 
-const blank = { kind: 'choice', prompt: '', options: ['', '', '', ''], correct: 0, durationSeconds: 0 };
+const blank = { kind: 'choice', prompt: '', options: ['', '', '', ''], correct: 0, durationSeconds: 0, maxPoints: 10 };
 const labels = { open: 'Đang mở', submitted: 'Đã nộp · chờ chữa', reviewed: 'Đã chữa', closed: 'Đã kết thúc' };
 const mathOptions = { trust: false, maxExpand: 100, maxSize: 10 };
 const markdownPlugins = [remarkMath];
@@ -90,7 +90,8 @@ function QuestionForm({ initial = blank, edit, busy, send, onCancel }) {
   function set(key, value) { setDraft((old) => ({ ...old, [key]: value })); }
   return <Form onSubmit={async (e) => {
     e.preventDefault();
-    if (await send(edit ? 'edit' : 'publish', { ...draft, durationSeconds: Number(draft.durationSeconds || 0) })) {
+    if (await send(edit ? 'edit' : 'publish', { kind: draft.kind, prompt: draft.prompt, options: draft.options,
+      correct: draft.correct, durationSeconds: Number(draft.durationSeconds || 0), maxPoints: Number(draft.maxPoints ?? 10) })) {
       setDraft(blank);
       onCancel?.();
     }
@@ -107,6 +108,11 @@ function QuestionForm({ initial = blank, edit, busy, send, onCancel }) {
       <Form.Text>{initial.student
         ? 'Không đổi thời lượng sau khi đã gọi học sinh.'
         : 'Nhập 5–3.600 giây hoặc 0 để không giới hạn. Đồng hồ chạy khi giáo viên gọi học sinh.'}</Form.Text>
+    </Form.Group>
+    <Form.Group className="mb-3" controlId="live-points">
+      <Form.Label>Điểm tối đa của câu</Form.Label>
+      <Form.Control required type="number" min="0.01" max={1000} step="0.01" className="w-auto"
+        value={draft.maxPoints ?? 10} onChange={(e) => set('maxPoints', e.target.value)} />
     </Form.Group>
     <Editor label="Nội dung câu hỏi" value={draft.prompt} onChange={(value) => set('prompt', value)} />
     {draft.kind === 'choice' && <fieldset className="mb-3">
@@ -145,14 +151,21 @@ function Review({ question: q, send, busy }) {
   const [solution, setSolution] = useState(q.review?.solution ?? (q.kind === 'essay' ? q.response : ''));
   const [feedback, setFeedback] = useState(q.review?.feedback || '');
   const [shared, setShared] = useState(q.review?.shared ?? false);
-  return <Form onSubmit={(e) => { e.preventDefault(); void send('review', { solution, feedback, shared }); }}>
+  const [score, setScore] = useState(q.score ?? '');
+  return <Form onSubmit={(e) => { e.preventDefault(); void send('review', { solution, feedback, shared,
+    studentId: q.student.id, score: score === '' ? null : Number(score) }); }}>
     <h3 className="fs-6">Bài nộp gốc · {q.student?.fullname}</h3>
     {q.kind === 'essay' ? <><Document>{q.response}</Document>
       <Editor label="Bản giáo viên chữa" maxLength={20000} value={solution} onChange={setSolution} />
     </> : <p>Học sinh chọn: {q.options[q.response]} · Đáp án đúng: {q.options[q.correct]}</p>}
     <Editor label="Nhận xét" value={feedback} onChange={setFeedback} />
-    <Form.Check className="mb-3" label="Chia sẻ bản chữa cho cả lớp (không kèm tên hoặc bài gốc)"
-      checked={shared} onChange={(e) => setShared(e.target.checked)} />
+    {q.entries ? (q.kind === 'essay' ? <Form.Group className="mb-3">
+      <Form.Label>Điểm (tối đa {q.maxPoints})</Form.Label>
+      <Form.Control aria-label="Điểm bài tự luận" type="number" required min={0} max={q.maxPoints} step="0.01"
+        value={score} onChange={(e) => setScore(e.target.value)} />
+    </Form.Group> : <p>Điểm tự động: {q.score}/{q.maxPoints}</p>)
+      : <Form.Check className="mb-3" label="Chia sẻ bản chữa cho cả lớp (không kèm tên hoặc bài gốc)"
+        checked={shared} onChange={(e) => setShared(e.target.checked)} />}
     <Button type="submit" disabled={busy || (q.kind === 'essay' && !solution.trim())}>Lưu và gửi bản chữa</Button>
   </Form>;
 }
@@ -175,7 +188,7 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
   const [connectionError, setConnectionError] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [student, setStudent] = useState('');
+  const [selected, setSelected] = useState([]);
   const [history, setHistory] = useState(null);
   const [clock, setClock] = useState(() => Date.now());
   const generation = useRef(0);
@@ -254,7 +267,7 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
     <Card.Body>
       <h2 className="h5">Bài tập trực tiếp</h2>
       <p className="text-body-secondary">{state?.manage
-        ? 'Giao câu hỏi, gọi một học sinh đang mở phòng và chữa bài ngay tại đây.'
+        ? 'Giao câu hỏi, gọi một hoặc nhiều học viên đang mở phòng và chấm bài ngay tại đây.'
         : 'Cả lớp cùng xem câu hỏi. Chỉ học sinh được gọi mới có thể nộp bài.'}</p>
       {connectionError && <Alert variant="warning">{connectionError}. Đang thử kết nối lại.</Alert>}
       {error && <Alert variant="danger" dismissible onClose={() => setError('')}>{error}</Alert>}
@@ -262,13 +275,14 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
       {q && <section className="border rounded p-3 mb-3">
         <Stack direction="horizontal" gap={2} className="flex-wrap mb-3">
           <Badge bg="secondary">{labels[q.phase]}</Badge>
+          {q.maxPoints != null && <Badge bg="primary">{q.maxPoints} điểm</Badge>}
           {q.phase === 'open' && <Countdown remaining={remaining} duration={q.durationSeconds} />}
         </Stack>
         <Document>{q.prompt}</Document>
         {q.kind === 'choice' && (state.manage || !q.assignedToMe || q.phase !== 'open') &&
           <ol type="A">{q.options.map((option, i) => <li key={i}>{option}</li>)}</ol>}
-        {q.assignedToMe && q.phase === 'open' &&
-          <StudentAnswer key={`${q.id}:${q.revision}`} question={q} send={send} busy={busy || remaining === 0} />}
+        {q.assignedToMe && q.phase === 'open' && q.response == null &&
+          <StudentAnswer key={q.id} question={q} send={send} busy={busy || remaining === 0} />}
         {!state.manage && q.assignedToMe && q.response != null && <><h3 className="fs-6">Bài đã nộp</h3>
           {q.kind === 'essay' ? <Document>{q.response}</Document> : <p>{q.options[q.response]}</p>}
         </>}
@@ -277,31 +291,54 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
           {q.kind === 'essay' ? <Document>{q.review.solution}</Document> : <p>Đáp án đúng: {q.options[q.correct]}</p>}
           {q.review.feedback && <Document>{q.review.feedback}</Document>}
         </>}
-        {state.manage && q.phase === 'open' && <>
-          <p>Đang gọi: {q.student?.fullname || 'Chưa gọi học sinh'}</p>
-          <Form.Label htmlFor="live-student">Học sinh đang trong phòng ({state.students.length})</Form.Label>
-          <Stack direction="horizontal" gap={2} className="flex-wrap mb-3">
-            <Form.Select id="live-student" className="w-auto mw-100" value={student} onChange={(e) => setStudent(e.target.value)}>
-              <option value="">Chọn học sinh</option>
-              {state.students.map((s) => <option key={s.id} value={s.id}>{s.fullname}</option>)}
-            </Form.Select>
-            <Button disabled={busy || String(q.student?.id) === student || !state.students.some((s) => String(s.id) === student)}
+        {!state.manage && q.score != null && <p>Điểm câu này: <strong>{q.score}/{q.maxPoints}</strong></p>}
+        {state.manage && q.phase === 'open' && !q.entries?.length && <>
+          <fieldset className="mb-3">
+            <legend className="fs-6">Học viên đang trong phòng ({state.students.length})</legend>
+            {q.student && <p>Đang gọi: {q.student.fullname}</p>}
+            {state.students.map((s) => <Form.Check key={s.id} id={`live-call-${s.id}`} type={q.entries ? 'checkbox' : 'radio'}
+              name="live-call" label={s.fullname} checked={selected.includes(s.id)}
+              onChange={(e) => setSelected((old) => q.entries
+                ? (e.target.checked ? [...old, s.id] : old.filter((id) => id !== s.id)) : [s.id])} />)}
+            <Button type="button" className="mt-2" disabled={busy || !selected.some((id) => state.students.some((s) => s.id === id))}
               onClick={() => {
-                if (q.student && !window.confirm('Chuyển lượt cho học sinh khác? Đồng hồ sẽ tính lại từ đầu.')) return;
-                void send('assign', { studentId: Number(student) });
+                const ids = selected.filter((id) => state.students.some((s) => s.id === id));
+                if (!q.entries && q.student && !window.confirm('Chuyển lượt và đặt lại đồng hồ?')) return;
+                void send('assign', q.entries ? { studentIds: ids } : { studentId: ids[0] });
               }}>Gọi làm bài</Button>
-          </Stack>
+          </fieldset>
           {editing ? <QuestionForm key={q.id} initial={{ ...q, options: q.kind === 'essay' ? blank.options : q.options,
             correct: q.correct ?? 0 }} edit busy={busy} send={send} onCancel={() => setEditing(false)} /> :
             <Button variant="outline-primary" disabled={busy} onClick={() => setEditing(true)}>Sửa câu hỏi</Button>}
         </>}
+        {state.manage && q.entries?.length > 0 && <div className="mt-3">
+          <h3 className="h6">Học viên được gọi ({q.entries.length})</h3>
+          {q.entries.map((entry) => <details key={entry.student.id} className="border rounded p-2 mb-2">
+            <summary>{entry.student.fullname} · {entry.response == null ? 'Chưa nộp' : entry.score == null ? 'Chờ chấm' : `${entry.score}/${q.maxPoints} điểm`}</summary>
+            {entry.response != null && q.phase === 'open' && <Review question={{ ...q, ...entry }} send={send} busy={busy} />}
+          </details>)}
+        </div>}
         {state.manage && ['submitted', 'reviewed'].includes(q.phase) &&
           <Review key={`${q.id}:${q.revision}`} question={q} send={send} busy={busy} />}
         {state.manage && ['open', 'reviewed'].includes(q.phase) &&
           <Button className="mt-3 d-block" variant="outline-secondary" disabled={busy} onClick={async () => {
-            if (q.phase === 'open' && !window.confirm('Câu này chưa có bài nộp. Bạn vẫn muốn kết thúc?')) return;
-            if (await send('close')) { setEditing(false); setStudent(''); }
+            if (q.phase === 'open' && (!q.entries || !q.entries.length || q.entries.some((row) => row.response == null))
+              && !window.confirm('Còn lượt chưa nộp bài. Bạn vẫn muốn kết thúc?')) return;
+            if (await send('close')) { setEditing(false); setSelected([]); }
           }}>Kết thúc câu</Button>}
+      </section>}
+      {state?.manage && q?.phase === 'closed' && q.sessionId && !q.ranking &&
+        <Button className="mb-3" disabled={busy} onClick={() => {
+          if (window.confirm('Kết thúc buổi trả bài và công bố bảng vinh danh cho cả lớp?')) void send('finish');
+        }}>Điểm tổng · Công bố bảng vinh danh</Button>}
+      {q?.ranking && <section className="border rounded p-3 mb-3">
+        <h3 className="h5">Bảng vinh danh buổi trả bài</h3>
+        {!q.ranking.length ? <p>Buổi này chưa có học viên được gọi.</p> : <Table responsive striped size="sm">
+          <thead><tr><th>Hạng</th><th>Học viên</th><th>Điểm tổng</th><th>Điểm tối đa được giao</th></tr></thead>
+          <tbody>{q.ranking.map((row, index) => <tr key={index} className={row.rank <= 3 ? 'fw-bold' : ''}>
+            <td>{row.rank}</td><td>{row.name}</td><td>{row.score}</td><td>{row.maxPoints}</td>
+          </tr>)}</tbody>
+        </Table>}
       </section>}
       {state && !state.manage && !q && <p role="status">Đang chờ giáo viên giao câu hỏi.</p>}
       {state?.manage && (!q || q.phase === 'closed') && <QuestionForm busy={busy} send={send} />}
@@ -313,9 +350,13 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
         }}>{history ? 'Ẩn lịch sử' : 'Xem lịch sử câu hỏi'}</Button>
         {history?.length === 0 && <p className="mt-2">Chưa có câu nào được lưu vào lịch sử.</p>}
         {history?.map((item) => <details className="border rounded p-2 mt-2" key={item.id}>
-          <summary>{item.kind === 'essay' ? 'Tự luận' : 'Trắc nghiệm'} · {item.student?.fullname || 'Không có học sinh'} · {new Date(item.publishedAt).toLocaleString('vi-VN')}</summary>
+          <summary>{item.kind === 'essay' ? 'Tự luận' : 'Trắc nghiệm'} · {item.entries ? `${item.entries.length} học viên` : item.student?.fullname || 'Không có học sinh'} · {new Date(item.publishedAt).toLocaleString('vi-VN')}</summary>
           <Document>{item.prompt}</Document>
-          {item.kind === 'essay' ? <><Document>{item.response ?? 'Chưa nộp'}</Document>
+          {item.entries ? <ul>{item.entries.map((entry) => <li key={entry.student.id}>
+            {entry.student.fullname} · {entry.response == null ? 'Chưa nộp' : `${entry.score}/${item.maxPoints} điểm`}
+            {entry.response != null && (item.kind === 'essay' ? <Document>{entry.response}</Document> : <p>{item.options[entry.response]}</p>)}
+            {entry.review?.feedback && <Document>{entry.review.feedback}</Document>}
+          </li>)}</ul> : item.kind === 'essay' ? <><Document>{item.response ?? 'Chưa nộp'}</Document>
             {item.review && <Document>{item.review.solution}</Document>}</> :
             <p>Đáp án đúng: {item.options[item.correct]} · Đã chọn: {item.options[item.response] ?? 'Chưa nộp'}</p>}
           {item.review?.feedback && <Document>{item.review.feedback}</Document>}
