@@ -40,7 +40,8 @@ test('HTTP: giáo viên, hai học sinh cùng lớp và tài khoản ngoài lớ
     if (sql.startsWith('SELECT question FROM live_exercises ')) return rows(exists ? [{ question }] : []);
     if (sql.startsWith('UPDATE live_exercises')) { [question] = params; return rows(); }
     if (sql.startsWith('INSERT INTO live_exercise_history')) { archived.unshift({ question: params[1] }); return rows(); }
-    if (sql.startsWith('SELECT question FROM live_exercise_history')) return rows(archived);
+    if (sql.startsWith('SELECT question FROM live_exercise_history')) return rows(params.length > 1
+      ? archived.filter((item) => JSON.parse(item.question).sessionId === params[1]) : archived);
     throw new Error('Câu SQL chưa được hỗ trợ trong bộ dữ liệu giả');
   };
   if (realMysql) {
@@ -110,8 +111,27 @@ test('HTTP: giáo viên, hai học sinh cùng lớp và tài khoản ngoài lớ
   assert.equal(shared.response, null);
   assert.equal(shared.student, undefined);
   ({ question: q } = await act(teacher, q, 'close', {}));
-  await act(teacher, q, 'publish', { kind: 'choice', prompt: '2 + 2?', options: ['4', '5'], correct: 0 });
+  const choice = { kind: 'choice', prompt: '2 + 2?', options: ['4', '5'], correct: 0, maxPoints: 2.5 };
+  ({ question: q } = await act(teacher, q, 'publish', choice));
   assert.equal((await call('history', teacher))[0].response, original);
   await call('history', a, undefined, 403);
   assert.equal((await call('sync', a, {})).question.correct, null);
+  await call('sync', b, { present: true });
+  ({ question: q } = await act(teacher, q, 'assign', { studentIds: [a.id, b.id] }));
+  const sameRevision = q;
+  await act(a, sameRevision, 'submit', { answer: 0 });
+  await act(b, sameRevision, 'submit', { answer: 1 });
+  q = (await call('sync', teacher, {})).question;
+  ({ question: q } = await act(teacher, q, 'close', {}));
+  ({ question: q } = await act(teacher, q, 'publish', { ...choice, maxPoints: 3 }));
+  ({ question: q } = await act(teacher, q, 'assign', { studentIds: [b.id] }));
+  await act(b, q, 'submit', { answer: 0 });
+  q = (await call('sync', teacher, {})).question;
+  ({ question: q } = await act(teacher, q, 'close', {}));
+  await act(a, q, 'finish', {}, 403);
+  assert.equal((await call('sync', a, {})).question.ranking, undefined);
+  await act(teacher, q, 'finish', {});
+  const result = (await call('sync', a, {})).question;
+  assert.equal(result.entries, undefined);
+  assert.deepEqual(result.ranking.map((row) => [row.rank, row.score, row.maxPoints]), [[1, 3, 5.5], [2, 2.5, 2.5]]);
 });
