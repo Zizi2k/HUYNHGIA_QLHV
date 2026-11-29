@@ -6,6 +6,7 @@ const { fail, vietnamClock, recordFields, reviewFields } = require('../services/
 const { ensurePayroll, transaction, assertUnclosed } = require('../services/teachingPayroll');
 
 const router = express.Router();
+const clockMs = (date, time) => Date.parse(date + 'T' + time.slice(0, 5) + ':00+07:00');
 let schema;
 function ensureSchema() {
   if (!schema) schema = pool.query(`CREATE TABLE IF NOT EXISTS teaching_period_attendance (
@@ -67,18 +68,32 @@ router.get('/', route(async (req, res, classId, admin) => {
       AND slot_date < DATE_ADD(?, INTERVAL 1 MONTH)
       ORDER BY slot_date DESC,start_time DESC`, params.slice(0, 3)),
   ]);
-  res.json({ rows, totals: totals[0], slots, admin, today: vietnamClock().slice(0, 10) });
+  const from = clockMs(month + '-01', '00:00');
+  const next = new Date(from + 25200000);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  let clockIntervals = [];
+  if (!admin) {
+    await require('./staffClockRoutes').ensureClock();
+    [clockIntervals] = await pool.query(`SELECT started_ms AS start, ended_ms AS end
+      FROM staff_clock_shifts WHERE teacher_id=? AND started_ms<? AND (ended_ms IS NULL OR ended_ms>?)`,
+    [req.user.id, next.getTime() - 25200000, from]);
+  }
+  res.json({ rows, totals: totals[0], slots, clockIntervals, admin, today: vietnamClock().slice(0, 10) });
 }));
 
 router.post('/', route(async (req, res, classId, admin) => {
   if (admin) fail('Giáo viên tự gửi công dạy của mình', 403);
   const data = recordFields(req.body || {});
+  await require('./staffClockRoutes').ensureClock();
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
     const [teachers] = await conn.query("SELECT id FROM users WHERE id=? AND role='teacher' AND status=1 FOR UPDATE", [req.user.id]);
     if (!teachers.length) fail('Tài khoản giáo viên không còn hoạt động', 403);
     await assertUnclosed(conn, req.user.id, data.date.slice(0, 7));
+    const [clock] = await conn.query(`SELECT id FROM staff_clock_shifts WHERE teacher_id=? AND started_ms<?
+      AND (ended_ms IS NULL OR ended_ms>?) LIMIT 1`, [req.user.id, clockMs(data.date, data.end), clockMs(data.date, data.start)]);
+    if (clock.length) fail('Khung giờ này đã có ca vào/ra. Hãy tính theo tiết ngay trên ca nếu cần.', 409);
     if (data.slotId !== null) {
       const [slots] = await conn.query(`SELECT id FROM teacher_schedule_slots WHERE id=? AND class_id=?
         AND slot_date=? AND is_available=1`, [data.slotId, classId, data.date]);
