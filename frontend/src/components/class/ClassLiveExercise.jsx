@@ -188,6 +188,8 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
   const [connectionError, setConnectionError] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [focus, setFocus] = useState(null);
   const [selected, setSelected] = useState([]);
   const [history, setHistory] = useState(null);
   const [clock, setClock] = useState(() => Date.now());
@@ -195,6 +197,10 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
   const locked = useRef(false);
   const base = `/classes/${classId}/live-exercise`;
   const q = state?.question;
+  const changingQuestion = Boolean(focus && q?.id !== focus && state?.questions?.some((item) => item.id === focus));
+  const otherOpen = state?.questions?.some((item) => item.phase !== 'closed');
+  const ranking = state?.ranking ?? q?.ranking;
+  const availableStudents = state?.students?.filter((s) => !state.busyStudentIds?.includes(s.id)) ?? [];
   const deadline = active && q?.phase === 'open' ? q.deadlineAt : null;
   const remaining = deadline == null ? null : Math.max(0, Math.ceil((deadline - clock - (state?.clockOffset || 0)) / 1000));
 
@@ -213,7 +219,7 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
       const started = generation.current;
       try {
         if (!locked.current && !document.hidden) {
-          const { data } = await api.post(base + '/sync', { present: active }, { signal: controller.signal, timeout: 12000 });
+          const { data } = await api.post(base + '/sync', { present: active, preferredId: focus }, { signal: controller.signal, timeout: 12000 });
           if (!controller.signal.aborted && started === generation.current && !locked.current) {
             const receivedAt = Date.now();
             setClock(receivedAt);
@@ -229,10 +235,10 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
     }
     void sync();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [base, active]);
+  }, [base, active, focus]);
 
   async function send(action, fields = {}) {
-    if (locked.current) return false;
+    if (locked.current || changingQuestion) return false;
     locked.current = true;
     generation.current++;
     setBusy(true);
@@ -243,9 +249,13 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
       }, { timeout: 12000 });
       const receivedAt = Date.now();
       setClock(receivedAt);
-      setState((old) => ({ ...old, question: data.question,
+      setState((old) => ({ ...old, ...data,
         clockOffset: typeof data.serverNow === 'number' ? data.serverNow - receivedAt : old?.clockOffset ?? 0 }));
-      if (action === 'publish') setHistory(null);
+      if (action === 'publish' || action === 'publishParallel') {
+        setFocus(data.question.id);
+        setSelected([]);
+        setHistory(null);
+      }
       return true;
     } catch (err) {
       setError(message(err));
@@ -272,7 +282,15 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
       {connectionError && <Alert variant="warning">{connectionError}. Đang thử kết nối lại.</Alert>}
       {error && <Alert variant="danger" dismissible onClose={() => setError('')}>{error}</Alert>}
       {!state && !connectionError && <p role="status">Đang vào phòng…</p>}
-      {q && <section className="border rounded p-3 mb-3">
+      {state?.manage && state.questions?.length > 1 && <Stack direction="horizontal" gap={2} className="flex-wrap mb-3">
+        {state.questions.map((item, index) => <Button key={item.id} type="button" size="sm" title={item.prompt}
+          disabled={busy} variant={(changingQuestion ? focus : q?.id) === item.id ? 'primary' : 'outline-primary'}
+          onClick={() => { setFocus(item.id); setEditing(false); setAdding(false); setSelected([]); setError(''); }}>
+          Câu {index + 1} · {labels[item.phase]}
+        </Button>)}
+      </Stack>}
+      {changingQuestion && <p role="status">Đang tải câu hỏi…</p>}
+      {q && !changingQuestion && <section className="border rounded p-3 mb-3">
         <Stack direction="horizontal" gap={2} className="flex-wrap mb-3">
           <Badge bg="secondary">{labels[q.phase]}</Badge>
           {q.maxPoints != null && <Badge bg="primary">{q.maxPoints} điểm</Badge>}
@@ -298,11 +316,12 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
             {q.student && <p>Đang gọi: {q.student.fullname}</p>}
             {state.students.map((s) => <Form.Check key={s.id} id={`live-call-${s.id}`} type={q.entries ? 'checkbox' : 'radio'}
               name="live-call" label={s.fullname} checked={selected.includes(s.id)}
+              disabled={q.student?.id !== s.id && !availableStudents.some((item) => item.id === s.id)}
               onChange={(e) => setSelected((old) => q.entries
                 ? (e.target.checked ? [...old, s.id] : old.filter((id) => id !== s.id)) : [s.id])} />)}
-            <Button type="button" className="mt-2" disabled={busy || !selected.some((id) => state.students.some((s) => s.id === id))}
+            <Button type="button" className="mt-2" disabled={busy || !selected.some((id) => availableStudents.some((s) => s.id === id))}
               onClick={() => {
-                const ids = selected.filter((id) => state.students.some((s) => s.id === id));
+                const ids = selected.filter((id) => availableStudents.some((s) => s.id === id));
                 if (!q.entries && q.student && !window.confirm('Chuyển lượt và đặt lại đồng hồ?')) return;
                 void send('assign', q.entries ? { studentIds: ids } : { studentId: ids[0] });
               }}>Gọi làm bài</Button>
@@ -327,21 +346,35 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
             if (await send('close')) { setEditing(false); setSelected([]); }
           }}>Kết thúc câu</Button>}
       </section>}
-      {state?.manage && q?.phase === 'closed' && q.sessionId && !q.ranking &&
+      {state?.manage && !changingQuestion && q?.sessionId && otherOpen && (state.questions?.length ?? 0) < 10 && <>
+        <Button variant="outline-primary" className="mb-3" disabled={busy} onClick={() => setAdding((value) => !value)}>
+          {adding ? 'Hủy giao song song' : 'Giao câu khác song song'}
+        </Button>
+        {adding && <section className="border rounded p-3 mb-3">
+          <h3 className="h6">Câu hỏi song song</h3>
+          <p>Nhóm đang làm vẫn giữ câu hỏi và đồng hồ của mình.</p>
+          <QuestionForm busy={busy} send={async (_action, fields) => {
+            const ok = await send('publishParallel', fields);
+            if (ok) { setAdding(false); setEditing(false); }
+            return ok;
+          }} />
+        </section>}
+      </>}
+      {state?.manage && !changingQuestion && !otherOpen && q?.phase === 'closed' && q.sessionId && !ranking &&
         <Button className="mb-3" disabled={busy} onClick={() => {
           if (window.confirm('Kết thúc buổi trả bài và công bố bảng vinh danh cho cả lớp?')) void send('finish');
         }}>Điểm tổng · Công bố bảng vinh danh</Button>}
-      {q?.ranking && <section className="border rounded p-3 mb-3">
+      {ranking && <section className="border rounded p-3 mb-3">
         <h3 className="h5">Bảng vinh danh buổi trả bài</h3>
-        {!q.ranking.length ? <p>Buổi này chưa có học viên được gọi.</p> : <Table responsive striped size="sm">
+        {!ranking.length ? <p>Buổi này chưa có học viên được gọi.</p> : <Table responsive striped size="sm">
           <thead><tr><th>Hạng</th><th>Học viên</th><th>Điểm tổng</th><th>Điểm tối đa được giao</th></tr></thead>
-          <tbody>{q.ranking.map((row, index) => <tr key={index} className={row.rank <= 3 ? 'fw-bold' : ''}>
+          <tbody>{ranking.map((row, index) => <tr key={index} className={row.rank <= 3 ? 'fw-bold' : ''}>
             <td>{row.rank}</td><td>{row.name}</td><td>{row.score}</td><td>{row.maxPoints}</td>
           </tr>)}</tbody>
         </Table>}
       </section>}
       {state && !state.manage && !q && <p role="status">Đang chờ giáo viên giao câu hỏi.</p>}
-      {state?.manage && (!q || q.phase === 'closed') && <QuestionForm busy={busy} send={send} />}
+      {state?.manage && !changingQuestion && !otherOpen && (!q || q.phase === 'closed') && <QuestionForm busy={busy} send={send} />}
       {state?.manage && <div className="mt-3">
         <Button size="sm" variant="outline-secondary" onClick={async () => {
           if (history) { setHistory(null); return; }
