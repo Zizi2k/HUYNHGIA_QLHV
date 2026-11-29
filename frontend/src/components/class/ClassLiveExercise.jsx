@@ -166,7 +166,9 @@ function Review({ question: q, send, busy }) {
     </Form.Group> : <p>Điểm tự động: {q.score}/{q.maxPoints}</p>)
       : <Form.Check className="mb-3" label="Chia sẻ bản chữa cho cả lớp (không kèm tên hoặc bài gốc)"
         checked={shared} onChange={(e) => setShared(e.target.checked)} />}
-    <Button type="submit" disabled={busy || (q.kind === 'essay' && !solution.trim())}>Lưu và gửi bản chữa</Button>
+    <Button type="submit" disabled={busy || (q.kind === 'essay' && !solution.trim())}>
+      {q.entries ? 'Trả kết quả và điểm' : 'Lưu và gửi bản chữa'}
+    </Button>
   </Form>;
 }
 
@@ -309,7 +311,9 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
           {q.kind === 'essay' ? <Document>{q.review.solution}</Document> : <p>Đáp án đúng: {q.options[q.correct]}</p>}
           {q.review.feedback && <Document>{q.review.feedback}</Document>}
         </>}
-        {!state.manage && q.score != null && <p>Điểm câu này: <strong>{q.score}/{q.maxPoints}</strong></p>}
+        {!state.manage && q.score != null && <Alert variant="success" role="status">
+          Điểm của bạn: <strong>{q.score}/{q.maxPoints}</strong>
+        </Alert>}
         {state.manage && q.phase === 'open' && !q.entries?.length && <>
           <fieldset className="mb-3">
             <legend className="fs-6">Học viên đang trong phòng ({state.students.length})</legend>
@@ -345,6 +349,11 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
               && !window.confirm('Còn lượt chưa nộp bài. Bạn vẫn muốn kết thúc?')) return;
             if (await send('close')) { setEditing(false); setSelected([]); }
           }}>Kết thúc câu</Button>}
+      </section>}
+      {state?.myResults?.some((item) => item.id !== q?.id) && <section className="border rounded p-3 mb-3" aria-live="polite">
+        <h3 className="h6">Điểm các câu khác của bạn</h3>
+        <ul className="mb-0">{state.myResults.filter((item) => item.id !== q?.id).map((item) =>
+          <li key={item.id}>{item.prompt} — <strong>{item.score}/{item.maxPoints}</strong></li>)}</ul>
       </section>}
       {state?.manage && !changingQuestion && q?.sessionId && otherOpen && (state.questions?.length ?? 0) < 10 && <>
         <Button variant="outline-primary" className="mb-3" disabled={busy} onClick={() => setAdding((value) => !value)}>
