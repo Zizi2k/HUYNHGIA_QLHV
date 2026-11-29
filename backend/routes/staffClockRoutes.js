@@ -69,6 +69,10 @@ function ensureClock() {
       period_count INT UNSIGNED NOT NULL DEFAULT 0, amount_vnd BIGINT UNSIGNED NOT NULL, note VARCHAR(500) NOT NULL,
       FOREIGN KEY (shift_id) REFERENCES staff_clock_shifts(id)
     ) ENGINE=InnoDB`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS staff_clock_deleted_shifts (
+      shift_id INT PRIMARY KEY, teacher_id INT NOT NULL, actor_id INT NOT NULL,
+      reason VARCHAR(500) NOT NULL, snapshot JSON NOT NULL, deleted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB`);
   })().catch((err) => { schema = undefined; throw err; });
   return schema;
 }
@@ -98,7 +102,8 @@ router.use(authenticate, async (req, res, next) => {
 const handle = (fn) => async (req, res, next) => {
   try { await fn(req, res); } catch (err) { next(err); }
 };
-router.use('/photo-requests', require('./staffClockPhotoRoutes'));
+const photoRequests = require('./staffClockPhotoRoutes');
+router.use('/photo-requests', photoRequests);
 
 router.get('/', handle(async (req, res) => {
   const { id, admin, manager, teacher } = req.clockAccount;
@@ -196,6 +201,41 @@ const saveAdminShift = handle(async (req, res) => {
 });
 router.post('/shifts/manual', saveAdminShift);
 router.put('/shifts/:id/manual', saveAdminShift);
+
+router.delete('/shifts/:id', handle(async (req, res) => {
+  const actor = req.clockAccount;
+  if (!actor.admin) fail('Chỉ quản trị viên tổng được xóa ca chấm công', 403);
+  const id = positive(req.params.id);
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (!reason || reason.length > 500) fail('Cần nhập lý do xóa (tối đa 500 ký tự)');
+  await ensurePayroll();
+  await photoRequests.ensureSchema();
+  await transaction(async (conn) => {
+    const [[target]] = await conn.query('SELECT teacher_id FROM staff_clock_shifts WHERE id=?', [id]);
+    if (!target) fail('Không tìm thấy ca chấm công', 404);
+    await conn.query('SELECT id FROM users WHERE id=? FOR UPDATE', [target.teacher_id]);
+    const [[shift]] = await conn.query("SELECT *,DATE_FORMAT(vn_date,'%Y-%m') AS month FROM staff_clock_shifts WHERE id=? FOR UPDATE", [id]);
+    if (!shift) fail('Không tìm thấy ca chấm công', 404);
+    await assertUnclosed(conn, shift.teacher_id, shift.month);
+    const [[advance]] = await conn.query(`SELECT id FROM teaching_payroll_open_advances
+      WHERE teacher_id=? AND pay_month=? AND voided_at IS NULL LIMIT 1`, [shift.teacher_id, shift.month]);
+    if (advance && shift.ended_ms != null) fail('Cần xử lý khoản ứng đang hiệu lực trước khi xóa ca', 409);
+    const snapshot = { shift };
+    for (const table of ['staff_clock_corrections', 'staff_clock_rate_minutes', 'staff_clock_rates',
+      'staff_clock_manual_pay', 'staff_clock_import_details', 'staff_clock_admin_changes']) {
+      const [rows] = await conn.query(`SELECT * FROM ${table} WHERE shift_id=? FOR UPDATE`, [id]);
+      snapshot[table] = rows;
+      await conn.query(`DELETE FROM ${table} WHERE shift_id=?`, [id]);
+    }
+    await conn.query(`DELETE p FROM staff_clock_photo_requests p JOIN staff_clock_events e ON e.id=p.event_id
+      WHERE e.shift_id=?`, [id]);
+    await conn.query('DELETE FROM staff_clock_events WHERE shift_id=?', [id]);
+    await conn.query('INSERT INTO staff_clock_deleted_shifts (shift_id,teacher_id,actor_id,reason,snapshot) VALUES (?,?,?,?,?)',
+      [id, shift.teacher_id, actor.id, reason, JSON.stringify(snapshot)]);
+    await conn.query('DELETE FROM staff_clock_shifts WHERE id=?', [id]);
+  });
+  res.json({ id });
+}));
 
 router.put('/shifts/:id/rate', handle(async (req, res) => {
   const actor = req.clockAccount, id = positive(req.params.id);
