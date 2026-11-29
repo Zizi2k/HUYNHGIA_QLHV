@@ -286,6 +286,22 @@ test('MySQL: duyệt công theo tiết, không xem chéo và không chấm trùn
     assert.equal(manualDraft.drafts.find((row) => row.teacherId === b.id).manualPeriods, 2);
     assert.equal(manualDraft.drafts.find((row) => row.teacherId === b.id).periods, 2);
     assert.equal((await pool.query('SELECT COUNT(*) AS n FROM staff_clock_admin_changes WHERE shift_id=?', [addedRow.id]))[0][0].n, 2);
+    const overlap = { ...body, slotId: null, date: '2025-02-05', start: '08:30', end: '09:30' };
+    assert.equal((await call(b, 'GET', 7, '?month=2025-02'))[1].clockIntervals.length, 1);
+    const [overlapStatus, overlapError] = await call(b, 'POST', 7, '', overlap);
+    assert.equal(overlapStatus, 409);
+    assert.match(overlapError.message, /ca vào\/ra/);
+    const remove = '/' + addedRow.id;
+    const why = { reason: 'Xóa ca ghi nhầm' };
+    assert.equal((await manualShift(b, 'DELETE', remove, why)).status, 403);
+    assert.equal((await manualShift(admin, 'DELETE', remove, {})).status, 400);
+    assert.equal((await manualShift(admin, 'DELETE', '/' + fixtureShift.insertId, why)).status, 409);
+    const deletion = await manualShift(admin, 'DELETE', remove, why);
+    assert.equal(deletion.status, 200, await deletion.text());
+    assert.equal((await pay(admin, draftApi))[1].amount, 0);
+    assert.equal((await call(b, 'GET', 7, '?month=2025-02'))[1].clockIntervals.length, 0);
+    const [[audit]] = await pool.query('SELECT actor_id,reason FROM staff_clock_deleted_shifts WHERE shift_id=?', [addedRow.id]);
+    assert.deepEqual([audit.actor_id, audit.reason], [admin.id, why.reason]);
     assert.equal((await manualShift(admin, 'PUT', '/' + fixtureShift.insertId + '/manual', {
       ...manual, start: '2025-03-02T10:00', end: '2025-03-02T11:30',
     })).status, 409);
