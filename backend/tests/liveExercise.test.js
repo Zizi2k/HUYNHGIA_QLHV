@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { change, visibleQuestion } = require('../services/liveExercise');
+const { change, visibleQuestion, rankSession } = require('../services/liveExercise');
 
 const teacher = { id: 1, role: 'teacher' };
 const student = { id: 2, role: 'student' };
@@ -9,6 +9,32 @@ const payload = { kind: 'choice', prompt: '2 + 2 = ?', options: ['4', '5'], corr
 const actor = (q, action, fields, user = teacher, manage = user === teacher) =>
   change(q, { questionId: q?.id ?? null, revision: q?.revision ?? 0, action, ...fields },
     user, manage, async (id) => id === student.id ? { id, fullname: 'Học viên A' } : null);
+
+test('gọi nhiều học viên, chấm từng bài và cộng điểm theo buổi', async () => {
+  let q = await actor(null, 'publish', { ...payload, maxPoints: 2.5 });
+  q = await change(q, { action: 'assign', questionId: q.id, revision: q.revision, studentIds: [2, 3] },
+    teacher, true, async (id) => ({ id, fullname: 'HV ' + id }));
+  const revision = q.revision;
+  q = await actor(q, 'submit', { answer: 0, revision }, student);
+  q = await actor(q, 'submit', { answer: 1, revision }, other);
+  assert.equal(visibleQuestion(q, other.id, false).entries, undefined);
+  assert.equal(visibleQuestion(q, other.id, false).correct, null);
+  await assert.rejects(actor(q, 'submit', { answer: 0 }, other), { status: 409 });
+  q = await actor(q, 'close', {});
+  const closedChoice = q;
+  q = await actor(q, 'publish', { kind: 'essay', prompt: 'Giải thích', maxPoints: 3 });
+  assert.equal(q.sessionId, closedChoice.sessionId);
+  q = await actor(q, 'assign', { studentIds: [2] });
+  q = await actor(q, 'submit', { answer: 'Bài giải' }, student);
+  await assert.rejects(actor(q, 'close', {}), { status: 409 });
+  await assert.rejects(actor(q, 'review', { studentId: 2, solution: 'Bản chữa', score: 4 }), { status: 400 });
+  q = await actor(q, 'review', { studentId: 2, solution: 'Bản chữa', score: 1.25 });
+  q = await actor(q, 'close', {});
+  assert.deepEqual(rankSession([closedChoice, q]).map(({ rank, score, maxPoints }) => [rank, score, maxPoints]),
+    [[1, 3.75, 5.5], [2, 0, 2.5]]);
+  const fresh = await actor({ ...q, ranking: [] }, 'publish', { ...payload, maxPoints: 1 });
+  assert.notEqual(fresh.sessionId, q.sessionId);
+});
 
 test('bài trắc nghiệm: giao, sửa, gọi, nộp, chữa, chuyển câu', async () => {
   let q = await actor(null, 'publish', payload);
