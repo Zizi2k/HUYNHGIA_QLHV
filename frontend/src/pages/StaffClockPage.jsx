@@ -26,6 +26,7 @@ export default function StaffClockPage() {
   const [photoEvent, setPhotoEvent] = useState(null);
   const [rateEdit, setRateEdit] = useState(null);
   const [adminShift, setAdminShift] = useState(null);
+  const [deletion, setDeletion] = useState(null);
   const [limit, setLimit] = useState(10);
   const load = useCallback(async (signal) => {
     try {
@@ -42,6 +43,19 @@ export default function StaffClockPage() {
     return () => controller.abort();
   }, [load]);
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
+  async function deleteShift(event) {
+    event.preventDefault();
+    if (busy || !deletion?.reason.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.delete(path + '/shifts/' + deletion.row.id, { data: { reason: deletion.reason.trim() } });
+      setDeletion(null);
+      setNotice({ text: 'Đã xóa ca chấm công.' });
+      await load();
+    } catch (err) { setError(msg(err)); }
+    finally { setBusy(false); }
+  }
   function start() {
     setError('');
     setDraft({ direction: data.open ? 'out' : 'in', rest: '0', requestId: crypto.randomUUID(), file: null, location: null });
@@ -164,6 +178,7 @@ export default function StaffClockPage() {
               onClick={() => setPhotoEvent(item)}>Yêu cầu thay {item.label}</Button>)}
             {row.teacher_id === data.viewerId && <Button size="sm" variant="outline-secondary" onClick={() => setCorrectionShift(row)}>Đề nghị sửa</Button>}
             {data.admin && <Button size="sm" variant="outline-primary" onClick={() => openAdminShift(row)}>Sửa chấm công</Button>}
+            {data.admin && <Button size="sm" variant="outline-danger" onClick={() => { setError(''); setDeletion({ row, reason: '' }); }}>Xóa ca</Button>}
             {data.admin && row.ended_ms != null && <Button size="sm" variant="outline-primary"
               onClick={() => openAdminShift(row, true)}>Chọn giờ / tiết và đơn giá</Button>}
             {row.payUnit && <span>{row.payUnit === 'hour' ? 'Theo giờ' : 'Theo tiết'} · {Number(row.payAmount).toLocaleString('vi-VN')} ₫</span>}
@@ -178,6 +193,22 @@ export default function StaffClockPage() {
       {!data.shifts.length && <p>Chưa có ca chấm công.</p>}
       {data.shifts.length > limit && <Button variant="outline-secondary" onClick={() => setLimit(limit + 10)}>Xem thêm</Button>}
     </>}
+    <Modal centered show={Boolean(deletion)} onHide={() => { if (!busy) setDeletion(null); }}>
+      {deletion && <Form onSubmit={deleteShift}>
+        <Modal.Header closeButton={!busy}><Modal.Title>Xóa ca chấm công</Modal.Title></Modal.Header>
+        <Modal.Body>
+          {error && <Alert variant="danger">{error}</Alert>}
+          <p><strong>{deletion.row.teacher}</strong> · {stamp(deletion.row.started_ms)} – {stamp(deletion.row.ended_ms)}</p>
+          <p>Ca sẽ bị loại khỏi công tạm tính và ảnh minh chứng của ca sẽ bị xóa. Hệ thống lưu lý do và người thực hiện.</p>
+          <Form.Group controlId="staff-clock-delete-reason"><Form.Label>Lý do xóa</Form.Label>
+            <Form.Control as="textarea" required maxLength={500} disabled={busy} value={deletion.reason}
+              onChange={(e) => setDeletion({ ...deletion, reason: e.target.value })} />
+          </Form.Group>
+        </Modal.Body>
+        <Modal.Footer><Button variant="secondary" disabled={busy} onClick={() => setDeletion(null)}>Hủy</Button>
+          <Button variant="danger" type="submit" disabled={busy || !deletion.reason.trim()}>Xác nhận xóa</Button></Modal.Footer>
+      </Form>}
+    </Modal>
     <Modal centered show={Boolean(adminShift)} onHide={() => { if (!busy) setAdminShift(null); }}>
       {adminShift && <Form onSubmit={saveAdminShift}>
         <Modal.Header closeButton={!busy}><Modal.Title>{adminShift.choosePay ? 'Chọn cách tính công cho ca'
