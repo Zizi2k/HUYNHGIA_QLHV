@@ -35,11 +35,16 @@ function roomView(room, userId, manage, preferredId) {
     : q.student ? [q.student.id] : [];
   const selected = manage ? room.find((q) => q.id === preferredId) : eligible.find((q) => waiting(q).includes(userId))
     ?? [...room].reverse().find((q) => q.entries?.some((entry) => entry.student.id === userId) || q.student?.id === userId);
+  const myResults = manage ? [] : room.flatMap((q) => {
+    const visible = visibleQuestion(q, userId, false);
+    return visible.score == null ? [] : [{ id: q.id, prompt: q.prompt.slice(0, 160),
+      score: visible.score, maxPoints: visible.maxPoints }];
+  });
   return {
     question: visibleQuestion(selected ?? room.at(-1), userId, manage),
     ranking: room.find((q) => q.ranking)?.ranking ?? null,
     ...(manage ? { questions: room.map(({ id, prompt, phase }) => ({ id, prompt, phase })),
-      busyStudentIds: [...new Set(eligible.flatMap(waiting))] } : {}),
+      busyStudentIds: [...new Set(eligible.flatMap(waiting))] } : { myResults }),
   };
 }
 const handle = (handler) => async (req, res) => {

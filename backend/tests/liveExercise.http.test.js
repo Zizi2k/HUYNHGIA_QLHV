@@ -146,6 +146,13 @@ test('HTTP: giáo viên, hai học sinh cùng lớp và tài khoản ngoài lớ
   await act(a, second, 'submit', { answer: 0 }, 403);
   await act(b, second, 'submit', { answer: 0 });
   second = (await call('sync', teacher, { preferredId: second.id })).question;
+  assert.equal((await call('sync', b, {})).question.score, null);
+  second = (await act(teacher, second, 'review', { studentId: b.id, feedback: 'Chính xác' })).question;
+  const returned = await call('sync', b, {});
+  assert.equal(returned.question.score, 4);
+  assert.equal(returned.question.correct, 0);
+  assert.deepEqual(returned.myResults.map((row) => row.score), [4]);
+  assert.deepEqual((await call('sync', a, {})).myResults, []);
   second = (await act(teacher, second, 'close', {})).question;
   await act(teacher, second, 'finish', {}, 409);
   await act(a, first, 'submit', { answer: 0 });

@@ -144,8 +144,8 @@ function visibleQuestion(q, userId, manage) {
     const entry = entries.find((row) => row.student.id === userId);
     return { ...fields, called: entries.length > 0, assignedToMe: Boolean(entry),
       response: entry?.response ?? null, review: entry?.review ?? null,
-      score: q.phase === 'closed' ? entry?.score ?? null : null,
-      correct: q.phase === 'closed' && entry?.response != null ? correct : null };
+      score: (q.phase === 'closed' || entry?.review) ? entry?.score ?? null : null,
+      correct: (q.phase === 'closed' || entry?.review) && entry?.response != null ? correct : null };
   }
   const owner = q.student?.id === userId;
   const review = (owner || q.review?.shared) ? q.review : null;
