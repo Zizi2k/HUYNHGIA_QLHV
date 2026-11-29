@@ -1,7 +1,7 @@
 const express = require('express');
 const pool = require('../config/db');
 const { canManageClass } = require('../middleware/classAccess');
-const { change, visibleQuestion } = require('../services/liveExercise');
+const { change, visibleQuestion, rankSession } = require('../services/liveExercise');
 
 const router = express.Router();
 let schema;
@@ -70,7 +70,18 @@ router.post('/action', handle(async (req, res, manage) => {
     const [rows] = await conn.query('SELECT question FROM live_exercises WHERE class_id=? FOR UPDATE', [id]);
     if (!rows.length) return res.status(404).json({ message: 'Không tìm thấy lớp' });
     const current = parse(rows[0].question);
-    const next = await change(current, req.body || {}, req.user, manage, async (studentId) => {
+    let next;
+    if (req.body?.action === 'finish') {
+      if (!manage) return res.status(403).json({ message: 'Không có quyền công bố điểm tổng' });
+      if (!current?.sessionId || current.phase !== 'closed' || current.id !== req.body.questionId ||
+          current.revision !== req.body.revision) return res.status(409).json({ message: 'Hãy kết thúc câu hiện tại trước khi công bố điểm tổng' });
+      if (current.ranking) next = current;
+      else {
+        const [history] = await conn.query(`SELECT question FROM live_exercise_history
+          WHERE class_id=? AND JSON_UNQUOTE(JSON_EXTRACT(question,'$.sessionId'))=?`, [id, current.sessionId]);
+        next = { ...current, revision: current.revision + 1, ranking: rankSession([...history.map((r) => parse(r.question)), current]) };
+      }
+    } else next = await change(current, req.body || {}, req.user, manage, async (studentId) => {
       const [students] = await conn.query(online + ' AND u.id=?', [id, studentId]);
       return students[0];
     });
