@@ -7,6 +7,11 @@ const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: '
 const states = { pending: ['warning', 'Chờ duyệt'], approved: ['success', 'Đã duyệt'], rejected: ['secondary', 'Từ chối'] };
 const empty = { date: '', start: '', end: '', periods: '1', note: '', slotId: '' };
 const errorText = (err) => err.response?.data?.message || 'Không kết nối được. Vui lòng thử lại.';
+const overlapsClock = (data, date, start, end) => {
+  if (!date || !start || !end || start >= end) return false;
+  const ms = (time) => Date.parse(date + 'T' + time + ':00+07:00');
+  return data?.clockIntervals?.some((row) => Number(row.start) < ms(end) && (row.end == null || Number(row.end) > ms(start)));
+};
 
 export default function ClassTeachingPeriodsTab({ classId }) {
   const base = `/classes/${classId}/teaching-periods`;
@@ -19,6 +24,9 @@ export default function ClassTeachingPeriodsTab({ classId }) {
   const [issue, setIssue] = useState('');
   const [saving, setSaving] = useState(false);
   const [limit, setLimit] = useState(10);
+  const blocked = modal === 'create' && overlapsClock(data, draft.date, draft.start, draft.end);
+  const availableSlots = data?.slots.filter((s) => !overlapsClock(data, s.date, s.startTime, s.endTime)) ?? [];
+  const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
   const refresh = useCallback(async (signal) => {
     try {
       const { data: response } = await api.get(base, { params: { month }, signal });
@@ -45,7 +53,7 @@ export default function ClassTeachingPeriodsTab({ classId }) {
   }
   async function submit(event) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || blocked) return;
     setSaving(true);
     setIssue('');
     try {
@@ -96,23 +104,24 @@ export default function ClassTeachingPeriodsTab({ classId }) {
         <Modal.Body>
           {issue && <Alert variant="danger" className="text-center">{issue}</Alert>}
           {modal === 'create' ? <>
-            {!!data?.slots.length && <Form.Group controlId="period-slot" className="mb-3"><Form.Label>Khung lịch giảng dạy (không bắt buộc)</Form.Label>
+            {!!availableSlots.length && <Form.Group controlId="period-slot" className="mb-3"><Form.Label>Khung lịch giảng dạy (không bắt buộc)</Form.Label>
               <Form.Select value={draft.slotId} onChange={(e) => {
                 const slot = data.slots.find((item) => String(item.id) === e.target.value);
                 setDraft((old) => slot ? { ...old, slotId: e.target.value, date: slot.date, start: slot.startTime, end: slot.endTime } : { ...old, slotId: '' });
               }}><option value="">Nhập giờ dạy thực tế</option>
-                {data.slots.map((s) => <option key={s.id} value={s.id}>{s.date} · {s.startTime}–{s.endTime}</option>)}
+                {availableSlots.map((s) => <option key={s.id} value={s.id}>{s.date} · {s.startTime}–{s.endTime}</option>)}
               </Form.Select></Form.Group>}
             <Form.Group controlId="period-date" className="mb-3"><Form.Label>Ngày dạy</Form.Label>
-              <Form.Control required type="date" value={draft.date} max={vnDate()}
+              <Form.Control required type="date" value={draft.date} min={month + '-01'} max={lastDay < vnDate() ? lastDay : vnDate()}
                 onChange={(e) => setDraft((old) => ({ ...old, date: e.target.value, slotId: '' }))} />
             </Form.Group>
             <Stack direction="horizontal" gap={2} className="mb-3 flex-wrap">
               <Form.Group controlId="period-start"><Form.Label>Giờ bắt đầu</Form.Label><Form.Control required type="time" value={draft.start} onChange={change('start')} /></Form.Group>
               <Form.Group controlId="period-end"><Form.Label>Giờ kết thúc</Form.Label><Form.Control required type="time" value={draft.end} onChange={change('end')} /></Form.Group>
-              <Form.Group controlId="period-count"><Form.Label>Số tiết thực dạy</Form.Label><Form.Control required type="number" min={1} max={24} value={draft.periods} onChange={change('periods')} /></Form.Group>
+              {!blocked && <Form.Group controlId="period-count"><Form.Label>Số tiết thực dạy</Form.Label><Form.Control required type="number" min={1} max={24} value={draft.periods} onChange={change('periods')} /></Form.Group>}
             </Stack>
-            <Form.Group controlId="period-note"><Form.Label>Nội dung hoặc lý do</Form.Label><Form.Control required as="textarea" maxLength={500} value={draft.note} onChange={change('note')} /></Form.Group>
+            {blocked ? <Alert variant="warning">Khung giờ này đã có ca vào/ra. Nếu cần tính lương theo tiết, nhờ admin chọn theo tiết trên chính ca đó.</Alert>
+              : <Form.Group controlId="period-note"><Form.Label>Nội dung hoặc lý do</Form.Label><Form.Control required as="textarea" maxLength={500} value={draft.note} onChange={change('note')} /></Form.Group>}
           </> : modal && <>
             <p>{modal.teacher} · {modal.date} · {modal.periods} tiết</p>
             <Form.Group controlId="period-decision" className="mb-3"><Form.Label>Kết quả</Form.Label>
@@ -130,7 +139,7 @@ export default function ClassTeachingPeriodsTab({ classId }) {
           </>}
         </Modal.Body>
         <Modal.Footer><Button variant="secondary" disabled={saving} onClick={() => setModal(null)}>Đóng</Button>
-          <Button type="submit" disabled={saving}>{saving ? 'Đang lưu…' : 'Xác nhận'}</Button></Modal.Footer>
+          {!blocked && <Button type="submit" disabled={saving}>{saving ? 'Đang lưu…' : 'Xác nhận'}</Button>}</Modal.Footer>
       </Form>
     </Modal>
   </>;
