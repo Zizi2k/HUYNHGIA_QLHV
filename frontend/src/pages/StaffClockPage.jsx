@@ -12,6 +12,7 @@ const stamp = (ms) => ms == null ? '—' : dateTime.format(Number(ms));
 const localStamp = (ms) => ms == null ? '' : new Date(Number(ms) + 25200000).toISOString().slice(0, 16);
 const msg = (err) => err.response?.data?.message || err.message || 'Không thể xử lý yêu cầu';
 const MAX_IMAGE = 1536 * 1024;
+const periodStatus = { pending: ['warning', 'Chờ duyệt'], approved: ['success', 'Đã duyệt'], rejected: ['secondary', 'Từ chối'] };
 
 export default function StaffClockPage() {
   const [month, setMonth] = useState(vnMonth);
@@ -28,6 +29,7 @@ export default function StaffClockPage() {
   const [adminShift, setAdminShift] = useState(null);
   const [deletion, setDeletion] = useState(null);
   const [limit, setLimit] = useState(10);
+  const [periodLimit, setPeriodLimit] = useState(10);
   const load = useCallback(async (signal) => {
     try {
       const { data: result } = await api.get(path, { params: { month }, signal });
@@ -37,6 +39,7 @@ export default function StaffClockPage() {
   useEffect(() => {
     const controller = new AbortController();
     setLimit(10);
+    setPeriodLimit(10);
     setNotice(null);
     setData(null);
     void load(controller.signal);
@@ -165,6 +168,7 @@ export default function StaffClockPage() {
       {data.admin && <StaffClockImport onImported={load} />}
       <StaffClockCorrections data={data} shift={correctionShift} clearShift={() => setCorrectionShift(null)} onSaved={load} />
       <StaffPhotoRequests data={data} event={photoEvent} clearEvent={() => setPhotoEvent(null)} refresh={load} />
+      <h2 className="h5 mt-3">Ca chấm công vào/ra</h2>
       <Table responsive bordered hover><thead><tr>{(data.admin || data.manager) && <th>Giáo viên</th>}<th>Giờ vào</th><th>Giờ ra</th>
         <th>Nghỉ không lương</th><th>Phút tính công</th><th>Minh chứng / Nguồn</th></tr></thead>
         <tbody>{data.shifts.slice(0, limit).map((row) => <tr key={row.id}>{(data.admin || data.manager) && <td>{row.teacher}</td>}
@@ -192,6 +196,23 @@ export default function StaffClockPage() {
       </Table>
       {!data.shifts.length && <p>Chưa có ca chấm công.</p>}
       {data.shifts.length > limit && <Button variant="outline-secondary" onClick={() => setLimit(limit + 10)}>Xem thêm</Button>}
+      <section className="mt-4" aria-labelledby="staff-teaching-periods">
+        <h2 id="staff-teaching-periods" className="h5">Công theo tiết dạy</h2>
+        <p className="text-body-secondary">Các bản ghi từ sổ công của lớp. Ca vào/ra được tính theo tiết vẫn nằm ở bảng trên.</p>
+        {data.periods?.length ? <Table responsive bordered hover>
+          <thead><tr><th>Ngày dạy</th>{(data.admin || data.manager) && <th>Giáo viên</th>}
+            <th>Lớp</th><th>Giờ dạy</th><th>Số tiết</th><th>Trạng thái</th></tr></thead>
+          <tbody>{data.periods.slice(0, periodLimit).map((row) => <tr key={row.id}>
+            <td>{row.date.split('-').reverse().join('/')}</td>
+            {(data.admin || data.manager) && <td>{row.teacher}</td>}
+            <td>{row.className}</td><td>{row.startTime}–{row.endTime}</td><td>{row.periods}</td>
+            <td><Badge bg={periodStatus[row.status]?.[0] ?? 'secondary'} text={row.status === 'pending' ? 'dark' : undefined}>
+              {periodStatus[row.status]?.[1] ?? '—'}</Badge></td>
+          </tr>)}</tbody>
+        </Table> : <p>Chưa có công theo tiết trong tháng này.</p>}
+        {data.periods?.length > periodLimit && <Button variant="outline-secondary"
+          onClick={() => setPeriodLimit((count) => count + 10)}>Xem thêm công theo tiết</Button>}
+      </section>
     </>}
     <Modal centered show={Boolean(deletion)} onHide={() => { if (!busy) setDeletion(null); }}>
       {deletion && <Form onSubmit={deleteShift}>

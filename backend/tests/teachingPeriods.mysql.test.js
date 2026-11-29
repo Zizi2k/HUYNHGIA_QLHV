@@ -181,6 +181,14 @@ test('MySQL: duyệt công theo tiết, không xem chéo và không chấm trùn
       method: form ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + jwt.sign(account, secret) }, body: form,
     });
     const photo = () => new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8pUAAAAASUVORK5CYII=', 'base64')], { type: 'image/png' });
+    for (const viewer of [admin, a]) {
+      const response = await clock(viewer, '?month=2025-03');
+      assert.equal(response.status, 200);
+      const listed = (await response.json()).periods.find((row) => row.id === created.id);
+      assert.deepEqual([listed.className, listed.periods, listed.status], ['Toán 9', 2, 'approved']);
+    }
+    assert.deepEqual((await (await clock(b, '?month=2025-03')).json()).periods, []);
+    assert.deepEqual((await (await clock(a, '?month=2025-02')).json()).periods, []);
     const form = (requestId, includePhoto = true) => {
       const f = new FormData();
       for (const [key, value] of Object.entries({ requestId, lat: '10', lng: '106', accuracy: '12', rest: '0' })) f.append(key, value);
