@@ -130,7 +130,15 @@ router.get('/', handle(async (req, res) => {
   [current, current, month, month, ...(admin ? [] : [id, id])]);
   const [[open]] = !teacher ? [[]] : await pool.query('SELECT id,started_ms FROM staff_clock_shifts WHERE open_teacher=?', [id]);
   const [teachers] = admin ? await pool.query("SELECT id,fullname,code FROM users WHERE role='teacher' AND status=1 ORDER BY fullname,id") : [[]];
-  res.json({ shifts, teachers, open: open ?? null, admin, manager, teacher, viewerId: id, month });
+  await require('./teachingPeriodRoutes').ensureTeachingPeriodSchema();
+  const [periods] = await pool.query(`SELECT a.id,u.fullname AS teacher,c.name AS className,
+    DATE_FORMAT(a.work_date,'%Y-%m-%d') AS date,TIME_FORMAT(a.start_time,'%H:%i') AS startTime,
+    TIME_FORMAT(a.end_time,'%H:%i') AS endTime,a.period_count AS periods,a.status
+    FROM teaching_period_attendance a JOIN users u ON u.id=a.teacher_id JOIN classes c ON c.id=a.class_id
+    WHERE a.work_date>=CONCAT(?,'-01') AND a.work_date<DATE_ADD(CONCAT(?,'-01'),INTERVAL 1 MONTH)
+    ${visibleTo('a.teacher_id', admin)} ORDER BY a.work_date DESC,a.start_time DESC,a.id DESC LIMIT 200`,
+  [month, month, ...(admin ? [] : [id, id])]);
+  res.json({ shifts, periods, teachers, open: open ?? null, admin, manager, teacher, viewerId: id, month });
 }));
 
 const positive = (raw) => {
