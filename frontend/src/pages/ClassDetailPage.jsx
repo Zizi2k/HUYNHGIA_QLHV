@@ -59,6 +59,10 @@ export default function ClassDetailPage() {
   const [uploadError, setUploadError] = useState('');
   const [accessError, setAccessError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [feeReminderStudent, setFeeReminderStudent] = useState(null);
+  const [feeReminderNote, setFeeReminderNote] = useState('');
+  const [feeReminderError, setFeeReminderError] = useState('');
+  const [savingFeeReminder, setSavingFeeReminder] = useState(false);
   const [shareLessonTarget, setShareLessonTarget] = useState(null);
 
   const isAdmin = user?.role === 'admin';
@@ -151,6 +155,29 @@ export default function ClassDetailPage() {
       console.error('Không thể cập nhật dữ liệu lớp:', err);
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const openFeeReminder = (student) => {
+    setFeeReminderStudent(student);
+    setFeeReminderNote(student.fee_renewal_note || '');
+    setFeeReminderError('');
+  };
+
+  const saveFeeReminder = async (enabled) => {
+    setSavingFeeReminder(true);
+    setFeeReminderError('');
+    try {
+      await classService.setFeeRenewal(id, feeReminderStudent.id, {
+        needs_fee_renewal: enabled,
+        note: enabled ? feeReminderNote : '',
+      });
+      await refreshData();
+      setFeeReminderStudent(null);
+    } catch (err) {
+      setFeeReminderError(err.response?.data?.message || 'Không thể lưu nhắc thu học phí.');
+    } finally {
+      setSavingFeeReminder(false);
     }
   };
 
@@ -482,6 +509,8 @@ export default function ClassDetailPage() {
               isAdmin={isAdmin}
               isStudent={isStudent}
               onUpdated={refreshData}
+              canIssueTuitionReceipt={classData.can_issue_tuition_receipt}
+              onMarkFeeRenewal={openFeeReminder}
             />
           </Tab.Pane>
 
@@ -495,9 +524,37 @@ export default function ClassDetailPage() {
               isTeacher={canManageClass}
               isStudent={isStudent}
               currentUserId={user?.id}
+              onMarkFeeRenewal={openFeeReminder}
             />
           </Tab.Pane>
       </ModuleTabs>
+
+      <Modal show={Boolean(feeReminderStudent)} onHide={savingFeeReminder ? undefined : () => setFeeReminderStudent(null)}
+        aria-labelledby="fee-reminder-title">
+        <Modal.Header closeButton={!savingFeeReminder}>
+          <Modal.Title id="fee-reminder-title">Nhắc thu học phí</Modal.Title>
+        </Modal.Header>
+        <Form onSubmit={(event) => { event.preventDefault(); void saveFeeReminder(true); }}>
+          <Modal.Body>
+            {feeReminderError && <Alert variant="danger">{feeReminderError}</Alert>}
+            <p><strong>{feeReminderStudent?.fullname}</strong></p>
+            <Form.Group controlId="fee-reminder-note">
+              <Form.Label>Ghi chú</Form.Label>
+              <Form.Control as="textarea" rows={3} maxLength={500} value={feeReminderNote}
+                disabled={savingFeeReminder} onChange={(event) => setFeeReminderNote(event.target.value)}
+                placeholder="Ví dụ: Học hết tháng 11, hẹn thu vào buổi học sau" />
+            </Form.Group>
+          </Modal.Body>
+          <Modal.Footer>
+            {feeReminderStudent?.needs_fee_renewal && (
+              <Button variant="outline-danger" type="button" disabled={savingFeeReminder} onClick={() => saveFeeReminder(false)}>
+                Bỏ đánh dấu
+              </Button>
+            )}
+            <Button type="submit" disabled={savingFeeReminder}>Lưu nhắc thu</Button>
+          </Modal.Footer>
+        </Form>
+      </Modal>
 
       <Modal show={showLessonModal} onHide={() => setShowLessonModal(false)} size="lg">
         <Modal.Header closeButton><Modal.Title>Đăng tài liệu</Modal.Title></Modal.Header>

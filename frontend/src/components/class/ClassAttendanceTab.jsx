@@ -31,7 +31,7 @@ function avatarColor(id) {
 }
 
 export default function ClassAttendanceTab({
-  classId, students, isTeacher, isStudent, currentUserId,
+  classId, students, isTeacher, isStudent, currentUserId, onMarkFeeRenewal,
 }) {
   const [sessionDate, setSessionDate] = useState(new Date().toISOString().split('T')[0]);
   const [note, setNote] = useState('');
@@ -274,6 +274,7 @@ export default function ClassAttendanceTab({
                       <th>Học viên</th>
                       <th style={{ width: 120 }}>Mã HV</th>
                       <th style={{ width: 180 }}>Trạng thái</th>
+                      <th>Nhắc thu học phí</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -305,6 +306,15 @@ export default function ClassAttendanceTab({
                                 <option key={opt.value} value={opt.value}>{opt.label}</option>
                               ))}
                             </Form.Select>
+                          </td>
+                          <td>
+                            {s.needs_fee_renewal && <div className="small fw-semibold text-warning-emphasis">Nhắc thu khóa mới</div>}
+                            {s.needs_fee_renewal && s.fee_renewal_note && <div className="small text-break">{s.fee_renewal_note}</div>}
+                            {s.tuition_profile_id && (
+                              <Button type="button" variant="outline-secondary" size="sm" onClick={() => onMarkFeeRenewal(s)}>
+                                <i className="bi bi-flag me-1" />{s.needs_fee_renewal ? 'Sửa nhắc thu' : 'Đánh dấu hết tháng'}
+                              </Button>
+                            )}
                           </td>
                         </tr>
                       );

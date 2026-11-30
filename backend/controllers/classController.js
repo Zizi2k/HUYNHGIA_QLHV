@@ -19,6 +19,7 @@ const { insertTuitionProfile } = require('../utils/tuitionProfileDb');
 const { resolveStudentUserForEnrollment } = require('../utils/studentIdentity');
 const { handleDeletion } = require('../utils/deletionPolicy');
 const { logAction } = require('../utils/auditLog');
+const { ensureDepartments, managerStatus } = require('../services/staffDepartments');
 const { mapPublicMembers } = require('../utils/userProjection');
 const {
   teachingStaffRoleSql,
@@ -175,8 +176,8 @@ const getClassById = async (req, res) => {
     if (studentIds.length) {
       const params = [...studentIds, classId];
       let subjectClause = '';
-      if (subject) {
-        subjectClause = ' OR subject = ?';
+      if (subject && classRow.management_type !== 'external') {
+        subjectClause = ' OR (class_id IS NULL AND subject = ?)';
         params.push(subject);
       }
       params.push(classId);
@@ -193,6 +194,7 @@ const getClassById = async (req, res) => {
         if (!feeMap.has(p.user_id)) {
           feeMap.set(p.user_id, {
             tuition_profile_id: p.id,
+            receipt_profile_id: Number(p.class_id) === Number(classId) ? p.id : null,
             needs_fee_renewal: Number(p.needs_fee_renewal) === 1,
             fee_renewal_note: p.fee_renewal_note || '',
             fee_renewal_flagged_at: p.fee_renewal_flagged_at || null,
@@ -208,6 +210,7 @@ const getClassById = async (req, res) => {
       return {
         ...m,
         tuition_profile_id: fee?.tuition_profile_id || null,
+        receipt_profile_id: fee?.receipt_profile_id || null,
         needs_fee_renewal: fee?.needs_fee_renewal || false,
         fee_renewal_note: fee?.fee_renewal_note || '',
         fee_renewal_flagged_at: fee?.fee_renewal_flagged_at || null,
@@ -215,8 +218,16 @@ const getClassById = async (req, res) => {
       };
     });
 
+    let canIssueTuitionReceipt = classRow.management_type === 'center' && req.user.role === 'admin';
+    if (classRow.management_type === 'center' && req.user.role === 'teacher'
+        && await isClassTeacher(req.user.id, classId)) {
+      await ensureDepartments();
+      canIssueTuitionReceipt = await managerStatus(pool, req.user.id);
+    }
+
     res.json({
       ...classRow,
+      can_issue_tuition_receipt: canIssueTuitionReceipt,
       members: mapPublicMembers(filterMembersByScope(req.user, enriched), req.user),
     });
   } catch (err) {
@@ -890,17 +901,21 @@ const setMemberFeeRenewal = async (req, res) => {
     }
 
     const classRow = await getClassRow(pool, classId);
-    const subject = resolveClassSubject(classRow);
+    const subject = classRow.management_type === 'external' ? null : resolveClassSubject(classRow);
     const needsRenewal = req.body?.needs_fee_renewal === true
       || req.body?.needs_fee_renewal === 1
       || req.body?.needs_fee_renewal === '1'
       || req.body?.needs_fee_renewal === 'true';
-    const note = (req.body?.note || '').trim() || null;
+    const rawNote = req.body?.note ?? '';
+    if (typeof rawNote !== 'string' || rawNote.length > 500) {
+      return res.status(400).json({ message: 'Ghi chú tối đa 500 ký tự.' });
+    }
+    const note = needsRenewal ? rawNote.trim() || null : null;
 
     const [profiles] = await pool.query(
       subject
         ? `SELECT id FROM tuition_profiles
-           WHERE user_id = ? AND (class_id = ? OR subject = ?)
+           WHERE user_id = ? AND (class_id = ? OR (class_id IS NULL AND subject = ?))
            ORDER BY (class_id = ?) DESC, id DESC
            LIMIT 1`
         : `SELECT id FROM tuition_profiles
@@ -920,9 +935,9 @@ const setMemberFeeRenewal = async (req, res) => {
     if (needsRenewal) {
       await pool.query(
         `UPDATE tuition_profiles SET
+          fee_renewal_flagged_at = IF(needs_fee_renewal = 1, COALESCE(fee_renewal_flagged_at, NOW()), NOW()),
           needs_fee_renewal = 1,
           fee_renewal_note = ?,
-          fee_renewal_flagged_at = NOW(),
           fee_renewal_flagged_by = ?
          WHERE id = ?`,
         [note, req.user.id, profileId],
@@ -941,7 +956,7 @@ const setMemberFeeRenewal = async (req, res) => {
 
     await logAction({
       actorId: req.user.id,
-      action: needsRenewal ? 'update' : 'update',
+      action: 'update',
       resourceType: 'tuition_profile',
       resourceId: profileId,
       resourceLabel: memberRows[0].fullname,

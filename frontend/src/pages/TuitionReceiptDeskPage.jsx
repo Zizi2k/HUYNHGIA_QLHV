@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Modal } from 'react-bootstrap';
 import api from '../services/api';
 
@@ -12,11 +13,13 @@ const details = [['student_code', 'Mã học sinh'], ['fullname', 'Họ tên'], 
   ['start_date', 'Bắt đầu khóa'], ['end_date', 'Kết thúc khóa'], ['discount_name', 'Ưu đãi'],
   ['discount_reason', 'Lý do ưu đãi']];
 const amountDue = (p, type) => ({ tuition: p.tuition_debt, book: p.book_debt, both: p.total_debt })[type];
-const fresh = (p) => ({ payment_type: 'tuition', amount: String(p.tuition_debt || ''),
+const fresh = (p) => ({ payment_type: p.tuition_debt > 0 ? 'tuition' : 'book', amount: String(p.tuition_debt || p.book_debt || ''),
   method: 'cash', payment_date: today(), period_month: today().slice(0, 7), note: '', book_no: '', receipt_no: '' });
 const issue = (e) => e.response?.data?.message || 'Không thể xử lý phiếu thu.';
 
 export default function TuitionReceiptDeskPage() {
+  const [params] = useSearchParams();
+  const linkedProfileId = params.get('profile');
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState([]);
   const [profile, setProfile] = useState(null);
@@ -31,6 +34,24 @@ export default function TuitionReceiptDeskPage() {
     catch (e) { setError(issue(e)); }
   }
   useEffect(() => { void find(''); }, []);
+  useEffect(() => {
+    if (!linkedProfileId || !/^[1-9]\d*$/.test(linkedProfileId)) return;
+    const controller = new AbortController();
+    setBusy(true);
+    setProfile(null);
+    closeForm();
+    setError('');
+    setNotice('');
+    api.get(base + '/profiles/' + linkedProfileId, { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setProfile(data);
+        if (data.total_debt > 0) setDraft(fresh(data));
+      })
+      .catch((err) => { if (!controller.signal.aborted) setError(issue(err)); })
+      .finally(() => { if (!controller.signal.aborted) setBusy(false); });
+    return () => controller.abort();
+  }, [linkedProfileId]);
   async function load(id) {
     const { data } = await api.get(base + '/profiles/' + id);
     setProfile(data); closeForm();
