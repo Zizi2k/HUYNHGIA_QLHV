@@ -80,19 +80,21 @@ function computeDebt(profile, payments = []) {
   let tuitionPaid = 0;
   let bookPaid = 0;
 
+  let combinedPaid = 0;
   payments.forEach((p) => {
+    if (Number(profile.cycle_after_payment_id || 0) > 0 && Number(p.id) <= Number(profile.cycle_after_payment_id)) return;
     const amt = Number(p.amount) || 0;
     if (p.payment_type === 'tuition') {
       tuitionPaid += amt;
     } else if (p.payment_type === 'book') {
       bookPaid += amt;
     } else if (p.payment_type === 'both') {
-      const tuitionRemaining = Math.max(0, feeAfter - tuitionPaid);
-      const toTuition = Math.min(amt, tuitionRemaining);
-      tuitionPaid += toTuition;
-      bookPaid += amt - toTuition;
+      combinedPaid += amt;
     }
   });
+  const toTuition = Math.min(combinedPaid, Math.max(0, feeAfter - tuitionPaid));
+  tuitionPaid += toTuition;
+  bookPaid += combinedPaid - toTuition;
   const tuitionDebt = Math.max(0, feeAfter - tuitionPaid);
   const bookDebt = Math.max(0, bookFee - bookPaid);
   const totalDebt = tuitionDebt + bookDebt;
@@ -100,7 +102,7 @@ function computeDebt(profile, payments = []) {
   const totalPaid = tuitionPaid + bookPaid;
 
   let status = 'unpaid';
-  if (totalDue > 0 && totalPaid >= totalDue) status = 'paid';
+  if (totalDue > 0 && totalDebt === 0) status = 'paid';
   else if (totalPaid > 0) status = 'partial';
 
   return {
