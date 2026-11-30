@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Modal, Form, Button, Alert, Spinner, InputGroup, ListGroup, Badge,
 } from 'react-bootstrap';
 import { notifyDeleteResult } from '../../utils/deleteHelpers';
@@ -16,7 +16,7 @@ import ProfileNameLink from '../profile/ProfileNameLink';
 const emptyForm = { ...emptyStudentFields, ...emptyTuitionFields };
 
 export default function ClassMembersTab({
-  classId, className, classCode, members, isTeacher, isAdmin, isStudent, onUpdated,
+  classId, className, classCode, members, isTeacher, isAdmin, isStudent, onUpdated, canIssueTuitionReceipt, onMarkFeeRenewal,
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [showAddModal, setShowAddModal] = useState(false);
@@ -33,7 +33,6 @@ export default function ClassMembersTab({
   const [search, setSearch] = useState('');
   const [feeFilter, setFeeFilter] = useState('all'); // all | renewal
   const [saving, setSaving] = useState(false);
-  const [feeSavingId, setFeeSavingId] = useState(null);
   const [loadingMeta, setLoadingMeta] = useState(false);
   const [importing, setImporting] = useState(false);
   const [removingAll, setRemovingAll] = useState(false);
@@ -315,26 +314,6 @@ export default function ClassMembersTab({
       if (!notifyDeleteResult(res)) onUpdated();
     } catch (err) {
       alert(err.response?.data?.message || 'Không thể xóa học viên');
-    }
-  };
-
-  const handleFeeRenewal = async (student, needsRenewal) => {
-    const confirmMsg = needsRenewal
-      ? `Báo "${student.fullname}" đã đóng đủ tháng?\n\nGiảng viên sẽ biết cần thu phí khóa mới. Học viên vẫn giữ trong lớp.`
-      : `Bỏ đánh dấu thu khóa mới cho "${student.fullname}"?`;
-    if (!window.confirm(confirmMsg)) return;
-    setFeeSavingId(student.id);
-    try {
-      const res = await classService.setFeeRenewal(classId, student.id, {
-        needs_fee_renewal: needsRenewal,
-        note: needsRenewal ? 'Đã đóng đủ tháng — thu phí khóa mới' : '',
-      });
-      alert(res.data.message);
-      onUpdated();
-    } catch (err) {
-      alert(err.response?.data?.message || 'Không thể lưu trạng thái học phí');
-    } finally {
-      setFeeSavingId(null);
     }
   };
 
@@ -635,7 +614,7 @@ export default function ClassMembersTab({
       {isTeacher && (
         <Alert variant="light" className="py-2 small mb-3">
           <i className="bi bi-cash-coin me-1 text-success" />
-          Dùng nút <strong>Báo đủ tháng</strong> khi học viên đã đóng tiền và học đủ tháng.
+          Dùng nút <strong>Báo đủ tháng</strong> để nhắc thu học phí khóa mới.
           Hệ thống đánh dấu để thu phí khóa mới — <strong>học viên vẫn giữ trong lớp</strong>.
         </Alert>
       )}
@@ -738,7 +717,8 @@ export default function ClassMembersTab({
                       <td>
                         {m.needs_fee_renewal ? (
                           <div>
-                            <Badge bg="success" className="mb-1">Đã báo đủ tháng</Badge>
+                            <Badge bg="warning" text="dark" className="mb-1">Nhắc thu khóa mới</Badge>
+                            {m.fee_renewal_note && <div className="small text-break">{m.fee_renewal_note}</div>}
                             {m.fee_renewal_flagged_at && (
                               <div className="text-muted" style={{ fontSize: '0.7rem' }}>
                                 {new Date(m.fee_renewal_flagged_at).toLocaleDateString('vi-VN')}
@@ -755,29 +735,15 @@ export default function ClassMembersTab({
                 {isTeacher && (
                   <td className="text-center">
                     <div className="pro-action-group flex-wrap justify-content-center">
-                      {m.needs_fee_renewal ? (
-                        <Button
-                          variant="outline-secondary"
-                          size="sm"
-                          disabled={feeSavingId === m.id}
-                          onClick={() => handleFeeRenewal(m, false)}
-                          title="Bỏ đánh dấu thu khóa mới"
-                        >
-                          {feeSavingId === m.id ? <Spinner size="sm" /> : <i className="bi bi-x-circle" />}
+                      {canIssueTuitionReceipt && (m.receipt_profile_id ? (
+                        <Button as={Link} to={'/tuition-receipts?profile=' + m.receipt_profile_id}
+                          variant="outline-primary" size="sm">
+                          <i className="bi bi-receipt me-1" />Phiếu thu
                         </Button>
-                      ) : (
-                        <Button
-                          variant="outline-success"
-                          size="sm"
-                          disabled={feeSavingId === m.id}
-                          onClick={() => handleFeeRenewal(m, true)}
-                          title="Báo đủ tháng — thu khóa mới"
-                        >
-                          {feeSavingId === m.id ? (
-                            <Spinner size="sm" />
-                          ) : (
-                            <><i className="bi bi-cash-coin me-1" />Báo đủ tháng</>
-                          )}
+                      ) : <span className="small text-muted align-self-center px-2">Chưa có hồ sơ học phí của lớp</span>)}
+                      {m.tuition_profile_id && (
+                        <Button variant="outline-success" size="sm" onClick={() => onMarkFeeRenewal(m)}>
+                          <i className="bi bi-flag me-1" />{m.needs_fee_renewal ? 'Sửa nhắc thu' : 'Báo đủ tháng'}
                         </Button>
                       )}
                       <Button
