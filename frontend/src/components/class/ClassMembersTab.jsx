@@ -825,8 +825,8 @@ export default function ClassMembersTab({
         <Modal.Header closeButton>
           <Modal.Title>Sửa thông tin học viên</Modal.Title>
         </Modal.Header>
-        <Form onSubmit={handleEdit}>
-          <Modal.Body>
+        <Modal.Body>
+          <Form id={'class-student-edit-' + classId} onSubmit={handleEdit}>
             {error && <Alert variant="danger" className="py-2">{error}</Alert>}
             {isAdmin && editingStudent && (
               <AdminAvatarPicker
@@ -847,14 +847,14 @@ export default function ClassMembersTab({
                 discounts={discounts} courses={courses}
                 onChange={(field, value) => setEditingTuition((prev) => applyTuitionFieldChange(prev, field, value, discounts))} />
             )}
-          </Modal.Body>
-          <Modal.Footer>
+          </Form>
+        </Modal.Body>
+        <Modal.Footer>
             <Button variant="secondary" disabled={loadingEditTuition || saving} onClick={() => setShowEditModal(false)}>Hủy</Button>
-            <Button type="submit" variant="primary" disabled={saving || loadingEditTuition}>
+            <Button type="submit" form={'class-student-edit-' + classId} variant="primary" disabled={saving || loadingEditTuition}>
               {saving ? <><Spinner size="sm" className="me-2" />Đang lưu...</> : 'Lưu'}
             </Button>
-          </Modal.Footer>
-        </Form>
+        </Modal.Footer>
       </Modal>
 
       <Modal show={showImportModal} onHide={() => setShowImportModal(false)} size="lg">
