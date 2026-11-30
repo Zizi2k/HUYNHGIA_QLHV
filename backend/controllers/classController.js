@@ -3,7 +3,7 @@ const {
   buildStudentUsername, extractStudentNumber, ensureUniqueUsername, regenerateClassUsernames,
 } = require('../utils/username');
 const { assertClassAccess, isClassTeacher, canManageClass } = require('../middleware/classAccess');
-const { parseAmount, SUBJECTS } = require('../utils/tuitionHelpers');
+const { parseAmount, resolveTuitionAmounts, SUBJECTS } = require('../utils/tuitionHelpers');
 const { getNextStudentCode, inferSubjectFromClassName, validateStudentCodeFormat } = require('../utils/studentCode');
 const {
   assertStudentCodeInScope,
@@ -530,10 +530,71 @@ const createStudentMember = async (req, res) => {
   }
 };
 
+async function saveMemberTuition(conn, classRow, userId, student, tuition) {
+  const invalid = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+  if (!tuition || typeof tuition !== 'object' || Array.isArray(tuition)) invalid('Thông tin học phí không hợp lệ');
+  const fieldError = validateTuitionFields(tuition);
+  if (fieldError) invalid(fieldError);
+  for (const field of ['base_fee', 'fee_before_discount', 'fee_after_discount', 'book_fee']) {
+    const value = Number(tuition[field]);
+    if (!Number.isFinite(value) || value > 9999999999) invalid('Số tiền học phí không hợp lệ');
+  }
+
+  const [[profile]] = await conn.query(
+    `SELECT id, subject, course_id, cycle_after_payment_id,
+            DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date
+     FROM tuition_profiles WHERE user_id=? AND class_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+    [userId, classRow.id],
+  );
+  if (Number(profile?.id || 0) !== Number(tuition.profile_id || 0) ||
+      Number(profile?.cycle_after_payment_id || 0) !== Number(tuition.cycle || 0)) {
+    invalid('Hồ sơ hoặc khóa học vừa thay đổi. Hãy mở lại form để tải dữ liệu mới.', 409);
+  }
+  const subject = profile?.subject || resolveClassSubject(classRow);
+  if (!subject) invalid('Cần xác định môn học của lớp trước khi lưu học phí.');
+  const courseId = tuition.course_id || null;
+  const startDate = tuition.start_date || null;
+  if (!profile && (!courseId || !startDate)) invalid('Vui lòng chọn khóa học và ngày bắt đầu');
+  if (startDate && (typeof startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
+      !Number.isFinite(Date.parse(startDate)) || new Date(startDate).toISOString().slice(0, 10) !== startDate)) {
+    invalid('Ngày bắt đầu không hợp lệ');
+  }
+  let duration = null;
+  if (courseId) {
+    const [[course]] = await conn.query('SELECT subject, duration_months, is_active FROM training_courses WHERE id=?', [courseId]);
+    if (!course || course.subject !== subject || (!course.is_active && Number(courseId) !== Number(profile?.course_id))) {
+      invalid('Khóa học không khả dụng cho môn của lớp');
+    }
+    duration = course.duration_months;
+  }
+  const scheduleChanged = Number(courseId) !== Number(profile?.course_id || 0) || startDate !== (profile?.start_date || null);
+  const endDate = scheduleChanged ? addMonthsToDate(startDate, duration) : profile?.end_date;
+  if (!profile) {
+    await insertTuitionProfile(conn, {
+      studentCode: student.code.trim(), fullname: student.fullname.trim(), userId, subject, classId: classRow.id,
+      classLabel: classRow.name, phone: student.phone, zalo: student.zalo, tuition, courseId, startDate, endDate,
+    });
+    return;
+  }
+  const { feeBefore, feeAfter } = await resolveTuitionAmounts(conn, tuition);
+  await conn.query(
+    `UPDATE tuition_profiles SET student_code=?,fullname=?,phone=?,zalo=?,course_id=?,start_date=?,end_date=?,
+       enrichment_class=?,current_class=?,base_fee=?,fee_before_discount=?,fee_after_discount=?,book_fee=?,
+       discount_id=?,discount_reason=? WHERE id=?`,
+    [student.code.trim(), student.fullname.trim(), student.phone?.trim() || null, student.zalo?.trim() || null,
+      courseId, startDate, endDate || null, tuition.enrichment_class?.trim() || null, tuition.current_class?.trim() || null,
+      parseAmount(tuition.base_fee), feeBefore, feeAfter, parseAmount(tuition.book_fee), tuition.discount_id || null,
+      tuition.discount_reason?.trim() || null, profile.id],
+  );
+}
+
 const updateStudentMember = async (req, res) => {
   const conn = await pool.getConnection();
   try {
-    const { code, fullname, phone, zalo } = req.body;
+    const { code, fullname, phone, zalo, tuition } = req.body;
+    if (tuition !== undefined && !isSuperAdmin(req.user)) {
+      return res.status(403).json({ message: 'Chỉ admin tối cao được sửa khóa học và học phí trong lớp.' });
+    }
     if (!code?.trim() || !fullname?.trim()) {
       return res.status(400).json({ message: 'Vui lòng nhập mã học viên và họ tên' });
     }
@@ -573,6 +634,11 @@ const updateStudentMember = async (req, res) => {
       [fullname.trim(), code.trim(), phone?.trim() || null, zalo?.trim() || null, userId]
     );
 
+    if (tuition !== undefined) {
+      const classRow = await getClassRow(conn, req.params.id);
+      await saveMemberTuition(conn, classRow, userId, { code, fullname, phone, zalo }, tuition);
+    }
+
     await regenerateClassUsernames(conn, req.params.id);
 
     await conn.commit();
@@ -583,12 +649,16 @@ const updateStudentMember = async (req, res) => {
       resourceType: 'class_member',
       resourceId: Number(userId),
       resourceLabel: fullname.trim(),
-      metadata: { class_id: Number(req.params.id) },
+      metadata: { class_id: Number(req.params.id), tuition_updated: tuition !== undefined },
     });
 
     res.json({ message: 'Cập nhật học viên thành công' });
   } catch (err) {
     await conn.rollback();
+    if (err.status) return res.status(err.status).json({ message: err.message });
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ message: 'Mã học viên hoặc hồ sơ học phí của môn này đã tồn tại.' });
+    }
     res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
   } finally {
     conn.release();

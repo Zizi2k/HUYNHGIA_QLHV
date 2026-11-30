@@ -194,6 +194,7 @@ export const tuitionService = {
 
   getProfiles: (params) => api.get('/tuition/profiles', { params }),
   getProfile: (id) => api.get(`/tuition/profiles/${id}`),
+  getReceiptProfile: (id) => api.get(`/tuition/receipt-desk/profiles/${id}`),
   createProfile: (data) => api.post('/tuition/profiles', data),
   updateProfile: (id, data) => api.put(`/tuition/profiles/${id}`, data),
   deleteProfile: (id) => api.delete(`/tuition/profiles/${id}`),

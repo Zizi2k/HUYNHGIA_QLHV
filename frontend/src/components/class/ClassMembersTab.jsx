@@ -6,7 +6,7 @@ import { notifyDeleteResult } from '../../utils/deleteHelpers';
 import { classService, tuitionService, studentService, promoService } from '../../services';
 import { applyTuitionFieldChange } from '../tuition/tuitionDiscountCalc';
 import DataTable, { DataTableEmpty } from '../common/DataTable';
-import AddStudentModal, { emptyStudentFields, emptyTuitionFields } from './AddStudentModal';
+import AddStudentModal, { ClassTuitionFields, emptyStudentFields, emptyTuitionFields } from './AddStudentModal';
 import { teachingStaffBadge } from '../../utils/roles';
 import UserAvatar from '../UserAvatar';
 import AdminAvatarPicker from '../AdminAvatarPicker';
@@ -16,7 +16,7 @@ import ProfileNameLink from '../profile/ProfileNameLink';
 const emptyForm = { ...emptyStudentFields, ...emptyTuitionFields };
 
 export default function ClassMembersTab({
-  classId, className, classCode, members, isTeacher, isAdmin, isStudent, onUpdated, canIssueTuitionReceipt, onMarkFeeRenewal,
+  classId, className, classCode, members, isTeacher, isAdmin, isStudent, onUpdated, canIssueTuitionReceipt, onMarkFeeRenewal, isSuperAdmin,
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [showAddModal, setShowAddModal] = useState(false);
@@ -24,6 +24,8 @@ export default function ClassMembersTab({
   const [showImportModal, setShowImportModal] = useState(false);
   const [showTeacherModal, setShowTeacherModal] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [editingTuition, setEditingTuition] = useState(null);
+  const [loadingEditTuition, setLoadingEditTuition] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editingStudent, setEditingStudent] = useState(null);
   const [teacherAvatarTarget, setTeacherAvatarTarget] = useState(null);
@@ -122,6 +124,7 @@ export default function ClassMembersTab({
     setError('');
     setEditingId(student.id);
     setEditingStudent(student);
+    setEditingTuition(null);
     setForm({
       code: student.code || '',
       fullname: student.fullname || '',
@@ -129,6 +132,34 @@ export default function ClassMembersTab({
       zalo: student.zalo || '',
     });
     setShowEditModal(true);
+  };
+
+  const openEditTuition = async () => {
+    setLoadingEditTuition(true);
+    setError('');
+    try {
+      const profileId = editingStudent.receipt_profile_id;
+      const [profile, discountRes] = await Promise.all([
+        profileId ? tuitionService.getReceiptProfile(profileId).then((res) => res.data) : null,
+        tuitionService.getDiscounts(),
+      ]);
+      const subject = profile?.subject || (await classService.getNextStudentCode(classId)).data.subject;
+      const courseRes = await studentService.getCourses({ subject });
+      setCourses(courseRes.data);
+      setDiscounts(discountRes.data);
+      setEditingTuition({
+        ...Object.fromEntries(Object.entries(emptyTuitionFields).map(([key, value]) => [key, profile?.[key] ?? value])),
+        start_date: profile ? String(profile.start_date || '').slice(0, 10) : emptyTuitionFields.start_date,
+        current_class: profile?.current_class ?? className ?? '',
+        course_id: profile?.course_id ?? '',
+        profile_id: profile?.id ?? null,
+        cycle: Number(profile?.cycle_after_payment_id || 0),
+      });
+    } catch (err) {
+      setError(err.response?.data?.message || 'Không thể tải thông tin học phí.');
+    } finally {
+      setLoadingEditTuition(false);
+    }
   };
 
   const loadPromoApproved = async () => {
@@ -259,7 +290,10 @@ export default function ClassMembersTab({
     setSaving(true);
     setError('');
     try {
-      await classService.updateStudent(classId, editingId, form);
+      await classService.updateStudent(classId, editingId, {
+        ...form,
+        ...(editingTuition ? { tuition: editingTuition } : {}),
+      });
       setShowEditModal(false);
       onUpdated();
     } catch (err) {
@@ -786,7 +820,8 @@ export default function ClassMembersTab({
         onSubmit={handleAdd}
       />
 
-      <Modal show={showEditModal} onHide={() => setShowEditModal(false)}>
+      <Modal show={showEditModal} size={editingTuition ? "lg" : undefined} scrollable
+        onHide={loadingEditTuition || saving ? undefined : () => setShowEditModal(false)}>
         <Modal.Header closeButton>
           <Modal.Title>Sửa thông tin học viên</Modal.Title>
         </Modal.Header>
@@ -801,10 +836,21 @@ export default function ClassMembersTab({
               />
             )}
             {renderStudentForm()}
+            {isSuperAdmin && !editingTuition && (
+              <Button type="button" variant="outline-primary" className="mt-3" disabled={loadingEditTuition || saving}
+                onClick={openEditTuition}>
+                {loadingEditTuition ? 'Đang tải học phí…' : 'Sửa khóa học và học phí'}
+              </Button>
+            )}
+            {editingTuition && (
+              <ClassTuitionFields editing={Boolean(editingTuition.profile_id)} form={editingTuition}
+                discounts={discounts} courses={courses}
+                onChange={(field, value) => setEditingTuition((prev) => applyTuitionFieldChange(prev, field, value, discounts))} />
+            )}
           </Modal.Body>
           <Modal.Footer>
-            <Button variant="secondary" onClick={() => setShowEditModal(false)}>Hủy</Button>
-            <Button type="submit" variant="primary" disabled={saving}>
+            <Button variant="secondary" disabled={loadingEditTuition || saving} onClick={() => setShowEditModal(false)}>Hủy</Button>
+            <Button type="submit" variant="primary" disabled={saving || loadingEditTuition}>
               {saving ? <><Spinner size="sm" className="me-2" />Đang lưu...</> : 'Lưu'}
             </Button>
           </Modal.Footer>

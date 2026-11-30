@@ -1,3 +1,4 @@
+import { getAdminScope } from '../utils/adminScope';
 import { lazy, Suspense, useEffect, useState, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -510,6 +511,7 @@ export default function ClassDetailPage() {
               isStudent={isStudent}
               onUpdated={refreshData}
               canIssueTuitionReceipt={classData.can_issue_tuition_receipt}
+              isSuperAdmin={isAdmin && !getAdminScope(user)}
               onMarkFeeRenewal={openFeeReminder}
             />
           </Tab.Pane>
