@@ -15,6 +15,7 @@ import StaffClockPage from './pages/StaffClockPage';
 import StaffDepartmentPage from './pages/StaffDepartmentPage';
 import StaffRotaPage from './pages/StaffRotaPage';
 import TuitionPage from './pages/TuitionPage';
+import TuitionReceiptDeskPage from './pages/TuitionReceiptDeskPage';
 import FeeDebtPage from './pages/FeeDebtPage';
 import StudentsPage from './pages/StudentsPage';
 import AdminStaffPage from './pages/AdminStaffPage';
@@ -46,6 +47,7 @@ function App() {
             <Route path="/staff-departments" element={<StaffDepartmentPage />} />
             <Route path="/staff-rota" element={<StaffRotaPage />} />
             <Route path="/tuition" element={<TuitionPage />} />
+            <Route path="/tuition-receipts" element={<TuitionReceiptDeskPage />} />
             <Route path="/fee-debts" element={<FeeDebtPage />} />
             <Route path="/students" element={<StudentsPage />} />
             <Route path="/admin-staff" element={<AdminStaffPage />} />
