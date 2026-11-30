@@ -72,6 +72,8 @@ function buildReceiptData(payment, profile, recorder) {
     method: payment.method,
     periodMonth: payment.period_month,
     studentCode: profile.student_code,
+    studentClass: profile.linked_class_name || profile.class_label,
+    courseName: profile.course_name,
   };
 }
 

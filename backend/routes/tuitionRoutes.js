@@ -18,6 +18,7 @@ const {
 const router = express.Router();
 
 router.use(authenticate);
+router.use('/receipt-desk', require('./tuitionReceiptDeskRoutes'));
 
 router.get('/student/receipts', authorize('student'), getStudentReceipts);
 router.get('/payments/:id/receipt', authorize('admin', 'student'), getPaymentReceiptPdf);

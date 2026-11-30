@@ -100,13 +100,19 @@ async function ensureSchema() {
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   )`);
 
-  for (const col of ['course_id INT NULL', 'start_date DATE NULL', 'end_date DATE NULL']) {
+  for (const col of ['course_id INT NULL', 'start_date DATE NULL', 'end_date DATE NULL', 'cycle_after_payment_id INT NOT NULL DEFAULT 0']) {
     try {
       await pool.query(`ALTER TABLE tuition_profiles ADD COLUMN ${col}`);
     } catch (err) {
       if (err.code !== 'ER_DUP_FIELDNAME') throw err;
     }
   }
+
+  await pool.query(`CREATE TABLE IF NOT EXISTS tuition_cycle_history (
+    id INT AUTO_INCREMENT PRIMARY KEY, profile_id INT NOT NULL, closed_by INT NOT NULL,
+    last_payment_id INT NOT NULL, snapshot JSON NOT NULL, closed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY profile_cycle (profile_id,last_payment_id)
+  ) ENGINE=InnoDB`);
 
   try {
     await pool.query(

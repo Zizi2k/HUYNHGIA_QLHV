@@ -518,11 +518,11 @@ const updatePayment = async (req, res) => {
     const nextMethod = method || 'cash';
     const nextDate = payment_date || old.payment_date;
 
-    await pool.query(
-      `UPDATE tuition_payments
+    const [updated] = await pool.query(
+      `UPDATE tuition_payments tp JOIN tuition_profiles p ON p.id=tp.profile_id
        SET payment_type = ?, amount = ?, method = ?, payment_date = ?, period_month = ?, note = ?,
            book_no = ?, receipt_no = ?
-       WHERE id = ?`,
+       WHERE tp.id = ? AND tp.id > p.cycle_after_payment_id`,
       [
         payment_type, parsedAmount, nextMethod, nextDate, period_month, note || null,
         book_no ? String(book_no).trim() : null,
@@ -530,6 +530,7 @@ const updatePayment = async (req, res) => {
         req.params.id,
       ],
     );
+    if (!updated.affectedRows) return res.status(409).json({ message: 'Không thể sửa phiếu của khóa đã kết thúc' });
 
     await logAction({
       actorId: req.user.id,
@@ -585,7 +586,9 @@ const deletePayment = async (req, res) => {
     } catch (scopeErr) {
       return res.status(scopeErr.status || 403).json({ message: scopeErr.message });
     }
-    await pool.query('DELETE FROM tuition_payments WHERE id = ?', [req.params.id]);
+    const [deleted] = await pool.query(`DELETE tp FROM tuition_payments tp JOIN tuition_profiles p ON p.id=tp.profile_id
+      WHERE tp.id=? AND tp.id>p.cycle_after_payment_id`, [req.params.id]);
+    if (!deleted.affectedRows) return res.status(409).json({ message: 'Không thể xóa phiếu của khóa đã kết thúc' });
     await logAction({
       actorId: req.user.id,
       action: 'delete',

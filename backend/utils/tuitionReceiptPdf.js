@@ -87,6 +87,9 @@ function buildTuitionReceiptPdf(receipt) {
         margin: [0, 0, 0, 18],
       },
       labelLine('Họ và tên người nộp tiền:', receipt.payerName),
+      labelLine('Mã học sinh:', receipt.studentCode || ''),
+      ...(receipt.studentClass || receipt.courseName ? [labelLine('Lớp / Khóa học:', [receipt.studentClass, receipt.courseName].filter(Boolean).join(' · '))] : []),
+      ...(receipt.periodMonth ? [labelLine('Tháng áp dụng:', receipt.periodMonth)] : []),
       labelLine('Địa chỉ:', receipt.payerAddress || '........................................................'),
       labelLine('Lý do nộp:', receipt.reason),
       {

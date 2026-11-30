@@ -1,0 +1,136 @@
+import { useEffect, useState } from 'react';
+import api from '../services/api';
+
+const base = '/tuition/receipt-desk';
+const today = () => new Date(Date.now() + 25200000).toISOString().slice(0, 10);
+const vnd = (value) => Number(value || 0).toLocaleString('vi-VN') + ' ₫';
+const label = { tuition: 'Học phí', book: 'Sách', both: 'Học phí và sách' };
+const details = [['student_code', 'Mã học sinh'], ['fullname', 'Họ tên'], ['phone', 'Điện thoại'],
+  ['zalo', 'Zalo'], ['class_label', 'Lớp tại trung tâm'], ['current_class', 'Lớp hiện tại'],
+  ['enrichment_class', 'Lớp bổ trợ'], ['course_name', 'Khóa học'], ['class_subject', 'Môn của lớp'],
+  ['start_date', 'Bắt đầu khóa'], ['end_date', 'Kết thúc khóa'], ['discount_name', 'Ưu đãi'],
+  ['discount_reason', 'Lý do ưu đãi']];
+const amountDue = (p, type) => ({ tuition: p.tuition_debt, book: p.book_debt, both: p.total_debt })[type];
+const fresh = (p) => ({ payment_type: 'tuition', amount: String(p.tuition_debt || ''),
+  method: 'cash', payment_date: today(), period_month: today().slice(0, 7), note: '', book_no: '', receipt_no: '' });
+const issue = (e) => e.response?.data?.message || 'Không thể xử lý phiếu thu.';
+
+export default function TuitionReceiptDeskPage() {
+  const [search, setSearch] = useState('');
+  const [rows, setRows] = useState([]);
+  const [profile, setProfile] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [next, setNext] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function find(value) {
+    try { setRows((await api.get(base + '/profiles', { params: { search: value } })).data); }
+    catch (e) { setError(issue(e)); }
+  }
+  useEffect(() => { void find(''); }, []);
+  async function load(id) {
+    const { data } = await api.get(base + '/profiles/' + id);
+    setProfile(data); setDraft(fresh(data)); setEditing(null); setNext(null);
+  }
+  async function select(id) {
+    setError(''); setNotice(''); setBusy(true);
+    try { await load(id); } catch (e) { setError(issue(e)); }
+    finally { setBusy(false); }
+  }
+  async function save(event) {
+    event.preventDefault();
+    if (busy) return;
+    setError(''); setNotice(''); setBusy(true);
+    const payload = { ...draft, amount: Number(draft.amount),
+      cycle: Number(profile.cycle_after_payment_id), paid_cents: Math.round(profile.total_paid * 100),
+      ...(next ? { next: { ...next, tuition: Number(next.tuition), books: Number(next.books) } } : {}) };
+    const path = base + '/profiles/' + profile.id + '/payments';
+    try {
+      const { data } = editing ? await api.put(path + '/' + editing, payload) : await api.post(path, payload);
+      setNotice(data.renewed ? 'Đã thu đủ và mở khóa mới. Phiếu khóa cũ vẫn được lưu.' : 'Đã lưu phiếu và cập nhật học phí.');
+      setDraft(null);
+      await load(profile.id);
+    } catch (e) { setError(issue(e)); }
+    finally { setBusy(false); }
+  }
+  async function print(id) {
+    const tab = window.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
+    try {
+      const { data } = await api.get(base + '/profiles/' + profile.id + '/payments/' + id + '/pdf', { responseType: 'blob' });
+      const url = URL.createObjectURL(data);
+      if (tab) tab.location.replace(url);
+      else window.location.assign(url);
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (e) { tab?.close(); setError(issue(e)); }
+  }
+  const bind = (key) => ({ value: draft[key], onChange: (e) => setDraft({ ...draft, [key]: e.target.value }) });
+  return <main className="page-container">
+    <h1 className="h3">Phiếu thu học phí</h1>
+    {error && <div className="alert alert-danger" role="alert">{error}</div>}
+    {notice && <div className="alert alert-success" role="status">{notice}</div>}
+    <form className="d-flex gap-2 mb-3" onSubmit={(e) => { e.preventDefault(); setError(''); void find(search.trim()); }}>
+      <input className="form-control" aria-label="Tên hoặc mã học sinh" placeholder="Tìm theo tên hoặc mã học sinh" maxLength={100}
+        value={search} onChange={(e) => setSearch(e.target.value)} />
+      <button className="btn btn-outline-primary" type="submit">Tìm</button>
+    </form>
+    <label className="form-label w-100">Học sinh
+      <select className="form-select" disabled={busy} value={profile?.id ?? ''} onChange={(e) => { if (e.target.value) void select(e.target.value); }}>
+        <option value="">Chọn hồ sơ học phí</option>
+        {profile && !rows.some((row) => row.id === profile.id) && <option value={profile.id}>{profile.fullname} · {profile.student_code}</option>}
+        {rows.map((row) => <option key={row.id} value={row.id}>{row.fullname} · {row.student_code} · {row.class_label || row.subject}</option>)}
+      </select>
+    </label>
+    {profile && <section className="border rounded p-3 mt-3">
+      <h2 className="h5">Thông tin học sinh và học phí</h2>
+      <dl className="row mb-1">{details.map(([key, title]) => <div className="col-md-4 mb-2" key={key}>
+        <dt>{title}</dt><dd>{profile[key] ? String(profile[key]).slice(0, key.endsWith('_date') ? 10 : undefined) : '—'}</dd>
+      </div>)}</dl>
+      <p>Học phí sau ưu đãi: <strong>{vnd(profile.fee_after_discount)}</strong> · Sách: {vnd(profile.book_fee)} · Đã thu: {vnd(profile.total_paid)} · Còn thu: <strong>{vnd(profile.total_debt)}</strong></p>
+      <button type="button" className="btn btn-sm btn-outline-secondary mb-3" disabled={busy} onClick={() => select(profile.id)}>Tải lại học phí</button>
+      {draft && <form onSubmit={save}>
+        <fieldset disabled={busy}>
+          <legend className="h5">{editing ? 'Sửa phiếu #' + editing : 'Lập phiếu thu'}</legend>
+          <div className="row g-2">
+            <label className="col-md-4">Khoản thu<select className="form-select" value={draft.payment_type} onChange={(e) => {
+              const type = e.target.value;
+              setDraft({ ...draft, payment_type: type, amount: editing ? draft.amount : String(amountDue(profile, type) || '') });
+            }}>{Object.entries(label).map(([key, value]) => <option value={key} key={key}>{value}</option>)}</select></label>
+            <label className="col-md-4">Số tiền thực thu (VND)<input className="form-control" type="number" min="1" step="1" required {...bind('amount')} /></label>
+            <label className="col-md-4">Phương thức<select className="form-select" {...bind('method')}>
+              <option value="cash">Tiền mặt</option><option value="transfer">Chuyển khoản</option></select></label>
+            <label className="col-md-3">Ngày thu<input className="form-control" type="date" max={today()} required {...bind('payment_date')} /></label>
+            <label className="col-md-3">Tháng áp dụng<input className="form-control" type="month" required {...bind('period_month')} /></label>
+            <label className="col-md-3">Quyển số<input className="form-control" maxLength={20} {...bind('book_no')} /></label>
+            <label className="col-md-3">Số phiếu<input className="form-control" maxLength={20} {...bind('receipt_no')} placeholder="Tự sinh nếu để trống" /></label>
+            <label className="col-12">Ghi chú<textarea className="form-control" maxLength={500} {...bind('note')} /></label>
+          </div>
+          {!editing && <label className="d-block my-3"><input type="checkbox" className="form-check-input me-2" checked={Boolean(next)}
+            onChange={(e) => setNext(e.target.checked ? { tuition: profile.fee_after_discount ?? 0, books: profile.book_fee ?? 0,
+              start_date: today(), end_date: '' } : null)} /> Bắt đầu khóa mới sau khi xác nhận thu đủ</label>}
+          {next && <div className="row g-2 mb-3">
+            {[['tuition', 'Học phí khóa mới (VND)', 'number'], ['books', 'Tiền sách khóa mới (VND)', 'number'],
+              ['start_date', 'Ngày bắt đầu', 'date'], ['end_date', 'Ngày kết thúc', 'date']].map(([key, name, type]) =>
+              <label className="col-md-3" key={key}>{name}<input className="form-control" type={type} min={type === 'number' ? '0' : undefined}
+                step={type === 'number' ? '1' : undefined} required value={next[key]} onChange={(e) => setNext({ ...next, [key]: e.target.value })} /></label>)}
+          </div>}
+          <button className="btn btn-success mt-2 me-2" type="submit">{editing ? 'Lưu thay đổi' : 'Xác nhận đã thu tiền'}</button>
+          {editing && <button className="btn btn-outline-secondary mt-2" type="button" onClick={() => { setEditing(null); setDraft(fresh(profile)); }}>Hủy sửa</button>}
+        </fieldset>
+      </form>}
+      <h2 className="h5 mt-4">Lịch sử phiếu thu</h2>
+      {!profile.payments.length && <p>Chưa có phiếu thu.</p>}
+      <ul className="list-group">{profile.payments.map((p) => <li key={p.id} className="list-group-item d-flex flex-wrap gap-2 align-items-center">
+        <span className="me-auto">#{p.receipt_no || p.id} · {p.paid_date} · {label[p.payment_type]} · <strong>{vnd(p.amount)}</strong>
+          {p.id <= profile.cycle_after_payment_id && ' · Khóa đã kết thúc'}</span>
+        <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => print(p.id)}>Xem PDF</button>
+        {p.id > profile.cycle_after_payment_id && <button className="btn btn-sm btn-outline-secondary" disabled={busy} type="button" onClick={() => {
+          setEditing(p.id); setNext(null); setDraft({ payment_type: p.payment_type, amount: String(Math.round(Number(p.amount))), method: p.method,
+            payment_date: p.paid_date, period_month: p.period_month, note: p.note || '', book_no: p.book_no || '', receipt_no: p.receipt_no || '' });
+        }}>Sửa</button>}
+      </li>)}</ul>
+    </section>}
+  </main>;
+}
