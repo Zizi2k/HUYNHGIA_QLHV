@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Tab, Row, Col, Form, Button, Spinner, Alert, Badge,
 } from 'react-bootstrap';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/layout/PageHeader';
 import ModuleTabs from '../components/layout/ModuleTabs';
@@ -244,6 +244,7 @@ export default function TuitionPage() {
         subtitle="Theo dõi học phí, mức giảm giá và báo cáo thu theo tháng."
       />
 
+      <Link className="btn btn-outline-primary mb-3" to="/tuition-receipts">Phiếu thu học phí</Link>
       <ModuleTabs
         activeKey={activeTab}
         onSelect={(k) => setActiveTab(k || 'list')}
