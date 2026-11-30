@@ -131,7 +131,7 @@ const listTeachers = async (req, res) => {
         GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ') AS class_names
        FROM users u
        LEFT JOIN class_members cm ON cm.user_id = u.id
-       LEFT JOIN classes c ON c.id = cm.class_id
+       LEFT JOIN classes c ON c.id = cm.class_id ${isSuperAdmin(req.user) ? '' : "AND c.management_type='center'"}
        WHERE ${teachingStaffRoleSql('u')}
        GROUP BY u.id, u.fullname, u.username, u.code, u.role, u.admin_scope, u.status, u.created_at
        ORDER BY u.fullname`
@@ -546,9 +546,11 @@ const getUserProfile = async (req, res) => {
       `SELECT c.id, c.name
        FROM classes c
        INNER JOIN class_members cm ON cm.class_id = c.id
-       WHERE cm.user_id = ?
+       WHERE cm.user_id = ? ${isSuperAdmin(req.user) ? '' : `AND (c.management_type='center' OR
+         (? IN ('teacher','student') AND EXISTS (SELECT 1 FROM class_members viewer
+          WHERE viewer.class_id=c.id AND viewer.user_id=?)))`}
        ORDER BY c.name`,
-      [targetId],
+      isSuperAdmin(req.user) ? [targetId] : [targetId, req.user.role, req.user.id],
     );
 
     const meta = ROLE_PROFILE_META[userRow.role] || ROLE_PROFILE_META.student;

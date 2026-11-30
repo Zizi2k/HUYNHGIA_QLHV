@@ -20,11 +20,13 @@ test('HTTP: giáo viên, hai học sinh cùng lớp và tài khoản ngoài lớ
   });
   let question;
   let exists = false;
+  let managementType = 'center';
   const archived = [];
   const present = new Set();
   const rows = (values = []) => [values];
   const query = async (sql, params = []) => {
     if (sql.startsWith('CREATE TABLE')) return rows();
+    if (sql.startsWith('SELECT management_type FROM classes')) return rows([{ management_type: managementType }]);
     if (/SELECT id FROM class_members/.test(sql)) {
       return rows(params[0] === '7' && [1, 2, 3].includes(params[1]) ? [{ id: params[1] }] : []);
     }
@@ -48,12 +50,12 @@ test('HTTP: giáo viên, hai học sinh cùng lớp và tài khoản ngoài lớ
     assert.equal(process.env.DB_HOST, '127.0.0.1');
     assert.equal(process.env.DB_NAME, 'live_exercise_test');
     await pool.query('CREATE TABLE users (id INT PRIMARY KEY, fullname VARCHAR(100), role VARCHAR(10), admin_scope VARCHAR(10), status BOOLEAN) ENGINE=InnoDB');
-    await pool.query('CREATE TABLE classes (id INT PRIMARY KEY) ENGINE=InnoDB');
+    await pool.query("CREATE TABLE classes (id INT PRIMARY KEY, management_type VARCHAR(12) DEFAULT 'center') ENGINE=InnoDB");
     await pool.query(`CREATE TABLE class_members (id INT AUTO_INCREMENT PRIMARY KEY,
       class_id INT NOT NULL, user_id INT NOT NULL, UNIQUE KEY class_user (class_id,user_id),
       FOREIGN KEY (class_id) REFERENCES classes(id), FOREIGN KEY (user_id) REFERENCES users(id)) ENGINE=InnoDB`);
     await pool.query("INSERT INTO users VALUES (1,'Giáo viên','teacher',NULL,1),(2,'Học sinh A','student',NULL,1),(3,'Học sinh B','student',NULL,1),(4,'Ngoài lớp','student',NULL,1)");
-    await pool.query('INSERT INTO classes VALUES (7)');
+    await pool.query('INSERT INTO classes (id) VALUES (7)');
     await pool.query('INSERT INTO class_members (class_id,user_id) VALUES (7,1),(7,2),(7,3)');
   } else {
     t.mock.method(pool, 'query', query);
@@ -160,4 +162,12 @@ test('HTTP: giáo viên, hai học sinh cùng lớp và tài khoản ngoài lớ
   firstLatest = (await act(teacher, firstLatest, 'close', {})).question;
   const completed = await act(teacher, firstLatest, 'finish', {});
   assert.deepEqual(completed.ranking.map((row) => row.score), [4, 2.5]);
+  managementType = 'external';
+  if (realMysql) await pool.query("UPDATE classes SET management_type='external' WHERE id=7");
+  await call('sync', { id: 5, role: 'admin', admin_scope: 'HG' }, {}, 403);
+  await call('sync', { id: 4, role: 'teacher' }, {}, 403);
+  await call('sync', outsider, {}, 403);
+  assert.equal((await call('sync', { id: 5, role: 'admin', admin_scope: 'all' }, {})).manage, true);
+  assert.equal((await call('sync', teacher, {})).manage, true);
+  assert.equal((await call('sync', a, {})).manage, false);
 });

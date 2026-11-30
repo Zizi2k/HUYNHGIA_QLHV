@@ -1,5 +1,5 @@
 const pool = require('../config/db');
-const { getUserScope, studentCodeMatchesScope } = require('../utils/adminScope');
+const { getUserScope, studentCodeMatchesScope, isSuperAdmin } = require('../utils/adminScope');
 const { teachingStaffRoleSql, isTeachingStaffUser } = require('../utils/teachingStaff');
 
 async function isClassMember(userId, classId) {
@@ -44,6 +44,10 @@ async function isClassInUserScope(classId, user) {
 }
 
 async function canManageClass(user, classId) {
+  const [[row]] = await pool.query('SELECT management_type FROM classes WHERE id = ?', [classId]);
+  if (!row) return false;
+  if (row.management_type === 'external') return isSuperAdmin(user) ||
+    (user.role === 'teacher' && await isClassTeacher(user.id, classId));
   if (!(await isClassInUserScope(classId, user))) return false;
   if (user.role === 'admin') return true;
   if (isTeachingStaffUser(user)) return isClassTeacher(user.id, classId);
@@ -51,6 +55,10 @@ async function canManageClass(user, classId) {
 }
 
 async function canAccessClass(user, classId) {
+  const [[row]] = await pool.query('SELECT management_type FROM classes WHERE id = ?', [classId]);
+  if (!row) return false;
+  if (row.management_type === 'external') return isSuperAdmin(user) ||
+    (['teacher', 'student'].includes(user.role) && await isClassMember(user.id, classId));
   if (!(await isClassInUserScope(classId, user))) return false;
   if (user.role === 'admin') return true;
   return isClassMember(user.id, classId);

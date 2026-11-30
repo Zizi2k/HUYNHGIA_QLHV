@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const { getUserScope, studentCodeMatchesScope } = require('../utils/adminScope');
 const { logAction } = require('../utils/auditLog');
 const { purgeStudentDataByDebtRecord, SUBJECT_LABELS } = require('../utils/feeDebt');
+const centerDebt = " AND NOT EXISTS (SELECT 1 FROM classes c WHERE c.id=fdr.class_id AND c.management_type='external')";
 
 function scopeFilterSql(user, alias = 'fdr') {
   const scope = getUserScope(user);
@@ -25,7 +26,7 @@ const listFeeDebts = async (req, res) => {
         u.status AS user_status
        FROM fee_debt_records fdr
        LEFT JOIN users u ON fdr.user_id = u.id
-       WHERE fdr.total_debt > 0${scope.sql}
+       WHERE fdr.total_debt > 0${centerDebt}${scope.sql}
        ORDER BY fdr.left_at DESC, fdr.updated_at DESC`,
       scope.params,
     );
@@ -51,7 +52,7 @@ const deleteFeeDebt = async (req, res) => {
       return res.status(400).json({ message: 'Cần xác nhận xóa toàn bộ dữ liệu học viên' });
     }
 
-    const [rows] = await conn.query('SELECT * FROM fee_debt_records WHERE id = ?', [req.params.id]);
+    const [rows] = await conn.query(`SELECT fdr.* FROM fee_debt_records fdr WHERE fdr.id=?${centerDebt}`, [req.params.id]);
     if (!rows.length) {
       return res.status(404).json({ message: 'Không tìm thấy hồ sơ nợ phí' });
     }

@@ -1,6 +1,6 @@
 const pool = require('../config/db');
 const { enrichProfile, parseAmount, SUBJECTS, resolveTuitionAmounts } = require('../utils/tuitionHelpers');
-const { PROFILE_SELECT } = require('../utils/tuitionProfileDb');
+const { PROFILE_SELECT, CENTER_TUITION } = require('../utils/tuitionProfileDb');
 const { addMonthsToDate } = require('../utils/dateHelpers');
 const { logAction } = require('../utils/auditLog');
 const { buildReceiptData } = require('../utils/tuitionReceiptHelpers');
@@ -118,7 +118,7 @@ async function buildMonthlyReportStudents(subject, month, user, classIds = []) {
   const scopeFilter = appendStudentCodeScopeSql(user);
   const classFilter = await appendClassFilterSql(classIds);
   const [rows] = await pool.query(
-    `${PROFILE_SELECT} WHERE tp.subject = ?${scopeFilter.sql}${classFilter.sql} ORDER BY tp.class_label, tp.fullname`,
+    `${PROFILE_SELECT} WHERE tp.subject = ?${CENTER_TUITION}${scopeFilter.sql}${classFilter.sql} ORDER BY tp.class_label, tp.fullname`,
     [subject, ...scopeFilter.params, ...classFilter.params]
   );
   const paymentMap = await fetchPaymentsForProfiles(rows.map((r) => r.id));
@@ -174,7 +174,7 @@ async function buildMonthlyReportStudents(subject, month, user, classIds = []) {
 const getProfiles = async (req, res) => {
   try {
     const { subject, class_id, search, status, code_prefix } = req.query;
-    let sql = `${PROFILE_SELECT} WHERE 1=1`;
+    let sql = `${PROFILE_SELECT} WHERE 1=1${CENTER_TUITION}`;
     const params = [];
 
     if (subject) {
@@ -238,7 +238,7 @@ const getProfiles = async (req, res) => {
 
 const getProfileById = async (req, res) => {
   try {
-    const [rows] = await pool.query(`${PROFILE_SELECT} WHERE tp.id = ?`, [req.params.id]);
+    const [rows] = await pool.query(`${PROFILE_SELECT} WHERE tp.id = ?${CENTER_TUITION}`, [req.params.id]);
     if (rows.length === 0) return res.status(404).json({ message: 'Không tìm thấy hồ sơ' });
 
     try {
@@ -349,7 +349,7 @@ const updateProfile = async (req, res) => {
       discount_id,
     });
 
-    const [existing] = await conn.query('SELECT course_id, start_date, end_date, student_code FROM tuition_profiles WHERE id = ?', [
+    const [existing] = await conn.query(`SELECT course_id, start_date, end_date, student_code FROM tuition_profiles tp WHERE tp.id=?${CENTER_TUITION}`, [
       req.params.id,
     ]);
     if (existing.length === 0) {
@@ -407,7 +407,7 @@ const updateProfile = async (req, res) => {
 const deleteProfile = async (req, res) => {
   try {
     const [profiles] = await pool.query(
-      'SELECT id, fullname, student_code FROM tuition_profiles WHERE id = ?',
+      `SELECT id,fullname,student_code FROM tuition_profiles tp WHERE tp.id=?${CENTER_TUITION}`,
       [req.params.id]
     );
     if (profiles.length === 0) {
@@ -444,7 +444,7 @@ const createPayment = async (req, res) => {
     }
 
     const [profiles] = await conn.query(
-      'SELECT id, student_code, user_id, class_label FROM tuition_profiles WHERE id = ?',
+      `SELECT tp.id, tp.student_code, tp.user_id, tp.class_label FROM tuition_profiles tp WHERE tp.id=?${CENTER_TUITION}`,
       [profile_id],
     );
     if (profiles.length === 0) {
@@ -501,7 +501,7 @@ const updatePayment = async (req, res) => {
       `SELECT tp.*, p.student_code
        FROM tuition_payments tp
        JOIN tuition_profiles p ON tp.profile_id = p.id
-       WHERE tp.id = ?`,
+       WHERE tp.id = ?${CENTER_TUITION.replaceAll('tp.', 'p.')}`,
       [req.params.id],
     );
     if (payments.length === 0) {
@@ -575,7 +575,7 @@ const deletePayment = async (req, res) => {
       `SELECT tp.id, tp.profile_id, tp.amount, p.student_code
        FROM tuition_payments tp
        JOIN tuition_profiles p ON tp.profile_id = p.id
-       WHERE tp.id = ?`,
+       WHERE tp.id = ?${CENTER_TUITION.replaceAll('tp.', 'p.')}`,
       [req.params.id]
     );
     if (payments.length === 0) {

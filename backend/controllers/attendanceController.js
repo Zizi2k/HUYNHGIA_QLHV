@@ -4,6 +4,7 @@ const { assertClassAccess } = require('../middleware/classAccess');
 const { buildMonthlyPdf } = require('../utils/attendancePdf');
 const { handleDeletion } = require('../utils/deletionPolicy');
 const { logAction } = require('../utils/auditLog');
+const { isSuperAdmin } = require('../utils/adminScope');
 
 async function getSessionClassId(sessionId) {
   const [rows] = await pool.query('SELECT class_id FROM attendance_sessions WHERE id = ?', [sessionId]);
@@ -76,6 +77,7 @@ const getAllReports = async (req, res) => {
       LEFT JOIN attendance_records r ON s.id = r.session_id`;
     const params = [];
     const conditions = [];
+    if (req.user.role === 'admin' && !isSuperAdmin(req.user)) conditions.push("c.management_type='center'");
 
     if (req.user.role === 'teacher') {
       conditions.push(`s.class_id IN (

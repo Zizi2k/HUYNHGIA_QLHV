@@ -5,9 +5,10 @@ const {
 const { parseAmount, SUBJECTS, enrichProfile, resolveTuitionAmounts } = require('../utils/tuitionHelpers');
 const { getNextStudentCode, inferSubjectFromClassName, validateStudentCodeFormat } = require('../utils/studentCode');
 const { addMonthsToDate, getEnrollmentStatus } = require('../utils/dateHelpers');
-const { PROFILE_SELECT, insertTuitionProfile } = require('../utils/tuitionProfileDb');
+const { PROFILE_SELECT, CENTER_TUITION, insertTuitionProfile } = require('../utils/tuitionProfileDb');
 const { resolveStudentUserForEnrollment, mergeDuplicateStudentsByPhone } = require('../utils/studentIdentity');
 const { logAction } = require('../utils/auditLog');
+const { assertClassAccess } = require('../middleware/classAccess');
 const {
   resolveCodePrefixFilter,
   appendStudentCodeScopeSql,
@@ -59,7 +60,7 @@ async function fetchPaymentsForProfiles(profileIds) {
 const getOverview = async (req, res) => {
   try {
     const { subject, class_id, search, enrollment_status, code_prefix } = req.query;
-    let sql = `${PROFILE_SELECT} WHERE 1=1`;
+    let sql = `${PROFILE_SELECT} WHERE 1=1${CENTER_TUITION}`;
     const params = [];
 
     if (subject) {
@@ -175,6 +176,7 @@ const createEnrollment = async (req, res) => {
     if (classes.length === 0) {
       return res.status(404).json({ message: 'Không tìm thấy lớp học' });
     }
+    if (!(await assertClassAccess(req.user, class_id, res, { manage: true }))) return;
     const classRow = classes[0];
     const classSubject = resolveClassSubject(classRow);
     if (classSubject && classSubject !== subject) {
@@ -296,6 +298,9 @@ const updateEnrollment = async (req, res) => {
       return res.status(404).json({ message: 'Không tìm thấy hồ sơ học viên' });
     }
     const profile = profiles[0];
+    for (const id of new Set([profile.class_id, class_id].filter(Boolean))) {
+      if (!(await assertClassAccess(req.user, id, res, { manage: true }))) return;
+    }
     try {
       assertStudentCodeInScope(req.user, profile.student_code);
     } catch (scopeErr) {
@@ -503,6 +508,9 @@ const transferStudent = async (req, res) => {
       return res.status(404).json({ message: 'Không tìm thấy học viên' });
     }
     const profile = profiles[0];
+    for (const id of new Set([profile.class_id, newClassId].filter(Boolean))) {
+      if (!(await assertClassAccess(req.user, id, res, { manage: true }))) return;
+    }
     try {
       assertStudentCodeInScope(req.user, profile.student_code);
     } catch (scopeErr) {

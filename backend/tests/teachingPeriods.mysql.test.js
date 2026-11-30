@@ -24,7 +24,7 @@ test('MySQL: duyệt công theo tiết, không xem chéo và không chấm trùn
     t.after(() => pool.end());
     await pool.query(`CREATE TABLE users (id INT PRIMARY KEY, fullname VARCHAR(100), role VARCHAR(10),
       code VARCHAR(20), admin_scope VARCHAR(10), status BOOLEAN) ENGINE=InnoDB`);
-    await pool.query('CREATE TABLE classes (id INT PRIMARY KEY, name VARCHAR(100) NOT NULL) ENGINE=InnoDB');
+    await pool.query("CREATE TABLE classes (id INT PRIMARY KEY, name VARCHAR(100) NOT NULL, management_type VARCHAR(12) DEFAULT 'center') ENGINE=InnoDB");
     await pool.query('CREATE TABLE class_members (id INT AUTO_INCREMENT PRIMARY KEY, class_id INT, user_id INT) ENGINE=InnoDB');
     await pool.query('CREATE TABLE tuition_profiles (class_id INT, student_code VARCHAR(20)) ENGINE=InnoDB');
     await pool.query(`CREATE TABLE notifications (id INT AUTO_INCREMENT PRIMARY KEY,user_id INT,type VARCHAR(50),title VARCHAR(255),
@@ -35,7 +35,7 @@ test('MySQL: duyệt công theo tiết, không xem chéo và không chấm trùn
     await pool.query(`INSERT INTO users VALUES (1,'Quản trị','admin','AD1','all',1),
       (2,'Giáo viên A','teacher','GV1',NULL,1),(3,'Giáo viên B','teacher','GV2',NULL,1),
       (4,'Học viên','student','HGHV1',NULL,1),(5,'Admin chi nhánh','admin','AD2','HG',1)`);
-    await pool.query("INSERT INTO classes VALUES (7,'Toán 9'),(8,'Tin học')");
+    await pool.query("INSERT INTO classes (id,name) VALUES (7,'Toán 9'),(8,'Tin học')");
     await pool.query('INSERT INTO class_members (class_id,user_id) VALUES (7,2),(7,3),(7,4),(8,2)');
     await pool.query("INSERT INTO teacher_schedule_slots VALUES (4,7,'2025-03-02','10:00','11:00',1)");
     const app = express();
