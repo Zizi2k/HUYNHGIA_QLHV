@@ -20,6 +20,7 @@ router.use('/:id/live-exercise', requireClassMember('id'), require('./liveExerci
 router.get('/', getClasses);
 router.get('/share-targets', authorize('admin', 'teacher'), getShareTargetClasses);
 router.post('/', authorize('admin'), createClass);
+router.use('/:id', requireClassMember('id'));
 
 router.get('/:id/available-teachers', authorize('admin'), getAvailableTeachers);
 router.get('/:id/available-students', authorize('admin', 'teacher'), requireClassTeacher('id'), getAvailableStudents);

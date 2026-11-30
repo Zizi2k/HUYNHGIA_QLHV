@@ -1,5 +1,11 @@
 const { parseAmount, resolveTuitionAmounts } = require('./tuitionHelpers');
 
+// Legacy imports may identify a class by label without a foreign key.
+const CENTER_TUITION = ` AND NOT EXISTS (SELECT 1 FROM classes private_class
+  WHERE private_class.management_type='external' AND (private_class.id=tp.class_id OR
+    (tp.class_id IS NULL AND NULLIF(TRIM(tp.class_label),'') IS NOT NULL AND
+      (private_class.name=TRIM(tp.class_label) OR private_class.code=TRIM(tp.class_label)))))`;
+
 const PROFILE_SELECT = `
   SELECT tp.*,
     tc.name AS course_name,
@@ -56,5 +62,6 @@ async function insertTuitionProfile(conn, {
 
 module.exports = {
   PROFILE_SELECT,
+  CENTER_TUITION,
   insertTuitionProfile,
 };

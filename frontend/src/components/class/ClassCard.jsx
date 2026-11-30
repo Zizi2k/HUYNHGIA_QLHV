@@ -45,6 +45,7 @@ export default function ClassCard({ cls, canManage, onEdit, onDelete }) {
         </div>
 
         <div className="class-card-badges">
+          {cls.management_type === 'external' && <span className="badge text-bg-secondary">Ngoài trung tâm</span>}
           {cls.teacher_names && (
             <div className="class-card-badge">
               <i className="bi bi-person-badge" />

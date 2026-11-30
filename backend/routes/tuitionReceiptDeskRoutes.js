@@ -2,7 +2,7 @@ const router = require('express').Router();
 const pool = require('../config/db');
 const { appendStudentCodeScopeSql } = require('../utils/adminScope');
 const { ensureDepartments, managedBy, managerStatus } = require('../services/staffDepartments');
-const { PROFILE_SELECT } = require('../utils/tuitionProfileDb');
+const { PROFILE_SELECT, CENTER_TUITION } = require('../utils/tuitionProfileDb');
 const { computeDebt } = require('../utils/tuitionHelpers');
 const { buildReceiptData } = require('../utils/tuitionReceiptHelpers');
 const { buildTuitionReceiptPdf } = require('../utils/tuitionReceiptPdf');
@@ -46,7 +46,7 @@ const handle = (fn) => async (req, res) => {
   }
 };
 async function profile(db, id, access, lock = false) {
-  const [[row]] = await db.query(`${PROFILE_SELECT} WHERE tp.id=?${access.sql}${lock ? ' FOR UPDATE' : ''}`, [id, ...access.params]);
+  const [[row]] = await db.query(`${PROFILE_SELECT} WHERE tp.id=?${CENTER_TUITION}${access.sql}${lock ? ' FOR UPDATE' : ''}`, [id, ...access.params]);
   if (!row) fail(404, 'Không tìm thấy hồ sơ học phí trong phạm vi quản lý');
   return row;
 }
@@ -59,7 +59,7 @@ router.get('/profiles', handle(async (req, res, access) => {
   const search = field(req.query.search, 100);
   const q = '%' + (search || '') + '%';
   const [rows] = await pool.query(`SELECT tp.id,tp.fullname,tp.student_code,tp.subject,tp.class_label
-    FROM tuition_profiles tp WHERE (tp.student_code LIKE ? OR tp.fullname LIKE ?)${access.sql}
+    FROM tuition_profiles tp WHERE (tp.student_code LIKE ? OR tp.fullname LIKE ?)${CENTER_TUITION}${access.sql}
     ORDER BY tp.fullname,tp.id LIMIT 50`, [q, q, ...access.params]);
   res.json(rows);
 }));

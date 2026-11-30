@@ -203,7 +203,7 @@ const listCourses = async (req, res) => {
       const [classRows] = await pool.query(
         `SELECT id, name, code
          FROM classes
-         WHERE UPPER(TRIM(code)) IN (${codes.map(() => '?').join(',')})`,
+         WHERE management_type='center' AND UPPER(TRIM(code)) IN (${codes.map(() => '?').join(',')})`,
         codes,
       );
       classRows.forEach((cls) => {
@@ -490,7 +490,7 @@ async function findClassByCode(classCode) {
   const code = normalizeMatchCode(classCode);
   if (!code) return null;
   const [rows] = await pool.query(
-    'SELECT id, name, code FROM classes WHERE UPPER(TRIM(code)) = ? ORDER BY id DESC LIMIT 1',
+    "SELECT id, name, code FROM classes WHERE management_type='center' AND UPPER(TRIM(code)) = ? ORDER BY id DESC LIMIT 1",
     [code],
   );
   return rows[0] || null;

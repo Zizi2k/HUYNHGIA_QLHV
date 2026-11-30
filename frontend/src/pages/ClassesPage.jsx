@@ -13,7 +13,7 @@ import LoadingOverlay from '../components/common/LoadingOverlay';
 import { useSoftLoading } from '../hooks/useSoftLoading';
 import { preserveScrollDuring } from '../utils/scrollPreserve';
 
-const emptyForm = { name: '', code: '', description: '', subject: '', avatarFile: null };
+const emptyForm = { name: '', code: '', description: '', subject: '', management_type: 'center', avatarFile: null };
 
 const PREFIX_OPTIONS = [
   { value: '', label: 'Tất cả' },
@@ -93,6 +93,7 @@ export default function ClassesPage() {
       code: cls.code || '',
       description: cls.description || '',
       subject: cls.subject || '',
+      management_type: cls.management_type || 'center',
       avatarFile: null,
     });
     setAvatarPreview(cls.avatar_url ? getAvatarUrl(cls.avatar_url) : null);
@@ -131,6 +132,7 @@ export default function ClassesPage() {
           code: form.code,
           description: form.description,
           subject: form.subject,
+          ...(showSuperFilters ? { management_type: form.management_type } : {}),
         });
         if (form.avatarFile) {
           const fd = new FormData();
@@ -143,6 +145,7 @@ export default function ClassesPage() {
           code: form.code,
           description: form.description,
           subject: form.subject,
+          ...(showSuperFilters ? { management_type: form.management_type } : {}),
         });
         if (form.avatarFile && res.data?.id) {
           const fd = new FormData();
@@ -275,6 +278,14 @@ export default function ClassesPage() {
         <Form onSubmit={handleSubmit}>
           <Modal.Body>
             {error && <div className="alert alert-danger py-2">{error}</div>}
+            {showSuperFilters && <Form.Group className="mb-3" controlId="class-management-type">
+              <Form.Label>Phân loại lớp</Form.Label>
+              <Form.Select value={form.management_type} onChange={(e) => setForm({ ...form, management_type: e.target.value })}>
+                <option value="center">Lớp thuộc trung tâm</option>
+                <option value="external">Lớp ngoài trung tâm</option>
+              </Form.Select>
+              <Form.Text>Lớp ngoài chỉ hiện với admin tối cao, giáo viên được phân công và học viên trong lớp. Học phí không gộp vào trung tâm.</Form.Text>
+            </Form.Group>}
             <Form.Group className="mb-3">
               <Form.Label>Tên lớp</Form.Label>
               <Form.Control

@@ -12,6 +12,7 @@ const {
   appendStudentCodeScopeSql,
   classScopeWhereSql,
   resolveCodePrefixFilter,
+  isSuperAdmin,
 } = require('../utils/adminScope');
 const { addMonthsToDate } = require('../utils/dateHelpers');
 const { insertTuitionProfile } = require('../utils/tuitionProfileDb');
@@ -84,7 +85,10 @@ const getClasses = async (req, res) => {
       : [];
 
     const scopeFilter = classScopeWhereSql(prefix);
-    const filterClause = `${scopeFilter.sql}${searchClause}${teacherClause}`;
+    const scopeSql = ['student', 'teacher'].includes(req.user.role) && scopeFilter.sql
+      ? ` AND (c.management_type='external' OR (1=1 ${scopeFilter.sql}))` : scopeFilter.sql;
+    const typeSql = req.user.role === 'admin' && !isSuperAdmin(req.user) ? " AND c.management_type='center'" : '';
+    const filterClause = `${scopeSql}${typeSql}${searchClause}${teacherClause}`;
     const filterParams = [...scopeFilter.params, ...searchParams, ...teacherParams];
 
     const teacherNamesSelect = `(
@@ -222,12 +226,14 @@ const getClassById = async (req, res) => {
 
 const createClass = async (req, res) => {
   try {
-    const { name, description, subject, code } = req.body;
+    const { name, description, subject, code, management_type = 'center' } = req.body;
+    if (!['center', 'external'].includes(management_type)) return res.status(400).json({ message: 'Loại lớp không hợp lệ' });
+    if (management_type === 'external' && !isSuperAdmin(req.user)) return res.status(403).json({ message: 'Chỉ admin tối cao được phân loại lớp ngoài trung tâm' });
     const resolvedSubject = subject || inferSubjectFromClassName(name) || null;
     const classCode = code != null && String(code).trim() ? String(code).trim() : null;
     const [result] = await pool.query(
-      'INSERT INTO classes (name, code, description, subject) VALUES (?, ?, ?, ?)',
-      [name, classCode, description, resolvedSubject]
+      'INSERT INTO classes (name, code, description, subject, management_type) VALUES (?, ?, ?, ?, ?)',
+      [name, classCode, description, resolvedSubject, management_type]
     );
     await logAction({
       actorId: req.user.id,
@@ -245,11 +251,13 @@ const createClass = async (req, res) => {
 
 const updateClass = async (req, res) => {
   try {
-    const { name, description, subject, code } = req.body;
+    const { name, description, subject, code, management_type } = req.body;
+    if (management_type !== undefined && !['center', 'external'].includes(management_type)) return res.status(400).json({ message: 'Loại lớp không hợp lệ' });
+    if (management_type !== undefined && !isSuperAdmin(req.user)) return res.status(403).json({ message: 'Chỉ admin tối cao được đổi loại lớp' });
     const resolvedSubject = subject || inferSubjectFromClassName(name) || null;
     const classCode = code != null && String(code).trim() ? String(code).trim() : null;
-    await pool.query('UPDATE classes SET name=?, code=?, description=?, subject=? WHERE id=?', [
-      name, classCode, description, resolvedSubject, req.params.id,
+    await pool.query('UPDATE classes SET name=?, code=?, description=?, subject=?, management_type=COALESCE(?,management_type) WHERE id=?', [
+      name, classCode, description, resolvedSubject, management_type ?? null, req.params.id,
     ]);
     await logAction({
       actorId: req.user.id,

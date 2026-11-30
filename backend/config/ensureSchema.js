@@ -83,6 +83,11 @@ async function ensureSchema() {
     await pool.query(stmt);
   }
   try {
+    await pool.query("ALTER TABLE classes ADD COLUMN management_type ENUM('center','external') NOT NULL DEFAULT 'center'");
+  } catch (err) {
+    if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+  }
+  try {
     await pool.query(
       `ALTER TABLE classes ADD COLUMN subject ENUM('chinese', 'english', 'computer', 'vietnamese') NULL AFTER description`
     );

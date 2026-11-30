@@ -1,6 +1,6 @@
 const pool = require('../config/db');
 const { computeDebt } = require('./tuitionHelpers');
-const { PROFILE_SELECT } = require('./tuitionProfileDb');
+const { PROFILE_SELECT, CENTER_TUITION } = require('./tuitionProfileDb');
 
 const SUBJECT_LABELS = {
   chinese: 'Tiếng Trung',
@@ -11,7 +11,7 @@ const SUBJECT_LABELS = {
 
 async function getProfilesWithDebtForUser(conn, userId) {
   const [profiles] = await conn.query(
-    `${PROFILE_SELECT} WHERE tp.user_id = ?`,
+    `${PROFILE_SELECT} WHERE tp.user_id = ?${CENTER_TUITION}`,
     [userId],
   );
 
@@ -102,7 +102,7 @@ async function syncFeeDebtForDroppedStudents(conn, {
       if (!users.length) continue;
       const user = users[0];
       const [profiles] = await conn.query(
-        `${PROFILE_SELECT} WHERE tp.student_code = ?`,
+        `${PROFILE_SELECT} WHERE tp.student_code = ?${CENTER_TUITION}`,
         [user.code],
       );
       for (const profile of profiles) {
@@ -146,7 +146,7 @@ async function snapshotFeeDebtBeforeUserDelete(conn, userId, actorId) {
 
   if (!items.length && user.code) {
     const [profiles] = await conn.query(
-      `${PROFILE_SELECT} WHERE tp.student_code = ?`,
+      `${PROFILE_SELECT} WHERE tp.student_code = ?${CENTER_TUITION}`,
       [user.code],
     );
     for (const profile of profiles) {
