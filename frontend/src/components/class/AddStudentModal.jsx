@@ -22,6 +22,162 @@ const emptyTuitionFields = {
   discount_reason: '',
 };
 
+export function ClassTuitionFields({ form, discounts, courses, onChange, editing = false }) {
+  const selectedCourse = courses.find((c) => String(c.id) === String(form.course_id));
+  const endDatePreview = calcEndDate(form.start_date, selectedCourse?.duration_months);
+  const feeAfterAuto = isFeeAfterAutoCalculated(form.discount_id);
+  return (
+    <>
+      <hr className="my-4" />
+      <h6 className="fw-bold mb-3">Khóa học & thời hạn</h6>
+      <Row className="g-3 mb-3">
+        <Col md={6}>
+          <Form.Group>
+            <Form.Label>Khóa học <span className="text-danger">*</span></Form.Label>
+            <Form.Select
+              value={form.course_id}
+              onChange={(e) => onChange('course_id', e.target.value)}
+              required={!editing}
+            >
+              <option value="">— Chọn khóa —</option>
+              {courses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.duration_months} tháng)
+                </option>
+              ))}
+            </Form.Select>
+          </Form.Group>
+        </Col>
+        <Col md={3}>
+          <Form.Group>
+            <Form.Label>Ngày bắt đầu <span className="text-danger">*</span></Form.Label>
+            <Form.Control
+              type="date"
+              value={form.start_date}
+              onChange={(e) => onChange('start_date', e.target.value)}
+              required={!editing}
+            />
+          </Form.Group>
+        </Col>
+        <Col md={3}>
+          <Form.Group>
+            <Form.Label>Ngày kết thúc</Form.Label>
+            <Form.Control
+              value={endDatePreview ? formatDateVi(endDatePreview) : '—'}
+              readOnly
+              className="bg-light"
+            />
+          </Form.Group>
+        </Col>
+      </Row>
+
+      <h6 className="fw-bold mb-3">Thông tin học phí</h6>
+      <Row className="g-3">
+        <Col md={6}>
+          <Form.Group>
+            <Form.Label>Lớp tăng cường</Form.Label>
+            <Form.Control
+              value={form.enrichment_class}
+              onChange={(e) => onChange('enrichment_class', e.target.value)}
+            />
+          </Form.Group>
+        </Col>
+        <Col md={6}>
+          <Form.Group>
+            <Form.Label>Đang học lớp</Form.Label>
+            <Form.Control
+              value={form.current_class}
+              onChange={(e) => onChange('current_class', e.target.value)}
+            />
+          </Form.Group>
+        </Col>
+        <Col md={6}>
+          <Form.Group>
+            <Form.Label>HP ban đầu <span className="text-danger">*</span></Form.Label>
+            <Form.Control
+              type="number"
+              min="0"
+              value={form.base_fee}
+              onChange={(e) => onChange('base_fee', e.target.value)}
+              required
+            />
+          </Form.Group>
+        </Col>
+        <Col md={6}>
+          <Form.Group>
+            <Form.Label>HP trước giảm <span className="text-danger">*</span></Form.Label>
+            <Form.Control
+              type="number"
+              min="0"
+              value={form.fee_before_discount}
+              onChange={(e) => onChange('fee_before_discount', e.target.value)}
+              required
+            />
+          </Form.Group>
+        </Col>
+        <Col md={6}>
+          <Form.Group>
+            <Form.Label>
+              HP sau giảm <span className="text-danger">*</span>
+              {feeAfterAuto && <small className="text-muted ms-1">(tự tính)</small>}
+            </Form.Label>
+            <Form.Control
+              type="number"
+              min="0"
+              value={form.fee_after_discount}
+              onChange={(e) => onChange('fee_after_discount', e.target.value)}
+              readOnly={feeAfterAuto}
+              className={feeAfterAuto ? 'bg-light' : ''}
+              required
+            />
+          </Form.Group>
+        </Col>
+        <Col md={6}>
+          <Form.Group>
+            <Form.Label>Phí sách <span className="text-danger">*</span></Form.Label>
+            <Form.Control
+              type="number"
+              min="0"
+              value={form.book_fee}
+              onChange={(e) => onChange('book_fee', e.target.value)}
+              required
+            />
+          </Form.Group>
+        </Col>
+        <Col md={6}>
+          <Form.Group>
+            <Form.Label>Mức giảm</Form.Label>
+            <Form.Select
+              value={form.discount_id}
+              onChange={(e) => onChange('discount_id', e.target.value)}
+            >
+              <option value="">— Không —</option>
+              {discounts.map((d) => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </Form.Select>
+          </Form.Group>
+        </Col>
+        <Col md={12}>
+          <Form.Group>
+            <Form.Label>
+              Lý do giảm
+              {form.discount_id ? <span className="text-danger"> *</span> : null}
+            </Form.Label>
+            <Form.Control
+              as="textarea"
+              rows={2}
+              value={form.discount_reason}
+              onChange={(e) => onChange('discount_reason', e.target.value)}
+              required={!!form.discount_id}
+            />
+          </Form.Group>
+        </Col>
+      </Row>
+    </>
+  );
+}
+
 export default function AddStudentModal({
   show,
   onHide,
@@ -36,9 +192,6 @@ export default function AddStudentModal({
   onChange,
   onSubmit,
 }) {
-  const selectedCourse = courses.find((c) => String(c.id) === String(form.course_id));
-  const endDatePreview = calcEndDate(form.start_date, selectedCourse?.duration_months);
-  const feeAfterAuto = isFeeAfterAutoCalculated(form.discount_id);
   return (
     <Modal show={show} onHide={onHide} size={withTuition ? 'lg' : undefined} className={withTuition ? 'scrollable-form-modal' : ''}>
       <Modal.Header closeButton>
@@ -98,154 +251,7 @@ export default function AddStudentModal({
               </Row>
 
               {withTuition && (
-                <>
-                  <hr className="my-4" />
-                  <h6 className="fw-bold mb-3">Khóa học & thời hạn</h6>
-                  <Row className="g-3 mb-3">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label>Khóa học <span className="text-danger">*</span></Form.Label>
-                        <Form.Select
-                          value={form.course_id}
-                          onChange={(e) => onChange('course_id', e.target.value)}
-                          required
-                        >
-                          <option value="">— Chọn khóa —</option>
-                          {courses.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name} ({c.duration_months} tháng)
-                            </option>
-                          ))}
-                        </Form.Select>
-                      </Form.Group>
-                    </Col>
-                    <Col md={3}>
-                      <Form.Group>
-                        <Form.Label>Ngày bắt đầu <span className="text-danger">*</span></Form.Label>
-                        <Form.Control
-                          type="date"
-                          value={form.start_date}
-                          onChange={(e) => onChange('start_date', e.target.value)}
-                          required
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={3}>
-                      <Form.Group>
-                        <Form.Label>Ngày kết thúc</Form.Label>
-                        <Form.Control
-                          value={endDatePreview ? formatDateVi(endDatePreview) : '—'}
-                          readOnly
-                          className="bg-light"
-                        />
-                      </Form.Group>
-                    </Col>
-                  </Row>
-
-                  <h6 className="fw-bold mb-3">Thông tin học phí</h6>
-                  <Row className="g-3">
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label>Lớp tăng cường</Form.Label>
-                        <Form.Control
-                          value={form.enrichment_class}
-                          onChange={(e) => onChange('enrichment_class', e.target.value)}
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label>Đang học lớp</Form.Label>
-                        <Form.Control
-                          value={form.current_class}
-                          onChange={(e) => onChange('current_class', e.target.value)}
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label>HP ban đầu <span className="text-danger">*</span></Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="0"
-                          value={form.base_fee}
-                          onChange={(e) => onChange('base_fee', e.target.value)}
-                          required
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label>HP trước giảm <span className="text-danger">*</span></Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="0"
-                          value={form.fee_before_discount}
-                          onChange={(e) => onChange('fee_before_discount', e.target.value)}
-                          required
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label>
-                          HP sau giảm <span className="text-danger">*</span>
-                          {feeAfterAuto && <small className="text-muted ms-1">(tự tính)</small>}
-                        </Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="0"
-                          value={form.fee_after_discount}
-                          onChange={(e) => onChange('fee_after_discount', e.target.value)}
-                          readOnly={feeAfterAuto}
-                          className={feeAfterAuto ? 'bg-light' : ''}
-                          required
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label>Phí sách <span className="text-danger">*</span></Form.Label>
-                        <Form.Control
-                          type="number"
-                          min="0"
-                          value={form.book_fee}
-                          onChange={(e) => onChange('book_fee', e.target.value)}
-                          required
-                        />
-                      </Form.Group>
-                    </Col>
-                    <Col md={6}>
-                      <Form.Group>
-                        <Form.Label>Mức giảm</Form.Label>
-                        <Form.Select
-                          value={form.discount_id}
-                          onChange={(e) => onChange('discount_id', e.target.value)}
-                        >
-                          <option value="">— Không —</option>
-                          {discounts.map((d) => (
-                            <option key={d.id} value={d.id}>{d.name}</option>
-                          ))}
-                        </Form.Select>
-                      </Form.Group>
-                    </Col>
-                    <Col md={12}>
-                      <Form.Group>
-                        <Form.Label>
-                          Lý do giảm
-                          {form.discount_id ? <span className="text-danger"> *</span> : null}
-                        </Form.Label>
-                        <Form.Control
-                          as="textarea"
-                          rows={2}
-                          value={form.discount_reason}
-                          onChange={(e) => onChange('discount_reason', e.target.value)}
-                          required={!!form.discount_id}
-                        />
-                      </Form.Group>
-                    </Col>
-                  </Row>
-                </>
+                <ClassTuitionFields form={form} discounts={discounts} courses={courses} onChange={onChange} />
               )}
             </>
           )}
