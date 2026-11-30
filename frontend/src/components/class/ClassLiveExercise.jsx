@@ -135,15 +135,51 @@ function QuestionForm({ initial = blank, edit, busy, send, onCancel }) {
   </Form>;
 }
 
-function StudentAnswer({ question, send, busy }) {
-  const [answer, setAnswer] = useState(question.kind === 'choice' ? null : '');
-  return <Form onSubmit={(e) => { e.preventDefault(); void send('submit', { answer }); }}>
-    {question.kind === 'choice' ? <fieldset>
-      <legend className="fs-6">Chọn một đáp án</legend>
-      {question.options.map((option, i) => <Form.Check className="mb-2" key={i} type="radio"
-        name="live-answer" id={`live-answer-${i}`} label={option} checked={i === answer} onChange={() => setAnswer(i)} />)}
-    </fieldset> : <Editor label="Bài làm tự luận" maxLength={20000} value={answer} onChange={setAnswer} />}
-    <Button type="submit" disabled={busy || answer === null || (typeof answer === 'string' && !answer.trim())}>Nộp bài</Button>
+function readDraft(key, question) {
+  const empty = question.kind === 'choice' ? null : '';
+  if (!key) return empty;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (question.kind === 'choice') {
+      return Number.isInteger(saved) && saved >= 0 && saved < question.options.length ? saved : empty;
+    }
+    return typeof saved === 'string' && saved.length <= 20000 ? saved : empty;
+  } catch {
+    return empty;
+  }
+}
+
+function StudentAnswer({ question, send, busy, expired, draftKey }) {
+  const [answer, setAnswer] = useState(() => readDraft(draftKey, question));
+  const [savedLocally, setSavedLocally] = useState(Boolean(draftKey));
+  const hasAnswer = answer !== null && (typeof answer !== 'string' || Boolean(answer.trim()));
+  function updateAnswer(value) {
+    setAnswer(value);
+    if (!draftKey) return;
+    try {
+      if (value === '') localStorage.removeItem(draftKey);
+      else localStorage.setItem(draftKey, JSON.stringify(value));
+      setSavedLocally(true);
+    } catch {
+      setSavedLocally(false);
+    }
+  }
+
+  return <Form onSubmit={(event) => {
+    event.preventDefault();
+    if (!busy && !expired && hasAnswer) void send('submit', { answer });
+  }}>
+    <fieldset disabled={busy || expired}>
+      {question.kind === 'choice' ? <>
+        <legend className="fs-6">Chọn một đáp án</legend>
+        {question.options.map((option, i) => <Form.Check className="mb-2" key={i} type="radio"
+          name="live-answer" id={`live-answer-${i}`} label={option} checked={i === answer} onChange={() => updateAnswer(i)} />)}
+      </> : <Editor label="Bài làm tự luận" maxLength={20000} value={answer} onChange={updateAnswer} />}
+      <Button type="submit" disabled={!hasAnswer}>Nộp bài</Button>
+    </fieldset>
+    {hasAnswer && <p className={savedLocally ? 'small text-body-secondary mt-2 mb-0' : 'small text-danger mt-2 mb-0'} role="status">
+      {savedLocally ? 'Đã lưu nháp trên trình duyệt này.' : 'Trình duyệt không lưu được bản nháp. Hãy giữ trang này mở.'}
+    </p>}
   </Form>;
 }
 
@@ -184,7 +220,7 @@ function Countdown({ remaining, duration }) {
   </Badge>;
 }
 
-export default function ClassLiveExercise({ classId, active, onOpen }) {
+export default function ClassLiveExercise({ classId, studentId, active, onOpen }) {
   const [state, setState] = useState(null);
   const [error, setError] = useState('');
   const [connectionError, setConnectionError] = useState('');
@@ -199,6 +235,15 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
   const locked = useRef(false);
   const base = `/classes/${classId}/live-exercise`;
   const q = state?.question;
+  const draftKey = studentId && q?.id
+    ? `live-exercise-draft:${studentId}:${classId}:${q.id}:${q.kind}`
+    : null;
+  const submitted = Boolean(q?.assignedToMe && q.response != null);
+
+  useEffect(() => {
+    if (!draftKey || !submitted) return;
+    try { localStorage.removeItem(draftKey); } catch { /* Submission has already been confirmed. */ }
+  }, [draftKey, submitted]);
   const changingQuestion = Boolean(focus && q?.id !== focus && state?.questions?.some((item) => item.id === focus));
   const otherOpen = state?.questions?.some((item) => item.phase !== 'closed');
   const ranking = state?.ranking ?? q?.ranking;
@@ -302,7 +347,7 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
         {q.kind === 'choice' && (state.manage || !q.assignedToMe || q.phase !== 'open') &&
           <ol type="A">{q.options.map((option, i) => <li key={i}>{option}</li>)}</ol>}
         {q.assignedToMe && q.phase === 'open' && q.response == null &&
-          <StudentAnswer key={q.id} question={q} send={send} busy={busy || remaining === 0} />}
+          <StudentAnswer key={draftKey || q.id} draftKey={draftKey} question={q} send={send} busy={busy} expired={remaining === 0} />}
         {!state.manage && q.assignedToMe && q.response != null && <><h3 className="fs-6">Bài đã nộp</h3>
           {q.kind === 'essay' ? <Document>{q.response}</Document> : <p>{q.options[q.response]}</p>}
         </>}
