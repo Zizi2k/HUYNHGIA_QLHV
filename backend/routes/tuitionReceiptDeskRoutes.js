@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const pool = require('../config/db');
-const { appendStudentCodeScopeSql } = require('../utils/adminScope');
+const { appendStudentCodeScopeSql, isSuperAdmin } = require('../utils/adminScope');
 const { ensureDepartments, managedBy, managerStatus } = require('../services/staffDepartments');
 const { PROFILE_SELECT, CENTER_TUITION } = require('../utils/tuitionProfileDb');
 const { computeDebt } = require('../utils/tuitionHelpers');
@@ -27,13 +27,14 @@ async function scope(user) {
   const [[account]] = await pool.query('SELECT id,role,admin_scope,code,status FROM users WHERE id=?', [user.id]);
   if (!account?.status) fail(403, 'Không có quyền quản lý phiếu thu');
   const filter = appendStudentCodeScopeSql(account);
-  if (account.role === 'admin') return filter;
+  if (isSuperAdmin(account)) return filter;
+  if (account.role === 'admin') return { ...filter, sql: filter.sql + CENTER_TUITION };
   await ensureDepartments();
   if (account.role !== 'teacher' || !await managerStatus(pool, account.id)) fail(403, 'Không có quyền quản lý phiếu thu');
   return {
     sql: filter.sql + ` AND EXISTS (SELECT 1 FROM class_members cm JOIN users staff ON staff.id=cm.user_id
       WHERE cm.class_id=tp.class_id AND staff.role IN ('teacher','admin') AND staff.status=1
-      AND (cm.user_id=? OR ${managedBy('cm.user_id')}))`,
+      AND (cm.user_id=? OR ((1=1${CENTER_TUITION}) AND ${managedBy('cm.user_id')})))`,
     params: [...filter.params, account.id, account.id],
   };
 }
@@ -45,8 +46,11 @@ const handle = (fn) => async (req, res) => {
     res.status(err.status || 500).json({ message: err.status ? err.message : 'Không thể xử lý phiếu thu học phí' });
   }
 };
+const receiptProfileSelect = PROFILE_SELECT.replace('SELECT tp.*,',
+  `SELECT tp.*, NOT (1=1${CENTER_TUITION}) AS external_class,`);
+
 async function profile(db, id, access, lock = false) {
-  const [[row]] = await db.query(`${PROFILE_SELECT} WHERE tp.id=?${CENTER_TUITION}${access.sql}${lock ? ' FOR UPDATE' : ''}`, [id, ...access.params]);
+  const [[row]] = await db.query(`${receiptProfileSelect} WHERE tp.id=?${access.sql}${lock ? ' FOR UPDATE' : ''}`, [id, ...access.params]);
   if (!row) fail(404, 'Không tìm thấy hồ sơ học phí trong phạm vi quản lý');
   return row;
 }
@@ -58,8 +62,9 @@ const paymentRows = async (db, id, lock = false) => (await db.query(`SELECT p.*,
 router.get('/profiles', handle(async (req, res, access) => {
   const search = field(req.query.search, 100);
   const q = '%' + (search || '') + '%';
-  const [rows] = await pool.query(`SELECT tp.id,tp.fullname,tp.student_code,tp.subject,tp.class_label
-    FROM tuition_profiles tp WHERE (tp.student_code LIKE ? OR tp.fullname LIKE ?)${CENTER_TUITION}${access.sql}
+  const [rows] = await pool.query(`SELECT tp.id,tp.fullname,tp.student_code,tp.subject,tp.class_label,
+      NOT (1=1${CENTER_TUITION}) AS external_class
+    FROM tuition_profiles tp WHERE (tp.student_code LIKE ? OR tp.fullname LIKE ?)${access.sql}
     ORDER BY tp.fullname,tp.id LIMIT 50`, [q, q, ...access.params]);
   res.json(rows);
 }));

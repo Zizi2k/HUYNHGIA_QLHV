@@ -125,11 +125,12 @@ export default function TuitionReceiptDeskPage() {
       <select className="form-select" disabled={busy} value={profile?.id ?? ''} onChange={(e) => { if (e.target.value) void select(e.target.value); }}>
         <option value="">Chọn hồ sơ học phí</option>
         {profile && !rows.some((row) => row.id === profile.id) && <option value={profile.id}>{profile.fullname} · {profile.student_code}</option>}
-        {rows.map((row) => <option key={row.id} value={row.id}>{row.fullname} · {row.student_code} · {row.class_label || row.subject}</option>)}
+        {rows.map((row) => <option key={row.id} value={row.id}>{row.fullname} · {row.student_code} · {row.class_label || row.subject}{Boolean(row.external_class) && ' · Lớp ngoài trung tâm'}</option>)}
       </select>
     </label>
     {profile && <section className="border rounded p-3 mt-3">
       <h2 className="h5">Thông tin học sinh và học phí</h2>
+      {Boolean(profile.external_class) && <p className="badge bg-warning text-dark">Lớp ngoài trung tâm</p>}
       <dl className="row mb-1">{details.map(([key, title]) => <div className="col-md-4 mb-2" key={key}>
         <dt>{title}</dt><dd>{profile[key] ? String(profile[key]).slice(0, key.endsWith('_date') ? 10 : undefined) : '—'}</dd>
       </div>)}</dl>

@@ -218,9 +218,8 @@ const getClassById = async (req, res) => {
       };
     });
 
-    let canIssueTuitionReceipt = classRow.management_type === 'center' && req.user.role === 'admin';
-    if (classRow.management_type === 'center' && req.user.role === 'teacher'
-        && await isClassTeacher(req.user.id, classId)) {
+    let canIssueTuitionReceipt = req.user.role === 'admin';
+    if (req.user.role === 'teacher' && await isClassTeacher(req.user.id, classId)) {
       await ensureDepartments();
       canIssueTuitionReceipt = await managerStatus(pool, req.user.id);
     }
