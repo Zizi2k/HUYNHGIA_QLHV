@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Alert, Badge, Button, Form, Modal, Stack, Table } from 'react-bootstrap';
 import api from '../services/api';
 import StaffClockImport from '../components/attendance/StaffClockImport';
@@ -165,6 +166,7 @@ export default function StaffClockPage() {
     {data?.open && <p><Badge bg="warning" text="dark">Đang làm việc</Badge> · Vào lúc {stamp(data.open.started_ms)}</p>}
     {!data && !notice && <p role="status">Đang tải…</p>}
     {data && <>
+      {(data.admin || data.manager) && <Link className="btn btn-outline-primary me-2 mb-2" to="/tuition-receipts">Phiếu thu học phí</Link>}
       {data.admin && <StaffClockImport onImported={load} />}
       <StaffClockCorrections data={data} shift={correctionShift} clearShift={() => setCorrectionShift(null)} onSaved={load} />
       <StaffPhotoRequests data={data} event={photoEvent} clearEvent={() => setPhotoEvent(null)} refresh={load} />
