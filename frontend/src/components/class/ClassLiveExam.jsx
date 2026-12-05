@@ -32,6 +32,7 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
   const [startMode,setStartMode]=useState('now');
   const [startTime,setStartTime]=useState('');
   const [bulkSeconds,setBulkSeconds]=useState('60');
+  const [bulkPoints,setBulkPoints]=useState('0.25');
   const [bulkScope,setBulkScope]=useState('all');
   const [rangeStart,setRangeStart]=useState('1');
   const [rangeEnd,setRangeEnd]=useState('1');
@@ -46,18 +47,33 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
     setQuestions([...questions,question(kind)]);
     setActive(questions.length);
   }
-  function applyDuration(){
-    const seconds=Number(bulkSeconds);
-    if(!Number.isInteger(seconds)||seconds<5||seconds>3600){setBulkNotice('Nhập thời gian từ 5 đến 3.600 giây.');return;}
-    const ordered=[...questions.map((q,i)=>({q,i})).filter(row=>row.q.kind==='choice'),...questions.map((q,i)=>({q,i})).filter(row=>row.q.kind==='essay')];
+  function applyBulk(field, value, unit) {
+    const ordered = [
+      ...questions.map((q,i)=>({q,i})).filter(row=>row.q.kind==='choice'),
+      ...questions.map((q,i)=>({q,i})).filter(row=>row.q.kind==='essay'),
+    ];
     let indices;
     if(bulkScope==='range'){
       const from=Number(rangeStart),to=Number(rangeEnd);
       if(!Number.isInteger(from)||!Number.isInteger(to)||from<1||to<from||to>ordered.length){setBulkNotice('Khoảng câu không hợp lệ.');return;}
       indices=ordered.slice(from-1,to).map(row=>row.i);
     }else indices=ordered.filter(row=>bulkScope==='all'||row.q.kind===bulkScope).map(row=>row.i);
-    setQuestions(old=>old.map((q,i)=>indices.includes(i)?{...q,seconds}:q));
-    setBulkNotice('Đã đặt '+seconds+' giây cho '+indices.length+' câu.');
+    if(!indices.length){setBulkNotice('Không có câu hỏi trong phạm vi này.');return;}
+    setQuestions(old=>old.map((q,i)=>indices.includes(i)?{...q,[field]:value}:q));
+    setBulkNotice('Đã đặt '+number(value)+' '+unit+' cho '+indices.length+' câu.');
+  }
+  function applyDuration(){
+    const seconds=Number(bulkSeconds);
+    if(!Number.isInteger(seconds)||seconds<5||seconds>3600){setBulkNotice('Nhập thời gian từ 5 đến 3.600 giây.');return;}
+    applyBulk('seconds',seconds,'giây');
+  }
+  function applyPoints(){
+    const points=Number(bulkPoints);
+    const cents=Math.round(points*100);
+    if(!Number.isFinite(points)||points<=0||points>10||Math.abs(points*100-cents)>1e-6){
+      setBulkNotice('Nhập điểm từ 0,01 đến 10, tối đa 2 chữ số thập phân.');return;
+    }
+    applyBulk('maxPoints',cents/100,'điểm');
   }
   const update=patch=>setQuestions(old=>old.map((item,i)=>i===active?{...item,...patch}:item));
   async function download(){
@@ -126,7 +142,7 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
         <Badge bg="success">Phần II · {essayCount} câu tự luận</Badge>
       </div>
       <div className="border rounded p-3 mb-3">
-        <h3 className="h6">Đặt thời gian nhiều câu</h3>
+        <h3 className="h6">Thiết lập thời gian và điểm nhiều câu</h3>
         <div className="row g-2 align-items-end">
           <Form.Group className="col-sm-4"><Form.Label>Áp dụng cho</Form.Label><Form.Select value={bulkScope} onChange={e=>{setBulkScope(e.target.value);setBulkNotice('');}}>
             <option value="all">Tất cả câu hỏi</option><option value="choice">Phần trắc nghiệm</option><option value="essay">Phần tự luận</option><option value="range">Khoảng câu</option>
@@ -134,7 +150,12 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
           {bulkScope==='range'&&<><Form.Group className="col-sm-2"><Form.Label>Từ câu</Form.Label><Form.Control type="number" min={1} max={questions.length} value={rangeStart} onChange={e=>setRangeStart(e.target.value)}/></Form.Group>
             <Form.Group className="col-sm-2"><Form.Label>Đến câu</Form.Label><Form.Control type="number" min={1} max={questions.length} value={rangeEnd} onChange={e=>setRangeEnd(e.target.value)}/></Form.Group></>}
           <Form.Group className="col-sm-2"><Form.Label>Giây mỗi câu</Form.Label><Form.Control type="number" min={5} max={3600} value={bulkSeconds} onChange={e=>setBulkSeconds(e.target.value)}/></Form.Group>
-          <div className="col-auto"><Button type="button" variant="outline-primary" disabled={busy||importing} onClick={applyDuration}>Áp dụng</Button></div>
+          <div className="col-auto"><Button type="button" variant="outline-primary" disabled={busy||importing} onClick={applyDuration}>Áp dụng thời gian</Button></div>
+        </div>
+        <div className="d-flex gap-2 align-items-end flex-wrap mt-3">
+          <Form.Group><Form.Label>Điểm mỗi câu</Form.Label><Form.Control type="number" min={0.01} max={10} step="0.01"
+            value={bulkPoints} onChange={e=>setBulkPoints(e.target.value)}/></Form.Group>
+          <Button type="button" variant="outline-success" disabled={busy||importing} onClick={applyPoints}>Áp dụng điểm hàng loạt</Button>
         </div>
         {bulkNotice&&<small role="status" className="d-block mt-2">{bulkNotice}</small>}
       </div>
