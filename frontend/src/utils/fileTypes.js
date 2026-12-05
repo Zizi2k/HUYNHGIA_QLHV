@@ -75,6 +75,7 @@ export function getFileIcon(fileUrl) {
 }
 
 export function getLessonIcon(lesson) {
+  if (lesson?.file_type === 'text/html') return 'bi-file-earmark-code';
   if (lesson?.file_type === 'link/website') return 'bi-globe2';
   if (lesson?.file_type === 'link/document') return 'bi-link-45deg';
   if (lesson?.file_type === 'link/image' || isImageLesson(lesson)) return 'bi-image';
@@ -100,6 +101,7 @@ export function getLessonLinkLabel(fileType, lesson) {
 }
 
 export function getLessonBadge(lesson) {
+  if (lesson?.file_type === 'text/html') return { text: 'HTML', variant: 'info' };
   if (!lesson?.file_type?.startsWith('link/') && !isImageLesson(lesson)) return null;
   if (lesson.file_type === 'link/website') return { text: 'Link trang web', variant: 'info' };
   if (lesson.file_type === 'link/document') return { text: 'Link tài liệu', variant: 'info' };

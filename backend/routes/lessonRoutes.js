@@ -2,7 +2,7 @@ const express = require('express');
 const { getLessons, createLesson, deleteLesson } = require('../controllers/lessonController');
 const { shareLesson, sendShareResult } = require('../utils/contentShare');
 const { authenticate, authorize } = require('../middleware/auth');
-const { uploadMemory } = require('../middleware/upload');
+const { lessonUploadMemory } = require('../middleware/upload');
 
 const router = express.Router();
 const MAX_FILES = 30;
@@ -12,7 +12,7 @@ router.get('/:classId', getLessons);
 router.post('/:classId', authorize('admin', 'teacher'), (req, res, next) => {
   const contentType = req.headers['content-type'] || '';
   if (contentType.includes('multipart/form-data')) {
-    uploadMemory.array('files', MAX_FILES)(req, res, (err) => {
+    lessonUploadMemory.array('files', MAX_FILES)(req, res, (err) => {
       if (err) return next(err);
       createLesson(req, res);
     });

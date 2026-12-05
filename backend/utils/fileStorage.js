@@ -8,6 +8,8 @@ function resolveStoredFileType(file) {
   const mime = (file.mimetype || '').toLowerCase();
 
   const byExt = {
+    '.html': 'text/html',
+    '.htm': 'text/html',
     '.pdf': 'application/pdf',
     '.doc': 'application/msword',
     '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
