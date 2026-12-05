@@ -128,12 +128,21 @@ function view(exam, user, manage, now = Date.now()) {
   if (!a || exam.phase === 'cancelled') return null;
   if (exam.phase === 'open') expire(exam, a, now);
   const q = exam.questions[a.index];
+  const mayReview = ['grading','published'].includes(exam.phase);
+  const review = mayReview ? exam.questions.map((question, i) => {
+    const record = a.answers[i];
+    return {
+      id: question.id, kind: question.kind, prompt: question.prompt, maxPoints: question.maxPoints,
+      answer: record?.answer ?? null, score: record?.score ?? null,
+      ...(question.kind === 'choice' ? { options: question.options, correct: question.correct } : {}),
+    };
+  }) : null;
   const question = exam.phase === 'open' && q ? { id:q.id, kind:q.kind, prompt:q.prompt, options:q.options, maxPoints:q.maxPoints, seconds:q.seconds } : null;
   return { id:exam.id, title:exam.title, phase:exam.phase, startedAt:exam.startedAt, index:a.index, count:exam.questions.length,
     deadline:a.deadline, question,
     choiceCount:exam.questions.filter(q=>q.kind==='choice').length,
     essayCount:exam.questions.filter(q=>q.kind==='essay').length,
     completed:a.answers.map((r,i)=>({id:exam.questions[i].id, submitted:r.answer!=null})),
-    ranking:exam.phase==='published'?exam.ranking:null };
+    review, ranking:exam.phase==='published'?exam.ranking:null };
 }
 module.exports = { createExam, submit, close, grade, publish, view, expire, appendEssays, activate, reschedule, cancelSchedule };
