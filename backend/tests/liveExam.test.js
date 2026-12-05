@@ -75,3 +75,28 @@ test('append essay to an open exam preserves active deadlines, previous answers 
  assert.equal(exam.ranking[0].total,10);
  assert.throws(()=>appendEssays(exam,input,7000),/đang mở/);
 });
+
+test('scheduled exam hides questions before opening and preserves absolute deadlines after reconnect',()=>{
+ const exam=createExam({title:'Hẹn giờ',scheduledAt:5000,questions:[
+   {kind:'choice',prompt:'2+2?',options:['3','4'],correct:1,maxPoints:4,seconds:10},
+   {kind:'essay',prompt:'Giải thích',maxPoints:6,seconds:20}
+ ]},students,1000);
+ assert.equal(view(exam,{id:1},false,4000).question,null);
+ assert.equal(view(exam,{id:1},false,4000).phase,'scheduled');
+ assert.throws(()=>submit(exam,1,exam.questions[0].id,1,4000),/chưa đến giờ/);
+ const opened=view(exam,{id:1},false,6500);
+ assert.equal(opened.phase,'open');
+ assert.equal(opened.deadline,15000);
+ assert.equal(view(exam,{id:2},false,17000).deadline,35000);
+});
+test('teacher can change or cancel a future scheduled exam',()=>{
+ const {reschedule,cancelSchedule}=require('../services/liveExam');
+ const exam=createExam({title:'Test',scheduledAt:5000,questions:[
+  {kind:'essay',prompt:'Giải thích',maxPoints:6,seconds:20}
+ ]},students,1000);
+ reschedule(exam,9000,2000);
+ assert.equal(exam.startedAt,9000);
+ cancelSchedule(exam,3000);
+ assert.equal(view(exam,{id:1},false,4000),null);
+ assert.throws(()=>reschedule(exam,10000,4000),/trước khi đề bắt đầu/);
+});

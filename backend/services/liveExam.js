@@ -21,8 +21,29 @@ function createExam(input, students, now = Date.now()) {
   const validated = validateQuestions(input.questions);
   const questions = [...validated.filter(q => q.kind === 'choice'), ...validated.filter(q => q.kind === 'essay')];
   if (!students.length || students.length > 300) fail('Đề kiểm tra cần từ 1 đến 300 học viên trong lớp.');
-  return { id: randomUUID(), title: input.title.trim(), questions, startedAt: now, phase: 'open',
-    attempts: students.map(s => ({ student: s, index: 0, deadline: now + questions[0].seconds * 1000, answers: [] })) };
+  const scheduled = input.scheduledAt != null;
+  const startedAt = scheduled ? validateSchedule(input.scheduledAt, now) : now;
+  return { id: randomUUID(), title: input.title.trim(), questions, startedAt, phase: scheduled ? 'scheduled' : 'open',
+    attempts: students.map(s => ({ student: s, index: 0, deadline: scheduled ? null : now + questions[0].seconds * 1000, answers: [] })) };
+}
+function validateSchedule(value, now) {
+  if (!Number.isSafeInteger(value) || value <= now || value > now + 366 * 86400000) fail('Chọn giờ mở đề trong tương lai, tối đa 366 ngày.');
+  return value;
+}
+function activate(exam, now = Date.now()) {
+  if (exam.phase !== 'scheduled' || now < exam.startedAt) return;
+  exam.phase = 'open';
+  for (const attempt of exam.attempts) attempt.deadline = exam.startedAt + exam.questions[0].seconds * 1000;
+}
+function reschedule(exam, value, now = Date.now()) {
+  activate(exam, now);
+  if (exam.phase !== 'scheduled') fail('Chỉ đổi lịch trước khi đề bắt đầu.', 409);
+  exam.startedAt = validateSchedule(value, now);
+}
+function cancelSchedule(exam, now = Date.now()) {
+  activate(exam, now);
+  if (exam.phase !== 'scheduled') fail('Chỉ hủy lịch trước khi đề bắt đầu.', 409);
+  exam.phase = 'cancelled';
 }
 function advance(exam, attempt, now, answer, score) {
   attempt.answers[attempt.index] = { answer, score };
@@ -33,7 +54,8 @@ function expire(exam, attempt, now) {
   while (attempt.deadline != null && attempt.deadline <= now) advance(exam, attempt, attempt.deadline, null, 0);
 }
 function appendEssays(exam, input, now = Date.now()) {
-  if (exam.phase !== 'open') fail('Chỉ bổ sung tự luận khi đề đang mở.', 409);
+  activate(exam, now);
+  if (!['open', 'scheduled'].includes(exam.phase)) fail('Chỉ bổ sung tự luận khi đề đang mở.', 409);
   if (typeof input.requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.requestId)) fail('Mã yêu cầu không hợp lệ.');
   if (exam.appendRequests?.includes(input.requestId)) return;
   const questions = validateQuestions(input.questions);
@@ -44,12 +66,13 @@ function appendEssays(exam, input, now = Date.now()) {
   for (const attempt of exam.attempts) expire(exam, attempt, now);
   exam.questions.push(...questions);
   for (const attempt of exam.attempts) {
-    if (attempt.index === oldCount) attempt.deadline = now + questions[0].seconds * 1000;
+    if (exam.phase === 'open' && attempt.index === oldCount) attempt.deadline = now + questions[0].seconds * 1000;
   }
   (exam.appendRequests ??= []).push(input.requestId);
 }
 function submit(exam, userId, questionId, answer, now = Date.now()) {
-  if (exam.phase !== 'open') fail('Đề đã kết thúc.', 409);
+  activate(exam, now);
+  if (exam.phase !== 'open') fail(exam.phase === 'scheduled' ? 'Đề chưa đến giờ mở.' : 'Đề đã kết thúc.', 409);
   const a = exam.attempts.find(a => a.student.id === userId);
   if (!a) fail('Bạn không được giao đề.', 403);
   const index = exam.questions.findIndex(q => q.id === questionId);
@@ -62,6 +85,8 @@ function submit(exam, userId, questionId, answer, now = Date.now()) {
   advance(exam, a, now, answer, q.kind === 'choice' ? (answer === q.correct ? q.maxPoints : 0) : null);
 }
 function close(exam, now = Date.now()) {
+  activate(exam, now);
+  if (exam.phase === 'scheduled') fail('Đề chưa đến giờ mở.', 409);
   if (exam.phase !== 'open') return;
   for (const a of exam.attempts) {
     expire(exam, a, now);
@@ -94,20 +119,21 @@ function publish(exam) {
 }
 function view(exam, user, manage, now = Date.now()) {
   if (!exam) return null;
+  activate(exam, now);
   if (manage) {
     if (exam.phase === 'open') exam.attempts.forEach(a => expire(exam, a, now));
     return exam;
   }
   const a = exam.attempts.find(a => a.student.id === user.id);
-  if (!a) return null;
+  if (!a || exam.phase === 'cancelled') return null;
   if (exam.phase === 'open') expire(exam, a, now);
   const q = exam.questions[a.index];
   const question = exam.phase === 'open' && q ? { id:q.id, kind:q.kind, prompt:q.prompt, options:q.options, maxPoints:q.maxPoints, seconds:q.seconds } : null;
-  return { id:exam.id, title:exam.title, phase:exam.phase, index:a.index, count:exam.questions.length,
+  return { id:exam.id, title:exam.title, phase:exam.phase, startedAt:exam.startedAt, index:a.index, count:exam.questions.length,
     deadline:a.deadline, question,
     choiceCount:exam.questions.filter(q=>q.kind==='choice').length,
     essayCount:exam.questions.filter(q=>q.kind==='essay').length,
     completed:a.answers.map((r,i)=>({id:exam.questions[i].id, submitted:r.answer!=null})),
     ranking:exam.phase==='published'?exam.ranking:null };
 }
-module.exports = { createExam, submit, close, grade, publish, view, expire, appendEssays };
+module.exports = { createExam, submit, close, grade, publish, view, expire, appendEssays, activate, reschedule, cancelSchedule };
