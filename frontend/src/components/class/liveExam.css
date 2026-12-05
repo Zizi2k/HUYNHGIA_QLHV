@@ -33,3 +33,5 @@
 .live-essay-preview{min-height:330px;max-height:65vh;overflow:auto;background:var(--bs-tertiary-bg);font-size:1rem;line-height:1.65;overflow-wrap:anywhere}
 .live-essay-preview p{white-space:pre-wrap}
 @media(max-width:850px){.live-essay-columns{grid-template-columns:1fr}.live-essay-columns textarea{min-height:260px}.live-essay-preview{min-height:140px}}
+.live-exam-essay-text p,.live-exam-essay-text li{white-space:pre-wrap;overflow-wrap:anywhere}
+.live-exam-essay-text pre{white-space:pre-wrap;overflow-wrap:anywhere}

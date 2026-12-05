@@ -16,9 +16,14 @@ function validateQuestions(items) {
       ...(q.kind === 'choice' ? { options: q.options, correct: q.correct } : {}) };
   });
 }
+function ensureTenPoints(questions) {
+  const total = questions.reduce((sum, q) => sum + Math.round(q.maxPoints * 100), 0);
+  if (total !== 1000) fail('Tổng điểm đề phải bằng 10. Hiện tại: ' + (total / 100) + '/10 điểm.');
+}
 function createExam(input, students, now = Date.now()) {
   if (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 150) fail('Tên đề không hợp lệ.');
   const validated = validateQuestions(input.questions);
+  ensureTenPoints(validated);
   const questions = [...validated.filter(q => q.kind === 'choice'), ...validated.filter(q => q.kind === 'essay')];
   if (!students.length || students.length > 300) fail('Đề kiểm tra cần từ 1 đến 300 học viên trong lớp.');
   const scheduled = input.scheduledAt != null;
@@ -61,6 +66,7 @@ function appendEssays(exam, input, now = Date.now()) {
   const questions = validateQuestions(input.questions);
   if (questions.some(q => q.kind !== 'essay')) fail('Chỉ được bổ sung câu tự luận vào đề đang mở.');
   if (exam.questions.length + questions.length > 100) fail('Đề có tối đa 100 câu.');
+  ensureTenPoints([...exam.questions, ...questions]);
   const oldCount = exam.questions.length;
   // Expire only the original questions before extending the exam.
   for (const attempt of exam.attempts) expire(exam, attempt, now);
