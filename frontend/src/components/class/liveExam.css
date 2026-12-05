@@ -27,3 +27,9 @@
 .live-exam-nav-section>button{border:1px solid var(--bs-border-color);background:var(--bs-body-bg);color:var(--bs-body-color);text-align:left;padding:10px;border-radius:10px;display:flex;flex-direction:column}
 .live-exam-nav-section>button.active{border-color:#537ce0;background:var(--bs-primary-bg-subtle)}
 .live-exam-header h2{color:white}
+.live-essay-editor{padding:16px;border:1px solid var(--bs-border-color);border-radius:14px;background:var(--bs-body-bg)}
+.live-essay-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+.live-essay-columns textarea{min-height:330px;resize:vertical;font-size:1rem;line-height:1.65}
+.live-essay-preview{min-height:330px;max-height:65vh;overflow:auto;background:var(--bs-tertiary-bg);font-size:1rem;line-height:1.65;overflow-wrap:anywhere}
+.live-essay-preview p{white-space:pre-wrap}
+@media(max-width:850px){.live-essay-columns{grid-template-columns:1fr}.live-essay-columns textarea{min-height:260px}.live-essay-preview{min-height:140px}}
