@@ -5,6 +5,7 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import api from '../../services/api';
+import ClassLiveExam from './ClassLiveExam';
 import { readFormulaClipboard } from './formulaPaste';
 
 const blank = { kind: 'choice', prompt: '', options: ['', '', '', ''], correct: 0, durationSeconds: 0, maxPoints: 10 };
@@ -184,7 +185,7 @@ function Countdown({ remaining, duration }) {
   </Badge>;
 }
 
-export default function ClassLiveExercise({ classId, active, onOpen }) {
+export default function ClassLiveExercise({ classId, active, onOpen, studentId }) {
   const [state, setState] = useState(null);
   const [error, setError] = useState('');
   const [connectionError, setConnectionError] = useState('');
@@ -268,14 +269,19 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
     }
   }
 
-  if (!active) return q && ['open', 'submitted', 'reviewed'].includes(q.phase) ? (
-    <Alert variant="info" className="d-flex justify-content-between align-items-center flex-wrap gap-2">
-      <span>{q.assignedToMe ? 'Giáo viên đã gọi bạn làm bài.' : 'Lớp đang có câu hỏi trực tiếp.'}</span>
-      <Button size="sm" onClick={onOpen}>Vào làm bài trực tiếp</Button>
-    </Alert>
-  ) : null;
+  if (!active) return <>
+    <ClassLiveExam classId={classId} userId={studentId} Document={Document} Editor={Editor} active={false} onOpen={onOpen} />
+    {q && ['open', 'submitted', 'reviewed'].includes(q.phase) && (
+      <Alert variant="info" className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span>{q.assignedToMe ? 'Giáo viên đã gọi bạn làm bài.' : 'Lớp đang có câu hỏi trực tiếp.'}</span>
+        <Button size="sm" onClick={onOpen}>Vào làm bài trực tiếp</Button>
+      </Alert>
+    )}
+  </>;
 
-  return <Card className="shadow-sm mb-3">
+  return <>
+  <ClassLiveExam classId={classId} userId={studentId} Document={Document} Editor={Editor} />
+  <Card className="shadow-sm mb-3">
     <Card.Body>
       <h2 className="h5">Bài tập trực tiếp</h2>
       <p className="text-body-secondary">{state?.manage
@@ -405,5 +411,5 @@ export default function ClassLiveExercise({ classId, active, onOpen }) {
         </details>)}
       </div>}
     </Card.Body>
-  </Card>;
+  </Card></>;
 }

@@ -17,6 +17,7 @@ const router = express.Router();
 router.use(authenticate);
 router.use('/:id/teaching-periods', requireClassMember('id'), require('./teachingPeriodRoutes'));
 router.use('/:id/live-exercise', requireClassMember('id'), require('./liveExerciseRoutes'));
+router.use('/:id/live-exam', requireClassMember('id'), require('./liveExamRoutes'));
 router.get('/', getClasses);
 router.get('/share-targets', authorize('admin', 'teacher'), getShareTargetClasses);
 router.post('/', authorize('admin'), createClass);

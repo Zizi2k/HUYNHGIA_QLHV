@@ -1,0 +1,90 @@
+const { randomUUID } = require('node:crypto');
+function fail(message, status = 400) { throw Object.assign(new Error(message), { status }); }
+function validScore(value, max = 1000) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max && Math.round(value * 100) === Number((value * 100).toFixed(6));
+}
+function createExam(input, students, now = Date.now()) {
+  if (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 150 ||
+      !Array.isArray(input.questions) || !input.questions.length || input.questions.length > 100) fail('Đề cần tên và từ 1 đến 100 câu.');
+  const questions = input.questions.map((q, i) => {
+    if (!q || typeof q.prompt !== 'string' || !q.prompt.trim() || q.prompt.length > 8000 ||
+        !['choice', 'essay'].includes(q.kind) || !validScore(q.maxPoints) || q.maxPoints <= 0 ||
+        !Number.isInteger(q.seconds) || q.seconds < 5 || q.seconds > 3600) fail('Thông tin câu ' + (i + 1) + ' không hợp lệ.');
+    if (q.kind === 'choice' && (!Array.isArray(q.options) || q.options.length < 2 || q.options.length > 6 ||
+        q.options.some(o => typeof o !== 'string' || !o.trim() || o.length > 2000) ||
+        !Number.isInteger(q.correct) || q.correct < 0 || q.correct >= q.options.length)) fail('Kiểm tra đáp án câu ' + (i + 1));
+    return { id: randomUUID(), kind: q.kind, prompt: q.prompt.trim(), maxPoints: q.maxPoints, seconds: q.seconds,
+      ...(q.kind === 'choice' ? { options: q.options, correct: q.correct } : {}) };
+  });
+  if (!students.length || students.length > 300) fail('Đề kiểm tra cần từ 1 đến 300 học viên trong lớp.');
+  return { id: randomUUID(), title: input.title.trim(), questions, startedAt: now, phase: 'open',
+    attempts: students.map(s => ({ student: s, index: 0, deadline: now + questions[0].seconds * 1000, answers: [] })) };
+}
+function advance(exam, attempt, now, answer, score) {
+  attempt.answers[attempt.index] = { answer, score };
+  attempt.index++;
+  attempt.deadline = attempt.index < exam.questions.length ? now + exam.questions[attempt.index].seconds * 1000 : null;
+}
+function expire(exam, attempt, now) {
+  while (attempt.deadline != null && attempt.deadline <= now) advance(exam, attempt, attempt.deadline, null, 0);
+}
+function submit(exam, userId, questionId, answer, now = Date.now()) {
+  if (exam.phase !== 'open') fail('Đề đã kết thúc.', 409);
+  const a = exam.attempts.find(a => a.student.id === userId);
+  if (!a) fail('Bạn không được giao đề.', 403);
+  const index = exam.questions.findIndex(q => q.id === questionId);
+  if (index >= 0 && a.answers[index]?.answer != null) return;
+  expire(exam, a, now);
+  const q = exam.questions[a.index];
+  if (!q || q.id !== questionId) fail('Câu hỏi đã hết thời gian hoặc đã chuyển câu.', 409);
+  if (q.kind === 'choice' && (!Number.isInteger(answer) || answer < 0 || answer >= q.options.length)) fail('Chọn đáp án.');
+  if (q.kind === 'essay' && (typeof answer !== 'string' || !answer.trim() || answer.length > 20000)) fail('Bài tự luận không hợp lệ.');
+  advance(exam, a, now, answer, q.kind === 'choice' ? (answer === q.correct ? q.maxPoints : 0) : null);
+}
+function close(exam, now = Date.now()) {
+  if (exam.phase !== 'open') return;
+  for (const a of exam.attempts) {
+    expire(exam, a, now);
+    while (a.index < exam.questions.length) advance(exam, a, now, null, 0);
+  }
+  exam.phase = 'grading';
+}
+function grade(exam, studentId, questionId, score) {
+  if (exam.phase === 'published') fail('Điểm đã công bố.', 409);
+  const i = exam.questions.findIndex(q => q.id === questionId);
+  const q = exam.questions[i];
+  const answer = exam.attempts.find(a => a.student.id === studentId)?.answers[i];
+  if (!q || q.kind !== 'essay' || !answer || answer.answer == null || !validScore(score, q.maxPoints)) fail('Điểm tự luận không hợp lệ.');
+  answer.score = score;
+}
+function ranking(exam) {
+  const cents = n => Math.round((n ?? 0) * 100);
+  const maximum = exam.questions.reduce((sum, q) => sum + cents(q.maxPoints), 0);
+  const rows = exam.attempts.map(a => {
+    const choice = a.answers.reduce((sum, r, i) => sum + (exam.questions[i].kind === 'choice' ? cents(r.score) : 0), 0);
+    const essay = a.answers.reduce((sum, r, i) => sum + (exam.questions[i].kind === 'essay' ? cents(r.score) : 0), 0);
+    return { name: a.student.fullname, choice: choice / 100, essay: essay / 100, total: (choice + essay) / 100, max: maximum / 100 };
+  }).sort((a,b) => b.total - a.total || a.name.localeCompare(b.name,'vi'));
+  return rows.map(r => ({ ...r, rank: rows.findIndex(x => x.total === r.total) + 1 }));
+}
+function publish(exam) {
+  if (exam.phase !== 'grading' || exam.attempts.some(a => a.answers.some(r => r.score == null))) fail('Kết thúc đề và chấm hết bài tự luận trước khi công bố.', 409);
+  exam.phase = 'published';
+  exam.ranking = ranking(exam);
+}
+function view(exam, user, manage, now = Date.now()) {
+  if (!exam) return null;
+  if (manage) {
+    if (exam.phase === 'open') exam.attempts.forEach(a => expire(exam, a, now));
+    return exam;
+  }
+  const a = exam.attempts.find(a => a.student.id === user.id);
+  if (!a) return null;
+  if (exam.phase === 'open') expire(exam, a, now);
+  const q = exam.questions[a.index];
+  const question = exam.phase === 'open' && q ? { id:q.id, kind:q.kind, prompt:q.prompt, options:q.options, maxPoints:q.maxPoints, seconds:q.seconds } : null;
+  return { id:exam.id, title:exam.title, phase:exam.phase, index:a.index, count:exam.questions.length,
+    deadline:a.deadline, question, completed:a.answers.map((r,i)=>({id:exam.questions[i].id, submitted:r.answer!=null})),
+    ranking:exam.phase==='published'?exam.ranking:null };
+}
+module.exports = { createExam, submit, close, grade, publish, view, expire };

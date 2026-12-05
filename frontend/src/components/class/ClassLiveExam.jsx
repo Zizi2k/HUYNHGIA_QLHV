@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Badge, Button, Card, Form, Modal, Table, Stack } from 'react-bootstrap';
+import api from '../../services/api';
+import './liveExam.css';
+
+const question = (kind = 'choice') => ({kind,prompt:'',options:['','','',''],correct:null,maxPoints:1,seconds:60});
+const errorText = err => err.response?.data?.message || 'Không thể kết nối. Vui lòng thử lại.';
+const number = n => Number(n).toLocaleString('vi-VN');
+function Clock({remaining,seconds}) {
+  const ratio = Math.max(0, Math.min(1, remaining / seconds));
+  return <div className={'live-exam-clock '+(remaining<=10?'live-exam-urgent':'')} role="timer" aria-label={'Còn '+remaining+' giây'}>
+    <div className="live-exam-clock-face" style={{'--clock-angle':ratio*360+'deg'}}>
+      <div className="live-exam-clock-center">
+        <span className="live-exam-clock-value">{String(Math.floor(remaining/60)).padStart(2,'0')}:{String(remaining%60).padStart(2,'0')}</span>
+        <small>{remaining?'Thời gian còn lại':'Hết giờ'}</small>
+      </div>
+    </div>
+  </div>;
+}
+
+function ExamBuilder({base,onClose,onStart,Document,Editor,busy}) {
+  const [title,setTitle]=useState('Kiểm tra trực tuyến');
+  const [questions,setQuestions]=useState([question()]);
+  const [error,setError]=useState('');
+  const [importing,setImporting]=useState(false);
+  const [active,setActive]=useState(0);
+  const q=questions[active];
+  const update=patch=>setQuestions(old=>old.map((item,i)=>i===active?{...item,...patch}:item));
+  async function download(){
+    try{
+      const {data}=await api.get(base+'/template',{responseType:'blob'});
+      const url=URL.createObjectURL(data), link=document.createElement('a');
+      link.href=url;link.download='Mau_de_kiem_tra_Huynh_Gia.docx';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }catch(err){setError(errorText(err));}
+  }
+  async function importDocx(file){
+    if(!file)return;
+    setImporting(true);setError('');
+    try{
+      const form=new FormData();form.append('file',file);
+      const {data}=await api.post(base+'/import',form);
+      const existing=questions.filter(item=>item.prompt.trim());
+      if(existing.length+data.length>100)throw Error('Đề có tối đa 100 câu.');
+      setQuestions([...existing,...data]);setActive(existing.length);
+    }catch(err){setError(err.response?.data?.message||err.message);}finally{setImporting(false);}
+  }
+  const valid=questions.every(q=>q.prompt.trim()&&Number(q.maxPoints)>0&&Number(q.seconds)>=5&&Number(q.seconds)<=3600&&
+    (q.kind==='essay'||(q.options.every(o=>o.trim())&&Number.isInteger(q.correct)&&q.correct>=0&&q.correct<q.options.length)));
+  return <Modal show onHide={busy||importing?undefined:onClose} size="xl" scrollable>
+    <Modal.Header closeButton><Modal.Title>Tạo đề kiểm tra trực tuyến</Modal.Title></Modal.Header>
+    <Modal.Body>
+      {error&&<Alert variant="danger">{error}</Alert>}
+      <Form.Label>Tên đề kiểm tra</Form.Label>
+      <Form.Control className="mb-3" maxLength={150} value={title} onChange={e=>setTitle(e.target.value)}/>
+      <Stack direction="horizontal" gap={2} className="flex-wrap mb-3">
+        <Button variant="outline-primary" onClick={download}><i className="bi bi-file-earmark-word me-2"/>Tải mẫu DOCX</Button>
+        <label className="btn btn-outline-primary mb-0">
+          {importing?'Đang đọc file…':'Import DOCX nhiều câu'}
+          <input type="file" accept=".docx" className="visually-hidden" disabled={importing||busy}
+            onChange={e=>{void importDocx(e.target.files?.[0]);e.target.value='';}}/>
+        </label>
+        <small className="text-body-secondary">{questions.length} câu · {number(questions.reduce((sum,q)=>sum+Number(q.maxPoints||0),0))} điểm · {Math.ceil(questions.reduce((sum,q)=>sum+Number(q.seconds||0),0)/60)} phút tối đa</small>
+      </Stack>
+      <p className="small text-body-secondary">Mỗi câu trong DOCX bắt đầu “Câu 1: …”, đáp án A–D mỗi dòng; tô vàng đáp án đúng. Dùng [Tự luận] cho câu tự luận. Công thức Word Equation được chuyển sang ký hiệu toán hiển thị trực tiếp. Kiểm tra lại nội dung và đáp án trước khi mở đề.</p>
+      <div className="live-exam-builder">
+        <aside className="live-exam-nav">
+          {questions.map((item,i)=><button type="button" key={i} className={i===active?'active':''} onClick={()=>setActive(i)}>
+            <strong>Câu {i+1}</strong><small>{item.kind==='essay'?'Tự luận':'Trắc nghiệm'} · {item.maxPoints}đ</small>
+          </button>)}
+          <Button size="sm" variant="outline-primary" disabled={questions.length>=100} onClick={()=>{setQuestions([...questions,question()]);setActive(questions.length);}}>+ Thêm câu</Button>
+        </aside>
+        <section className="live-exam-question">
+          <Stack direction="horizontal" className="justify-content-between mb-3"><h3 className="h5 mb-0">Câu {active+1}</h3>
+            <Button size="sm" variant="outline-danger" disabled={questions.length===1} onClick={()=>{setQuestions(questions.filter((_,i)=>i!==active));setActive(Math.max(0,active-1));}}>Xóa câu</Button></Stack>
+          <div className="row g-2 mb-3">
+            <Form.Group className="col-md-4"><Form.Label>Loại câu</Form.Label><Form.Select value={q.kind} onChange={e=>update({kind:e.target.value,correct:null,options:q.options.length?q.options:['','','','']})}><option value="choice">Trắc nghiệm</option><option value="essay">Tự luận</option></Form.Select></Form.Group>
+            <Form.Group className="col-md-4"><Form.Label>Thời gian (giây)</Form.Label><Form.Control type="number" min={5} max={3600} value={q.seconds} onChange={e=>update({seconds:e.target.value})}/></Form.Group>
+            <Form.Group className="col-md-4"><Form.Label>Điểm tối đa</Form.Label><Form.Control type="number" min={0.01} max={1000} step="0.01" value={q.maxPoints} onChange={e=>update({maxPoints:e.target.value})}/></Form.Group>
+          </div>
+          <Editor key={active} label="Nội dung câu hỏi" value={q.prompt} onChange={prompt=>update({prompt})}/>
+          {q.kind==='choice'&&q.options.map((option,i)=><div className="live-exam-option mb-2" key={i}>
+            <Form.Check type="radio" name="exam-correct" aria-label={'Đáp án đúng '+String.fromCharCode(65+i)} checked={q.correct===i} onChange={()=>update({correct:i})}/>
+            <div className="flex-grow-1"><Form.Control aria-label={'Đáp án '+String.fromCharCode(65+i)} value={option} onChange={e=>update({options:q.options.map((o,j)=>j===i?e.target.value:o)})}/>
+              {option&&<div className="small mt-1"><Document>{option}</Document></div>}
+            </div>
+          </div>)}
+        </section>
+      </div>
+    </Modal.Body>
+    <Modal.Footer>
+      <Button variant="secondary" onClick={onClose} disabled={busy||importing}>Hủy</Button>
+      <Button disabled={busy||importing||!valid||!title.trim()} onClick={async()=>{
+        if(!window.confirm('Mở đề ngay cho tất cả học viên đang thuộc lớp? Đồng hồ sẽ bắt đầu tính từ bây giờ.'))return;
+        setError('');
+        try{await onStart({title,questions:questions.map(q=>({...q,seconds:Number(q.seconds),maxPoints:Number(q.maxPoints)}))});}
+        catch(err){setError(errorText(err));}
+      }}>Mở đề cho cả lớp</Button>
+    </Modal.Footer>
+  </Modal>;
+}
+function Answer({q,examId,classId,studentId,remaining,submit,busy,Document,Editor}){
+  const key='live-exam-draft:'+studentId+':'+classId+':'+examId+':'+q.id;
+  const [answer,setAnswer]=useState(()=>{
+    try{const stored=JSON.parse(localStorage.getItem(key));return q.kind==='essay'?(typeof stored==='string'?stored:''):(Number.isInteger(stored)?stored:null);}
+    catch{return q.kind==='essay'?'':null;}
+  });
+  const [saved,setSaved]=useState(true);
+  const update=value=>{setAnswer(value);try{localStorage.setItem(key,JSON.stringify(value));setSaved(true);}catch{setSaved(false);}};
+  const valid=answer!==null&&(typeof answer!=='string'||answer.trim());
+  return <Form onSubmit={async e=>{e.preventDefault();if(busy||!remaining||!valid)return;try{await submit(answer);try{localStorage.removeItem(key);}catch{/* already submitted */}}catch{/* parent displays error */}}}>
+    <fieldset disabled={busy||remaining===0}>
+      <div className="live-exam-question-text"><Document>{q.prompt}</Document></div>
+      {q.kind==='choice'?q.options.map((option,i)=><label className={'live-exam-answer '+(answer===i?'selected':'')} key={i}>
+        <input type="radio" name="exam-answer" checked={answer===i} onChange={()=>update(i)}/>
+        <strong>{String.fromCharCode(65+i)}.</strong><div><Document>{option}</Document></div>
+      </label>):<Editor label="Bài làm tự luận" value={answer} onChange={update} maxLength={20000}/>}
+      <Button type="submit" disabled={!valid}>Nộp câu và chuyển tiếp</Button>
+      <small className="d-block mt-2">{saved?'Bài đang làm được lưu nháp trên trình duyệt này.':'Không lưu được bản nháp. Hãy giữ trang mở.'}</small>
+    </fieldset>
+  </Form>;
+}
+function EssayGrade({record,q,student,grade,busy,Document}){
+  const [score,setScore]=useState(record.score??'');
+  return <div className="border rounded p-3 mb-2">
+    <strong>{student.fullname} · {q.maxPoints} điểm</strong><Document>{q.prompt}</Document><Document>{record.answer}</Document>
+    <Form className="d-flex gap-2 align-items-end" onSubmit={e=>{e.preventDefault();void grade(student.id,q.id,Number(score));}}>
+      <Form.Group><Form.Label>Điểm tự luận</Form.Label><Form.Control required type="number" min={0} max={q.maxPoints} step="0.01" value={score} onChange={e=>setScore(e.target.value)}/></Form.Group>
+      <Button type="submit" disabled={busy}>Lưu điểm</Button>
+      {record.score!=null&&<Badge bg="success">Đã chấm {record.score}</Badge>}
+    </Form>
+  </div>;
+}
+function Ranking({rows}){
+  return <Table responsive hover className="live-exam-ranking"><thead><tr><th>Hạng</th><th>Học viên</th><th>Trắc nghiệm</th><th>Tự luận</th><th>Điểm tổng</th></tr></thead>
+    <tbody>{rows.map((r,i)=><tr key={i}><td><span className={'live-exam-rank rank-'+r.rank}>{r.rank}</span></td><td>{r.name}</td><td>{number(r.choice)}</td><td>{number(r.essay)}</td><td><strong>{number(r.total)}/{number(r.max)}</strong></td></tr>)}</tbody></Table>;
+}
+export default function ClassLiveExam({classId,userId,Document,Editor,active=true,onOpen}){
+  const base='/classes/'+classId+'/live-exam';
+  const [state,setState]=useState(null),[builder,setBuilder]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[clock,setClock]=useState(Date.now()),[history,setHistory]=useState(null),[connectionError,setConnectionError]=useState('');
+  const locked=useRef(false),generation=useRef(0);
+  const exam=state?.exam, q=exam?.question;
+  function receive(data){const now=Date.now();setClock(now);setState({...data,offset:data.serverNow-now});setConnectionError('');}
+  useEffect(()=>{
+    let timer;const controller=new AbortController();
+    async function poll(){
+      const rev=generation.current;
+      try{if(!locked.current){const {data}=await api.get(base,{signal:controller.signal,timeout:10000});if(!controller.signal.aborted&&rev===generation.current&&!locked.current){receive(data);}}}
+      catch(err){if(!controller.signal.aborted)setConnectionError(errorText(err));}
+      finally{if(!controller.signal.aborted)timer=setTimeout(poll,active?2500:8000);}
+    }
+    void poll();return()=>{controller.abort();clearTimeout(timer);};
+  },[base,active]);
+  useEffect(()=>{const timer=setInterval(()=>setClock(Date.now()),250);return()=>clearInterval(timer);},[]);
+  async function post(path,payload){
+    if(locked.current)throw Error('Đang xử lý');
+    locked.current=true;generation.current++;setBusy(true);setError('');
+    try{const {data}=await api.post(base+path,payload,{timeout:15000});receive(data);return data;}
+    catch(err){setError(errorText(err));throw err;}
+    finally{locked.current=false;setBusy(false);}
+  }
+  const act=(action,fields={})=>post('/'+exam.id+'/action',{action,...fields});
+  const safeAct=(action,fields)=>act(action,fields).catch(()=>{});
+  const remaining=q?Math.max(0,Math.ceil((exam.deadline-clock-(state.offset||0))/1000)):0;
+  useEffect(()=>{
+    if(state?.manage||!exam?.completed)return;
+    for(const item of exam.completed)if(item.submitted){try{localStorage.removeItem('live-exam-draft:'+userId+':'+classId+':'+exam.id+':'+item.id);}catch{/* unavailable */}}
+  },[exam,userId,classId,state?.manage]);
+  if(!active)return state?.exam?.phase==='open'&&!state.manage&&state.exam.question?<Alert variant="info" className="d-flex align-items-center justify-content-between gap-2">
+    <span>Đề kiểm tra trực tuyến đang mở: <strong>{state.exam.title}</strong></span>
+    <Button size="sm" onClick={onOpen}>Vào làm bài</Button>
+  </Alert>:null;
+  if(!state)return <p className="small text-body-secondary">{connectionError||error||'Đang tải đề kiểm tra…'}</p>;
+  if(!state.manage&&!exam)return null;
+  return <Card className="live-exam-card mb-3">
+    <Card.Body>
+      <div className="live-exam-header"><div><h2 className="h4 mb-1">Kiểm tra trực tuyến</h2><p className="mb-0">{exam?.title||'Trắc nghiệm và tự luận'}</p></div>
+        {state.manage&&(!exam||exam.phase==='published')&&<Button onClick={()=>setBuilder(true)}><i className="bi bi-plus-circle me-2"/>Tạo đề kiểm tra trực tuyến</Button>}
+      </div>
+      {connectionError&&<Alert variant="warning">{connectionError} Đang kết nối lại…</Alert>}
+      {error&&<Alert variant="warning" dismissible onClose={()=>setError('')}>{error}</Alert>}
+      {builder&&<ExamBuilder base={base} Document={Document} Editor={Editor} busy={busy} onClose={()=>setBuilder(false)} onStart={async payload=>{await post('/start',payload);setBuilder(false);}}/>}
+      {state.manage&&exam&&exam.phase!=='published'&&<>
+        <div className="d-flex flex-wrap gap-3 my-3">
+          <Badge bg="primary">{exam.questions.length} câu</Badge>
+          <Badge bg="success">{exam.attempts.filter(a=>a.index===exam.questions.length).length}/{exam.attempts.length} hoàn thành</Badge>
+          <Badge bg="secondary">{exam.phase==='open'?'Đang làm bài':'Đang chấm điểm'}</Badge>
+        </div>
+        <Table responsive size="sm"><thead><tr><th>Học viên</th><th>Tiến độ</th><th>Còn lại</th><th>Trắc nghiệm</th><th>Chờ chấm</th></tr></thead><tbody>{exam.attempts.map(a=><tr key={a.student.id}><td>{a.student.fullname}</td><td>{a.index}/{exam.questions.length}</td><td>{a.deadline==null?'—':Math.max(0,Math.ceil((a.deadline-clock-(state.offset||0))/1000))+' giây'}</td><td>{number(a.answers.reduce((s,r,i)=>s+(exam.questions[i].kind==='choice'?(r.score||0):0),0))}</td><td>{a.answers.filter(r=>r.score==null).length}</td></tr>)}</tbody></Table>
+        {exam.phase==='open'&&<Button variant="outline-danger" disabled={busy} onClick={()=>{if(window.confirm('Kết thúc đề cho tất cả học viên? Các câu chưa nộp sẽ tính 0 điểm.'))void safeAct('close');}}>Kết thúc đề</Button>}
+        {exam.attempts.flatMap(a=>a.answers.flatMap((r,i)=>exam.questions[i].kind==='essay'&&r.answer!=null?[<EssayGrade key={a.student.id+':'+i} record={r} q={exam.questions[i]} student={a.student} busy={busy} Document={Document} grade={(studentId,questionId,score)=>safeAct('grade',{studentId,questionId,score})}/>]:[]))}
+        {exam.phase==='grading'&&<Button disabled={busy||exam.attempts.some(a=>a.answers.some(r=>r.score==null))} onClick={()=>void safeAct('publish')}>Công bố điểm tổng và xếp hạng</Button>}
+      </>}
+      {!state.manage&&exam&&exam.phase!=='published'&&(q?<div className="live-exam-taking">
+        <div className="d-flex flex-wrap align-items-center justify-content-between gap-3"><div><Badge bg="primary">Câu {exam.index+1}/{exam.count}</Badge> <Badge bg="secondary">{q.kind==='choice'?'Trắc nghiệm':'Tự luận'} · {q.maxPoints} điểm</Badge></div><Clock remaining={remaining} seconds={q.seconds}/></div>
+        <Answer key={exam.id+q.id} q={q} examId={exam.id} classId={classId} studentId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submit={answer=>act('submit',{questionId:q.id,answer})}/>
+      </div>:<Alert variant="success" className="mt-3">Đã kết thúc lượt làm bài. Vui lòng chờ giáo viên công bố điểm.</Alert>)}
+      {exam?.phase==='published'&&<section className="mt-3"><h3 className="h5">Bảng xếp hạng buổi kiểm tra</h3><Ranking rows={exam.ranking}/></section>}
+      {state.manage&&<Button className="mt-3" variant="outline-secondary" size="sm" onClick={async()=>{if(history){setHistory(null);return;}try{setHistory((await api.get(base+'/history')).data);}catch(err){setError(errorText(err));}}}>{history?'Ẩn lịch sử':'Lịch sử đề kiểm tra'}</Button>}
+      {history?.map(item=><details key={item.id} className="mt-2 border rounded p-2"><summary>{item.title} · {new Date(Number(item.startedAt)).toLocaleString('vi-VN')}</summary>{item.ranking?<Ranking rows={item.ranking}/>:<p>Chưa công bố điểm.</p>}</details>)}
+    </Card.Body>
+  </Card>;
+}
