@@ -42,7 +42,7 @@ const ClassLiveExercise = lazy(() => import('../components/class/ClassLiveExerci
 
 export default function ClassDetailPage() {
   const { id } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const [classData, setClassData] = useState(null);
   const [lessons, setLessons] = useState([]);
@@ -187,6 +187,16 @@ export default function ClassDetailPage() {
     setActiveTab(tab);
     loadData();
   }, [id]);
+
+  const selectClassTab = (key) => {
+    const tab = key || 'lessons';
+    setActiveTab(tab);
+    if (tab === 'live-exercise' || searchParams.get('tab') === 'live-exercise') {
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', tab);
+      setSearchParams(next, { replace: true, preventScrollReset: true });
+    }
+  };
 
   const resetLessonForm = () => {
     setLessonForm({ title: '', description: '', attachments: emptyAttachmentDraft() });
@@ -359,12 +369,12 @@ export default function ClassDetailPage() {
 
       {activeTab !== 'live-exercise' && (
         <Suspense fallback={null}>
-          <ClassLiveExercise key={id} classId={id} active={false} onOpen={() => setActiveTab('live-exercise')} />
+          <ClassLiveExercise key={id} classId={id} studentId={user?.id} active={false} onOpen={() => selectClassTab('live-exercise')} />
         </Suspense>
       )}
       <ModuleTabs
         activeKey={activeTab}
-        onSelect={(k) => setActiveTab(k || 'lessons')}
+        onSelect={selectClassTab}
         tabs={[
           { key: 'lessons', label: 'Bài giảng', icon: 'bi-journal-text' },
           { key: 'assignments', label: 'Bài tập', icon: 'bi-clipboard-check' },
@@ -487,7 +497,7 @@ export default function ClassDetailPage() {
 
           <Tab.Pane eventKey="live-exercise">
             <Suspense fallback={<p role="status">Đang tải phòng…</p>}>
-              <ClassLiveExercise key={id} classId={id} active />
+              <ClassLiveExercise key={id} classId={id} studentId={user?.id} active />
             </Suspense>
           </Tab.Pane>
 

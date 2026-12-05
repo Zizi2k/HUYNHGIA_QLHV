@@ -38,7 +38,8 @@ app.use((req, res, next) => {
   if (contentType.includes('multipart/form-data')) {
     return next();
   }
-  express.json()(req, res, next);
+  const isExamStart = /^\/api\/classes\/\d+\/live-exam\/start$/.test(req.path);
+  express.json(isExamStart ? { limit: "4mb" } : undefined)(req, res, next);
 });
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
