@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, Button, Form } from 'react-bootstrap';
 
-const normalize = (value) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/đ/g, 'd');
+const normalize = (value) => String(value || '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/đ/g, 'd');
 
 export default function PayrollTransfer({ api, path, format }) {
   const [banks, setBanks] = useState(null);
@@ -27,18 +27,38 @@ export default function PayrollTransfer({ api, path, format }) {
       {busy ? 'Đang tải…' : 'Chuẩn bị QR chuyển khoản'}</Button>
     {error && <Alert variant="danger" className="mt-2">{error}</Alert>}
   </div>;
-  const filtered = banks.filter((bank) => bank.bin === bin || normalize(`${bank.shortName} ${bank.name} ${bank.code} ${bank.bin}`).includes(normalize(search.trim())));
+  const term = normalize(search.trim());
+  const sorted = [...banks].sort((a,b) => (a.shortName || a.name || '').localeCompare(b.shortName || b.name || '', 'vi'));
+  const matching = term ? sorted.filter(bank =>
+    normalize(`${bank.shortName} ${bank.name} ${bank.code} ${bank.bin}`).includes(term)) : [];
+  const matchingBins = new Set(matching.map(bank => bank.bin));
+  const otherBanks = sorted.filter(bank => !matchingBins.has(bank.bin));
+
+  function searchBank(value) {
+    setSearch(value);
+    clear();
+    const query = normalize(value.trim());
+    const exact = query ? banks.filter(bank => [bank.shortName, bank.name, bank.code, bank.bin]
+      .some(field => normalize(field) === query)) : [];
+    setBin(exact.length === 1 ? exact[0].bin : '');
+  }
+
+  const bankOption = bank => <option key={bank.bin} value={bank.bin}>{bank.shortName} · {bank.name}</option>;
   return <section className="border rounded p-3 mb-3">
     <h3 className="h6">QR chuyển khoản</h3>
     <fieldset disabled={busy}>
       <Form.Group controlId="pay-qr-search"><Form.Label>Tìm ngân hàng</Form.Label>
-        <Form.Control value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tên, mã hoặc BIN" /></Form.Group>
+        <Form.Control type="search" name="payroll-bank-search" autoComplete="off" value={search}
+          onChange={(e) => searchBank(e.target.value)} placeholder="Ví dụ: Vietcombank, MB, ACB hoặc BIN" />
+        <Form.Text>{term ? (matching.length ? 'Tìm thấy '+matching.length+' ngân hàng. Danh sách bên dưới vẫn có tất cả ngân hàng.' : 'Không có tên khớp. Bạn vẫn có thể chọn ngân hàng từ danh sách đầy đủ bên dưới.') : 'Nhập tên hoặc chọn trực tiếp danh sách ngân hàng bên dưới.'}</Form.Text></Form.Group>
       <Form.Group controlId="pay-qr-bank" className="mt-2"><Form.Label>Ngân hàng nhận</Form.Label>
-        <Form.Select value={bin} onChange={(e) => { clear(); setBin(e.target.value); }}>
-          <option value="">Chọn ngân hàng</option>{filtered.map((bank) => <option key={bank.bin} value={bank.bin}>{bank.shortName} · {bank.name}</option>)}
+        <Form.Select autoComplete="off" value={bin} onChange={(e) => { clear(); setBin(e.target.value); setSearch(''); }}>
+          <option value="">Chọn ngân hàng ({banks.length})</option>
+          {matching.length>0&&<optgroup label="Kết quả tìm kiếm">{matching.map(bankOption)}</optgroup>}
+          {otherBanks.length>0&&<optgroup label={matching.length?'Các ngân hàng khác':'Tất cả ngân hàng'}>{otherBanks.map(bankOption)}</optgroup>}
         </Form.Select></Form.Group>
       <Form.Group controlId="pay-qr-account" className="mt-2"><Form.Label>Số tài khoản nhận</Form.Label>
-        <Form.Control inputMode="numeric" value={accountNumber} maxLength={19}
+        <Form.Control inputMode="numeric" name="payroll-recipient-account" autoComplete="off" value={accountNumber} maxLength={19}
           onChange={(e) => { clear(); setAccountNumber(e.target.value.replace(/[^0-9]/g, '')); }} /></Form.Group>
       <Form.Check id="pay-qr-consent" className="mt-2" checked={consent} onChange={(e) => { clear(); setConsent(e.target.checked); }}
         label="Đồng ý gửi thông tin cần thiết tới VietQR để tra cứu hoặc tạo QR." />
