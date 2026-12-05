@@ -592,10 +592,11 @@ export default function ClassDetailPage() {
             </Form.Group>
 
             <Form.Text className="text-muted d-block mb-2">
-              Có thể đính kèm nhiều tệp và link trong cùng một bài giảng. Dán ảnh bằng <strong>Ctrl+V</strong>.
+              Có thể đính kèm nhiều tệp (bao gồm HTML) và link trong cùng một bài giảng. Dán ảnh bằng <strong>Ctrl+V</strong>.
             </Form.Text>
             <AttachmentManager
               value={lessonForm.attachments}
+              allowHtml
               onChange={(attachments) => setLessonForm({ ...lessonForm, attachments })}
               apiBase={API_BASE}
               required

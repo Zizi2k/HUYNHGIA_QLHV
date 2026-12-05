@@ -23,6 +23,7 @@ export default function AttachmentManager({
   apiBase,
   required = false,
   showPreview = true,
+  allowHtml = false,
 }) {
   const [linkDraft, setLinkDraft] = useState({ url: '', linkType: 'document' });
   const [error, setError] = useState('');
@@ -40,10 +41,11 @@ export default function AttachmentManager({
     for (const file of selected) {
       const isImage = (file.type || '').startsWith('image/')
         || /\.(jpg|jpeg|png|gif|webp|bmp|svg)$/i.test(file.name);
-      if (isImage ? !isLessonImageAllowed(file) : !isLessonFileAllowed(file)) {
+      const isHtml = allowHtml && /\.html?$/i.test(file.name);
+      if (!isHtml && (isImage ? !isLessonImageAllowed(file) : !isLessonFileAllowed(file))) {
         setError(isImage
           ? 'Một số ảnh không hợp lệ (JPG, PNG, GIF, WEBP, BMP, SVG)'
-          : 'Một số tệp không hợp lệ (PDF, Word, PowerPoint, video, ảnh)');
+          : ('Một số tệp không hợp lệ (PDF, Word, PowerPoint, video, ảnh'+(allowHtml?', HTML':'')+')'));
         continue;
       }
       valid.push(file);
@@ -96,7 +98,7 @@ export default function AttachmentManager({
           <Form.Control
             type="file"
             multiple
-            accept={`${LESSON_FILE_ACCEPT},${LESSON_IMAGE_ACCEPT}`}
+            accept={`${LESSON_FILE_ACCEPT},${LESSON_IMAGE_ACCEPT}${allowHtml?',.html,.htm,text/html':''}`}
             className="d-none"
             onChange={handleFilesSelected}
           />

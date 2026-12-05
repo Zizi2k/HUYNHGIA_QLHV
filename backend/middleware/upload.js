@@ -64,3 +64,13 @@ const uploadMemory = multer({
 
 module.exports = upload;
 module.exports.uploadMemory = uploadMemory;
+
+// HTML is available for lesson attachments stored in file_assets.
+module.exports.lessonUploadMemory = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: (req, file, cb) => {
+    if (/\.html?$/i.test(file.originalname || '')) return cb(null, true);
+    return fileFilter(req, file, cb);
+  },
+  limits: { fileSize: 50 * 1024 * 1024 },
+});

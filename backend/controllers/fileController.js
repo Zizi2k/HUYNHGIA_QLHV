@@ -13,10 +13,15 @@ const downloadFile = async (req, res) => {
     const file = rows[0];
     const rawName = String(file.original_name || 'file');
     const encodedName = encodeURIComponent(rawName);
-    res.set('Content-Type', file.mime_type || 'application/octet-stream');
+    const isHtml = /\.html?$/i.test(rawName) || /^(text\/html|application\/xhtml\+xml)(?:;|$)/i.test(file.mime_type || '');
+    res.set('Content-Type', isHtml ? 'application/octet-stream' : file.mime_type || 'application/octet-stream');
+    if (isHtml) {
+      res.set('X-Content-Type-Options', 'nosniff');
+      res.set('Content-Security-Policy', "sandbox; default-src 'none'");
+    }
     res.set(
       'Content-Disposition',
-      `inline; filename="${encodedName}"; filename*=UTF-8''${encodedName}`,
+      `${isHtml ? 'attachment' : 'inline'}; filename="${encodedName}"; filename*=UTF-8''${encodedName}`,
     );
     res.send(file.data);
   } catch (err) {
