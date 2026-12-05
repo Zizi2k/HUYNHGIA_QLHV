@@ -204,6 +204,33 @@ function EssayGrade({record,q,student,grade,busy,Document}){
     </Form>
   </div>;
 }
+function ExamReview({questions,Document,manage}) {
+  return <div className="mt-3">
+    {questions.map((q,i)=><section key={q.id} className="border rounded p-3 mb-2">
+      <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <strong>Câu {i+1} · {q.kind==='choice'?'Trắc nghiệm':'Tự luận'}</strong>
+        {manage?<Badge bg="secondary">{number(q.maxPoints)} điểm</Badge>:
+          <Badge bg={q.score==null?'secondary':q.score===q.maxPoints?'success':'secondary'}>
+            {q.score==null?'Chờ chấm':number(q.score)+'/'+number(q.maxPoints)+' điểm'}
+          </Badge>}
+      </div>
+      <Document>{q.prompt}</Document>
+      {q.kind==='choice' ? <>
+        {q.options.map((option,index)=><div key={index} className={'d-flex gap-2 align-items-start rounded p-2 mb-1 '+(q.correct===index?'bg-success-subtle border border-success':!manage&&q.answer===index?'bg-danger-subtle border border-danger':'')}>
+          <strong>{String.fromCharCode(65+index)}.</strong>
+          <div className="flex-grow-1"><Document>{option}</Document>
+            {q.correct===index&&<Badge bg="success">Đáp án đúng</Badge>}
+            {!manage&&q.answer===index&&<Badge bg={q.correct===index?'success':'danger'} className="ms-1">Bạn đã chọn</Badge>}
+          </div>
+        </div>)}
+        {!manage&&q.answer==null&&<small className="text-body-secondary">Bạn chưa nộp câu này.</small>}
+      </>:!manage&&<>
+        <strong>Bài làm của bạn</strong>
+        {q.answer==null?<p className="text-body-secondary mb-0">Chưa nộp.</p>:<Document>{q.answer}</Document>}
+      </>}
+    </section>)}
+  </div>;
+}
 function Ranking({rows}){
   return <Table responsive hover className="live-exam-ranking"><thead><tr><th>Hạng</th><th>Học viên</th><th>Trắc nghiệm</th><th>Tự luận</th><th>Điểm tổng</th></tr></thead>
     <tbody>{rows.map((r,i)=><tr key={i}><td><span className={'live-exam-rank rank-'+r.rank}>{r.rank}</span></td><td>{r.name}</td><td>{number(r.choice)}</td><td>{number(r.essay)}</td><td><strong>{number(r.total)}/{number(r.max)}</strong></td></tr>)}</tbody></Table>;
@@ -240,9 +267,9 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
     if(state?.manage||!exam?.completed)return;
     for(const item of exam.completed)if(item.submitted){try{localStorage.removeItem('live-exam-draft:'+userId+':'+classId+':'+exam.id+':'+item.id);}catch{/* unavailable */}}
   },[exam,userId,classId,state?.manage]);
-  if(!active)return ['open','scheduled'].includes(state?.exam?.phase)&&!state.manage&&(state.exam.question||state.exam.phase==='scheduled')?<Alert variant="info" className="d-flex align-items-center justify-content-between gap-2">
-    <span>{state.exam.phase==='scheduled'?'Đề hẹn giờ: ':'Đề kiểm tra trực tuyến đang mở: '}<strong>{state.exam.title}</strong>{state.exam.phase==='scheduled'&&' · '+vnDateTime(state.exam.startedAt)}</span>
-    <Button size="sm" onClick={onOpen}>{state.exam.phase==='scheduled'?'Xem lịch thi':'Vào làm bài'}</Button>
+  if(!active)return state?.exam&&!state.manage&&(state.exam.question||['scheduled','grading','published'].includes(state.exam.phase))?<Alert variant="info" className="d-flex align-items-center justify-content-between gap-2">
+    <span>{state.exam.phase==='scheduled'?'Đề hẹn giờ: ':['grading','published'].includes(state.exam.phase)?'Đề đã kết thúc: ':'Đề kiểm tra trực tuyến đang mở: '}<strong>{state.exam.title}</strong>{state.exam.phase==='scheduled'&&' · '+vnDateTime(state.exam.startedAt)}</span>
+    <Button size="sm" onClick={onOpen}>{state.exam.phase==='scheduled'?'Xem lịch thi':['grading','published'].includes(state.exam.phase)?'Xem đáp án':'Vào làm bài'}</Button>
   </Alert>:null;
   if(!state)return <p className="small text-body-secondary">{connectionError||error||'Đang tải đề kiểm tra…'}</p>;
   if(!state.manage&&!exam)return null;
@@ -285,6 +312,11 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
         <div className="d-flex flex-wrap align-items-center justify-content-between gap-3"><div><Badge bg="primary">Câu {exam.index+1}/{exam.count}</Badge> <Badge bg="secondary">{q.kind==='choice'?'Phần I · Trắc nghiệm':'Phần II · Tự luận'} · {q.maxPoints} điểm</Badge></div><Clock remaining={remaining} seconds={q.seconds}/></div>
         <Answer key={exam.id+q.id} q={q} examId={exam.id} classId={classId} studentId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submit={answer=>act('submit',{questionId:q.id,answer})}/>
       </div>:<Alert variant="success" className="mt-3">Đã kết thúc lượt làm bài. Vui lòng chờ giáo viên công bố điểm.</Alert>)}
+      {exam&&['grading','published'].includes(exam.phase)&&(state.manage||exam.review)&&
+        <details className="border rounded p-3 mt-3" key={exam.id}>
+          <summary className="fw-semibold text-primary">Mở đáp án {state.manage?'đề kiểm tra':'và xem lại bài làm'}</summary>
+          <ExamReview questions={state.manage?exam.questions:exam.review} Document={Document} manage={state.manage}/>
+        </details>}
       {exam?.phase==='published'&&<section className="mt-3"><h3 className="h5">Bảng xếp hạng buổi kiểm tra</h3><Ranking rows={exam.ranking}/></section>}
       {state.manage&&<Button className="mt-3" variant="outline-secondary" size="sm" onClick={async()=>{if(history){setHistory(null);return;}try{setHistory((await api.get(base+'/history')).data);}catch(err){setError(errorText(err));}}}>{history?'Ẩn lịch sử':'Lịch sử đề kiểm tra'}</Button>}
       {history?.map(item=><details key={item.id} className="mt-2 border rounded p-2"><summary>{item.title} · {new Date(Number(item.startedAt)).toLocaleString('vi-VN')}</summary>{item.ranking?<Ranking rows={item.ranking}/>:<p>{item.phase==='cancelled'?'Đã hủy lịch':item.phase==='scheduled'?'Đã hẹn giờ mở đề':'Chưa công bố điểm.'}</p>}</details>)}

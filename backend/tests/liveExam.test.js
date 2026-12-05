@@ -100,3 +100,24 @@ test('teacher can change or cancel a future scheduled exam',()=>{
  assert.equal(view(exam,{id:1},false,4000),null);
  assert.throws(()=>reschedule(exam,10000,4000),/trước khi đề bắt đầu/);
 });
+
+test('answer review opens for own attempt only after teacher closes the exam',()=>{
+ const exam=makeExam(),[choice,essay]=exam.questions;
+ submit(exam,1,choice.id,0,2000);
+ submit(exam,1,essay.id,'Bài An',3000);
+ assert.equal(view(exam,{id:1},false,4000).review,null);
+ submit(exam,2,choice.id,1,4000);
+ assert.equal(view(exam,{id:2},false,5000).review,null);
+ close(exam,6000);
+ const result=view(exam,{id:1},false,6000).review;
+ assert.equal(result[0].correct,1);
+ assert.equal(result[0].answer,0);
+ assert.equal(result[0].score,0);
+ assert.equal(result[1].answer,'Bài An');
+ assert.equal(result[1].score,null);
+ assert.equal(view(exam,{id:2},false,6000).review[1].answer,null);
+ assert.equal(view(exam,{id:3},false,6000),null);
+ grade(exam,1,essay.id,5);
+ publish(exam);
+ assert.equal(view(exam,{id:1},false,7000).review[1].score,5);
+});
