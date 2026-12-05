@@ -22,7 +22,7 @@ function Document({ children }) {
   </div>;
 }
 
-function Editor({ label, value, onChange, maxLength = 8000 }) {
+function Editor({ label, value, onChange, maxLength = 8000, essay = false }) {
   const area = useRef(null);
   const [pasteMessage, setPasteMessage] = useState('');
   function paste(event) {
@@ -62,27 +62,43 @@ function Editor({ label, value, onChange, maxLength = 8000 }) {
       area.current?.setSelectionRange(start + before.length, start + before.length + replacement.length);
     });
   }
-  return <Form.Group className="mb-3">
-    <Form.Label>{label}</Form.Label>
+  const formatting = [
+    ['Đậm', '**', '**', 'văn bản'],
+    ['Nghiêng', '*', '*', 'văn bản'],
+    ['Tiêu đề', '\n## ', '\n', 'Tiêu đề'],
+    ['Danh sách', '\n- ', '\n', 'Nội dung'],
+    ['Công thức ∑', '$', '$', String.raw`\frac{a}{b}`],
+    ['Công thức riêng dòng', '\n$$\n', '\n$$\n', String.raw`\sqrt{x^2+1}`],
+  ];
+  if (essay) formatting.push(
+    ['Phân số', '$', '$', String.raw`\frac{a}{b}`],
+    ['Căn bậc hai', '$', '$', String.raw`\sqrt{x}`],
+    ['Lũy thừa', '$', '$', String.raw`x^{2}`],
+    ['Chỉ số dưới', '$', '$', String.raw`x_{1}`],
+  );
+  return <Form.Group className={essay?'live-essay-editor mb-3':'mb-3'}>
+    <div className="d-flex align-items-center justify-content-between gap-2">
+      <Form.Label className={essay?'fw-semibold mb-2':undefined}>{label}</Form.Label>
+      {essay&&<small className="text-body-secondary">{value.length.toLocaleString('vi-VN')}/{maxLength.toLocaleString('vi-VN')} ký tự</small>}
+    </div>
     <Stack direction="horizontal" gap={1} className="flex-wrap mb-2" role="group" aria-label="Định dạng văn bản">
-      {[
-        ['Đậm', '**', '**', 'văn bản'],
-        ['Nghiêng', '*', '*', 'văn bản'],
-        ['Tiêu đề', '\n## ', '\n', 'Tiêu đề'],
-        ['Danh sách', '\n- ', '\n', 'Nội dung'],
-        ['Công thức ∑', '$', '$', String.raw`\frac{a}{b}`],
-        ['Công thức riêng dòng', '\n$$\n', '\n$$\n', String.raw`\sqrt{x^2+1}`],
-      ].map(([name, before, after, example]) =>
+      {formatting.map(([name, before, after, example]) =>
         <Button key={name} type="button" size="sm" variant="outline-secondary"
           onClick={() => insert(before, after, example)}>{name}</Button>)}
     </Stack>
-    <Form.Control ref={area} as="textarea" rows={5} maxLength={maxLength} aria-label={label}
-      value={value} onPaste={paste} onChange={(e) => onChange(e.target.value)} />
-    <Form.Text>Dán công thức LaTeX hoặc MathML bằng Ctrl+V. Một số công thức Word cũng được hỗ trợ nếu clipboard chứa công thức có thể chỉnh sửa.</Form.Text>
-    {pasteMessage && <div className="small text-danger mt-1" role="status">{pasteMessage}</div>}
-    {value && <div className="bg-body-tertiary border rounded p-3 mt-2">
-      <span className="small text-body-secondary">Xem trước</span><Document>{value}</Document>
-    </div>}
+    <div className={essay?'live-essay-columns':''}>
+      <div>
+        <Form.Control ref={area} as="textarea" rows={essay?14:5} maxLength={maxLength} aria-label={label}
+          placeholder={essay?'Nhập bài giải hoặc câu trả lời của bạn tại đây…':undefined}
+          value={value} onPaste={paste} onChange={(e) => onChange(e.target.value)} />
+        <Form.Text>{essay?'Có thể xuống dòng, dùng các nút định dạng và chèn công thức phía trên.':'Dán công thức LaTeX hoặc MathML bằng Ctrl+V. Một số công thức Word cũng được hỗ trợ nếu clipboard chứa công thức có thể chỉnh sửa.'}</Form.Text>
+        {pasteMessage && <div className="small text-danger mt-1" role="status">{pasteMessage}</div>}
+      </div>
+      {(essay||value) && <div className={essay?'live-essay-preview border rounded p-3':'bg-body-tertiary border rounded p-3 mt-2'}>
+        <div className="small text-body-secondary fw-semibold mb-2">Xem trước bài làm</div>
+        {value?<Document>{value}</Document>:<p className="text-body-secondary small">Nội dung bạn nhập sẽ hiển thị ở đây.</p>}
+      </div>}
+    </div>
   </Form.Group>;
 }
 
@@ -143,7 +159,7 @@ function StudentAnswer({ question, send, busy }) {
       <legend className="fs-6">Chọn một đáp án</legend>
       {question.options.map((option, i) => <Form.Check className="mb-2" key={i} type="radio"
         name="live-answer" id={`live-answer-${i}`} label={option} checked={i === answer} onChange={() => setAnswer(i)} />)}
-    </fieldset> : <Editor label="Bài làm tự luận" maxLength={20000} value={answer} onChange={setAnswer} />}
+    </fieldset> : <Editor essay label="Bài làm tự luận" maxLength={20000} value={answer} onChange={setAnswer} />}
     <Button type="submit" disabled={busy || answer === null || (typeof answer === 'string' && !answer.trim())}>Nộp bài</Button>
   </Form>;
 }

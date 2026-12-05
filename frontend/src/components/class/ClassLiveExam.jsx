@@ -187,7 +187,7 @@ function Answer({q,examId,classId,studentId,remaining,submit,busy,Document,Edito
       {q.kind==='choice'?q.options.map((option,i)=><label className={'live-exam-answer '+(answer===i?'selected':'')} key={i}>
         <input type="radio" name="exam-answer" checked={answer===i} onChange={()=>update(i)}/>
         <strong>{String.fromCharCode(65+i)}.</strong><div><Document>{option}</Document></div>
-      </label>):<Editor label="Bài làm tự luận" value={answer} onChange={update} maxLength={20000}/>}
+      </label>):<Editor essay label="Bài làm tự luận" value={answer} onChange={update} maxLength={20000}/>}
       <Button type="submit" disabled={!valid}>Nộp câu và chuyển tiếp</Button>
       <small className="d-block mt-2">{saved?'Bài đang làm được lưu nháp trên trình duyệt này.':'Không lưu được bản nháp. Hãy giữ trang mở.'}</small>
     </fieldset>
