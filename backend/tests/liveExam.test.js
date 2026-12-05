@@ -55,8 +55,9 @@ test('new mixed exams present all multiple-choice questions before essays',()=>{
 test('append essay to an open exam preserves active deadlines, previous answers and gives completed students new time',()=>{
  const { appendEssays }=require('../services/liveExam');
  const exam=createExam({title:'Đang làm',questions:[
-   {kind:'choice',prompt:'2+2?',options:['3','4'],correct:1,maxPoints:4,seconds:10}
+   {kind:'choice',prompt:'2+2?',options:['3','4'],correct:1,maxPoints:10,seconds:10}
  ]},students,1000);
+ exam.questions[0].maxPoints=4; // Existing exam from before the 10-point rule.
  submit(exam,1,exam.questions[0].id,1,2000);
  const input={requestId:'1b499724-0797-4d70-a5ae-b1ca77a5baf3',questions:[
    {kind:'essay',prompt:'Giải thích',maxPoints:6,seconds:20}
@@ -92,7 +93,7 @@ test('scheduled exam hides questions before opening and preserves absolute deadl
 test('teacher can change or cancel a future scheduled exam',()=>{
  const {reschedule,cancelSchedule}=require('../services/liveExam');
  const exam=createExam({title:'Test',scheduledAt:5000,questions:[
-  {kind:'essay',prompt:'Giải thích',maxPoints:6,seconds:20}
+  {kind:'essay',prompt:'Giải thích',maxPoints:10,seconds:20}
  ]},students,1000);
  reschedule(exam,9000,2000);
  assert.equal(exam.startedAt,9000);
@@ -120,4 +121,16 @@ test('answer review opens for own attempt only after teacher closes the exam',()
  grade(exam,1,essay.id,5);
  publish(exam);
  assert.equal(view(exam,{id:1},false,7000).review[1].score,5);
+});
+
+
+test('exam setup rejects totals below or above ten and accepts fractional points',()=>{
+ const essay={kind:'essay',prompt:'Giải thích',maxPoints:4.5,seconds:20};
+ const choice={kind:'choice',prompt:'2+2?',options:['3','4'],correct:1,maxPoints:5.5,seconds:10};
+ assert.throws(()=>createExam({title:'Thiếu',questions:[essay]},students,1000),/Tổng điểm/);
+ assert.throws(()=>createExam({title:'Thừa',questions:[essay,{...choice,maxPoints:6}]},students,1000),/Tổng điểm/);
+ assert.equal(createExam({title:'Đúng',questions:[essay,choice]},students,1000).questions.length,2);
+ const current=makeExam();
+ assert.throws(()=>require('../services/liveExam').appendEssays(current,{requestId:'1b499724-0797-4d70-a5ae-b1ca77a5baf3',questions:[essay]},2000),/Tổng điểm/);
+ assert.equal(current.questions.length,2);
 });
