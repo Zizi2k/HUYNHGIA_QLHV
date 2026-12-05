@@ -41,3 +41,37 @@ test('DOCX template imports multiple questions and native fraction',async()=>{
  assert.equal(qs[2].correct,null);assert.equal(qs[3].kind,'essay');
  assert.match(qs[3].prompt,/\$\\frac\{1\}\{2\}\$/);
 });
+
+test('new mixed exams present all multiple-choice questions before essays',()=>{
+ const exam=createExam({title:'Mixed',questions:[
+   {kind:'essay',prompt:'Giải thích',maxPoints:6,seconds:20},
+   {kind:'choice',prompt:'2+2?',options:['3','4'],correct:1,maxPoints:4,seconds:10},
+ ]},students,1000);
+ assert.deepEqual(exam.questions.map(q=>q.kind),['choice','essay']);
+ assert.equal(view(exam,{id:1},false,1000).choiceCount,1);
+ assert.equal(view(exam,{id:1},false,1000).essayCount,1);
+});
+
+test('append essay to an open exam preserves active deadlines, previous answers and gives completed students new time',()=>{
+ const { appendEssays }=require('../services/liveExam');
+ const exam=createExam({title:'Đang làm',questions:[
+   {kind:'choice',prompt:'2+2?',options:['3','4'],correct:1,maxPoints:4,seconds:10}
+ ]},students,1000);
+ submit(exam,1,exam.questions[0].id,1,2000);
+ const input={requestId:'1b499724-0797-4d70-a5ae-b1ca77a5baf3',questions:[
+   {kind:'essay',prompt:'Giải thích',maxPoints:6,seconds:20}
+ ]};
+ appendEssays(exam,input,3000);
+ appendEssays(exam,input,3500);
+ assert.equal(exam.questions.length,2);
+ assert.equal(exam.attempts[0].answers[0].score,4);
+ assert.equal(exam.attempts[0].deadline,23000);
+ assert.equal(exam.attempts[1].deadline,11000);
+ submit(exam,2,exam.questions[0].id,1,4000);
+ assert.equal(exam.attempts[1].deadline,24000);
+ submit(exam,1,exam.questions[1].id,'Đáp án',5000);
+ grade(exam,1,exam.questions[1].id,6);
+ close(exam,6000);publish(exam);
+ assert.equal(exam.ranking[0].total,10);
+ assert.throws(()=>appendEssays(exam,input,7000),/đang mở/);
+});

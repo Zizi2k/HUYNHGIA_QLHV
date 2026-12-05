@@ -3,10 +3,9 @@ function fail(message, status = 400) { throw Object.assign(new Error(message), {
 function validScore(value, max = 1000) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max && Math.round(value * 100) === Number((value * 100).toFixed(6));
 }
-function createExam(input, students, now = Date.now()) {
-  if (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 150 ||
-      !Array.isArray(input.questions) || !input.questions.length || input.questions.length > 100) fail('Đề cần tên và từ 1 đến 100 câu.');
-  const questions = input.questions.map((q, i) => {
+function validateQuestions(items) {
+  if (!Array.isArray(items) || !items.length || items.length > 100) fail('Đề cần từ 1 đến 100 câu.');
+  return items.map((q, i) => {
     if (!q || typeof q.prompt !== 'string' || !q.prompt.trim() || q.prompt.length > 8000 ||
         !['choice', 'essay'].includes(q.kind) || !validScore(q.maxPoints) || q.maxPoints <= 0 ||
         !Number.isInteger(q.seconds) || q.seconds < 5 || q.seconds > 3600) fail('Thông tin câu ' + (i + 1) + ' không hợp lệ.');
@@ -16,6 +15,11 @@ function createExam(input, students, now = Date.now()) {
     return { id: randomUUID(), kind: q.kind, prompt: q.prompt.trim(), maxPoints: q.maxPoints, seconds: q.seconds,
       ...(q.kind === 'choice' ? { options: q.options, correct: q.correct } : {}) };
   });
+}
+function createExam(input, students, now = Date.now()) {
+  if (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 150) fail('Tên đề không hợp lệ.');
+  const validated = validateQuestions(input.questions);
+  const questions = [...validated.filter(q => q.kind === 'choice'), ...validated.filter(q => q.kind === 'essay')];
   if (!students.length || students.length > 300) fail('Đề kiểm tra cần từ 1 đến 300 học viên trong lớp.');
   return { id: randomUUID(), title: input.title.trim(), questions, startedAt: now, phase: 'open',
     attempts: students.map(s => ({ student: s, index: 0, deadline: now + questions[0].seconds * 1000, answers: [] })) };
@@ -27,6 +31,22 @@ function advance(exam, attempt, now, answer, score) {
 }
 function expire(exam, attempt, now) {
   while (attempt.deadline != null && attempt.deadline <= now) advance(exam, attempt, attempt.deadline, null, 0);
+}
+function appendEssays(exam, input, now = Date.now()) {
+  if (exam.phase !== 'open') fail('Chỉ bổ sung tự luận khi đề đang mở.', 409);
+  if (typeof input.requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.requestId)) fail('Mã yêu cầu không hợp lệ.');
+  if (exam.appendRequests?.includes(input.requestId)) return;
+  const questions = validateQuestions(input.questions);
+  if (questions.some(q => q.kind !== 'essay')) fail('Chỉ được bổ sung câu tự luận vào đề đang mở.');
+  if (exam.questions.length + questions.length > 100) fail('Đề có tối đa 100 câu.');
+  const oldCount = exam.questions.length;
+  // Expire only the original questions before extending the exam.
+  for (const attempt of exam.attempts) expire(exam, attempt, now);
+  exam.questions.push(...questions);
+  for (const attempt of exam.attempts) {
+    if (attempt.index === oldCount) attempt.deadline = now + questions[0].seconds * 1000;
+  }
+  (exam.appendRequests ??= []).push(input.requestId);
 }
 function submit(exam, userId, questionId, answer, now = Date.now()) {
   if (exam.phase !== 'open') fail('Đề đã kết thúc.', 409);
@@ -84,7 +104,10 @@ function view(exam, user, manage, now = Date.now()) {
   const q = exam.questions[a.index];
   const question = exam.phase === 'open' && q ? { id:q.id, kind:q.kind, prompt:q.prompt, options:q.options, maxPoints:q.maxPoints, seconds:q.seconds } : null;
   return { id:exam.id, title:exam.title, phase:exam.phase, index:a.index, count:exam.questions.length,
-    deadline:a.deadline, question, completed:a.answers.map((r,i)=>({id:exam.questions[i].id, submitted:r.answer!=null})),
+    deadline:a.deadline, question,
+    choiceCount:exam.questions.filter(q=>q.kind==='choice').length,
+    essayCount:exam.questions.filter(q=>q.kind==='essay').length,
+    completed:a.answers.map((r,i)=>({id:exam.questions[i].id, submitted:r.answer!=null})),
     ranking:exam.phase==='published'?exam.ranking:null };
 }
-module.exports = { createExam, submit, close, grade, publish, view, expire };
+module.exports = { createExam, submit, close, grade, publish, view, expire, appendEssays };

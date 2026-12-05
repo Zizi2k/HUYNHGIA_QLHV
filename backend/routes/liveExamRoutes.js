@@ -76,7 +76,8 @@ router.post('/:examId/action',wrap(async(req,res,manage)=>{
       exam.submit(data,req.user.id,body.questionId,body.answer);
     }else{
       teacher(manage);
-      if(body.action==='close')exam.close(data);
+      if(body.action==='appendEssays')exam.appendEssays(data,body);
+      else if(body.action==='close')exam.close(data);
       else if(body.action==='grade')exam.grade(data,body.studentId,body.questionId,body.score);
       else if(body.action==='publish')exam.publish(data);
       else return res.status(400).json({message:'Thao tác không hợp lệ.'});
