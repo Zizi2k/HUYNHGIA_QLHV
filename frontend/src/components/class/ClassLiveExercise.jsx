@@ -187,6 +187,7 @@ function Countdown({ remaining, duration }) {
 
 export default function ClassLiveExercise({ classId, active, onOpen, studentId }) {
   const [state, setState] = useState(null);
+  const [exerciseSelection, setExerciseSelection] = useState('');
   const [error, setError] = useState('');
   const [connectionError, setConnectionError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -281,6 +282,14 @@ export default function ClassLiveExercise({ classId, active, onOpen, studentId }
 
   return <>
   <ClassLiveExam classId={classId} userId={studentId} Document={Document} Editor={Editor} />
+  {state?.manage && <Form.Group className="mb-3" controlId={'live-exercise-selection-' + classId}>
+    <Form.Label className="fw-semibold">Trả bài trực tiếp</Form.Label>
+    <Form.Select value={exerciseSelection} onChange={(event) => setExerciseSelection(event.target.value)}>
+      <option value="">— Chọn chức năng —</option>
+      <option value="exercise">Bài tập trực tiếp · Giao câu hỏi và vinh danh</option>
+    </Form.Select>
+  </Form.Group>}
+  <div hidden={!state || (state.manage && exerciseSelection !== 'exercise')}>
   <Card className="shadow-sm mb-3">
     <Card.Body>
       <h2 className="h5">Bài tập trực tiếp</h2>
@@ -411,5 +420,8 @@ export default function ClassLiveExercise({ classId, active, onOpen, studentId }
         </details>)}
       </div>}
     </Card.Body>
-  </Card></>;
+  </Card>
+  </div>
+  {!state && <p className="small text-body-secondary" role="status">{connectionError || 'Đang vào phòng…'}</p>}
+  </>;
 }
