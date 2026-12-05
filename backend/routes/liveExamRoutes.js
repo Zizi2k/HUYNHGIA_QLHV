@@ -43,7 +43,7 @@ router.post('/import',(req,res,next)=>upload.single('file')(req,res,error=>{
 router.get('/history',wrap(async(req,res,manage)=>{
   teacher(manage);
   const [rows]=await pool.query('SELECT id,started_at,data FROM live_exam_sessions WHERE class_id=? ORDER BY started_at DESC LIMIT 30',[req.classId]);
-  res.json(rows.map(r=>{const data=parse(r.data);return {id:r.id,title:data.title,startedAt:r.started_at,phase:data.phase,ranking:data.ranking};}));
+  res.json(rows.map(r=>{const data=parse(r.data);return {id:r.id,title:data.title,startedAt:data.startedAt ?? r.started_at,phase:data.phase,ranking:data.ranking};}));
 }));
 router.get('/',wrap(async(req,res,manage)=>{
   const [rows]=await pool.query('SELECT data FROM live_exam_sessions WHERE class_id=? ORDER BY started_at DESC LIMIT 1',[req.classId]);
@@ -56,10 +56,10 @@ router.post('/start',wrap(async(req,res,manage)=>{
     await conn.beginTransaction();
     await conn.query('SELECT id FROM classes WHERE id=? FOR UPDATE',[req.classId]);
     const [rows]=await conn.query('SELECT data FROM live_exam_sessions WHERE class_id=? ORDER BY started_at DESC LIMIT 1 FOR UPDATE',[req.classId]);
-    if(rows.length && parse(rows[0].data).phase!=='published') return res.status(409).json({message:'Hãy kết thúc và công bố đề trước.'});
+    if(rows.length && !['published','cancelled'].includes(parse(rows[0].data).phase)) return res.status(409).json({message:'Hãy kết thúc và công bố đề trước.'});
     const [students]=await conn.query("SELECT u.id,u.fullname FROM class_members cm JOIN users u ON u.id=cm.user_id WHERE cm.class_id=? AND u.role='student' AND u.status=1",[req.classId]);
     const data=exam.createExam(req.body,students);
-    await conn.query('INSERT INTO live_exam_sessions (id,class_id,started_at,data) VALUES (?,?,?,?)',[data.id,req.classId,data.startedAt,JSON.stringify(data)]);
+    await conn.query('INSERT INTO live_exam_sessions (id,class_id,started_at,data) VALUES (?,?,?,?)',[data.id,req.classId,Date.now(),JSON.stringify(data)]);
     await conn.commit();
     res.json({manage,exam:data,serverNow:Date.now()});
   }finally{await conn.rollback();conn.release();}
@@ -76,7 +76,9 @@ router.post('/:examId/action',wrap(async(req,res,manage)=>{
       exam.submit(data,req.user.id,body.questionId,body.answer);
     }else{
       teacher(manage);
-      if(body.action==='appendEssays')exam.appendEssays(data,body);
+      if(body.action==='reschedule')exam.reschedule(data,body.scheduledAt);
+      else if(body.action==='cancelSchedule')exam.cancelSchedule(data);
+      else if(body.action==='appendEssays')exam.appendEssays(data,body);
       else if(body.action==='close')exam.close(data);
       else if(body.action==='grade')exam.grade(data,body.studentId,body.questionId,body.score);
       else if(body.action==='publish')exam.publish(data);
