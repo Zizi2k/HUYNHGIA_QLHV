@@ -135,6 +135,28 @@ test('MySQL: duyệt công theo tiết, không xem chéo và không chấm trùn
     assert.equal((await pay(a, qrPath, accountData))[0], 403);
     assert.equal((await pay(admin, qrPath, { ...accountData, accountNumber: 'invalid' }))[0], 400);
     const qrService = require('../services/payrollVietQr');
+    const profilePath = '/transfer/teachers/2/account';
+    const originalLookup = qrService.lookup;
+    try {
+      qrService.lookup = async () => ({ accountName: 'FIXTURE TEACHER A' });
+      assert.equal((await pay(a, profilePath))[0], 403);
+      assert.equal((await pay(b, profilePath, accountData, 'PUT'))[0], 403);
+      assert.equal((await pay(user(5, 'admin', 'HG'), profilePath))[0], 403);
+      assert.deepEqual(await pay(admin, profilePath), [200, { profile: null }]);
+      assert.equal((await pay(admin, profilePath, accountData, 'PUT'))[0], 400);
+      assert.equal((await pay(admin, '/transfer/teachers/4/account', { ...accountData, consent: true }, 'PUT'))[0], 404);
+      assert.equal((await pay(admin, profilePath, { ...accountData, consent: true }, 'PUT'))[0], 200);
+      const [, saved] = await pay(admin, profilePath);
+      assert.equal(saved.profile.accountNumber, '001234567890');
+      assert.equal(saved.profile.accountName, 'FIXTURE TEACHER A');
+      assert.deepEqual(await pay(admin, '/transfer/teachers/3/account'), [200, { profile: null }]);
+      assert.equal((await pay(admin, profilePath, { ...accountData, accountNumber: '009876543210', consent: true }, 'PUT'))[0], 200);
+      assert.equal((await pay(admin, profilePath))[1].profile.accountNumber, '009876543210');
+      assert.equal((await pay(a, profilePath, undefined, 'DELETE'))[0], 403);
+      assert.deepEqual(await pay(admin, profilePath, undefined, 'DELETE'), [200, { profile: null }]);
+      assert.deepEqual(await pay(admin, profilePath), [200, { profile: null }]);
+      assert.equal((await pay(admin, id))[1].teacherId, a.id);
+    } finally { qrService.lookup = originalLookup; }
     const originalQr = qrService.qr;
     try {
       qrService.qr = async (input, payrollId, amount) => {

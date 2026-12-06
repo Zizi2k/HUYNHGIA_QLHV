@@ -22,6 +22,8 @@ export default function TeachingPayrollPage() {
   const [month, setMonth] = useState(dateVN().slice(0, 7));
   const [data, setData] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [bankTeacher, setBankTeacher] = useState(null);
+  const [bankTeacherId, setBankTeacherId] = useState('');
   const [draftPreview, setDraftPreview] = useState(null);
   const [periodReview, setPeriodReview] = useState(null);
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -186,7 +188,19 @@ export default function TeachingPayrollPage() {
       <h2 className="h5">Phiếu lương của tôi · Chưa chốt</h2>
       <Button variant="outline-primary" onClick={() => previewDraft()}>Xem phiếu lương tạm tính</Button>
     </section>}
-    {data?.admin && <><div className="d-flex gap-2 align-items-center flex-wrap mb-2">
+    {data?.admin && <><Button className="mb-2" size="sm" variant="outline-primary" onClick={() => { setBankTeacherId(''); setBankTeacher(true); }}>Tài khoản ngân hàng giáo viên</Button>
+      <Modal centered show={Boolean(bankTeacher)} onHide={() => setBankTeacher(null)}>
+        <Modal.Header closeButton><Modal.Title>Tài khoản ngân hàng giáo viên</Modal.Title></Modal.Header>
+        <Modal.Body>
+          <Form.Label>Chọn giáo viên</Form.Label>
+          <Form.Select value={bankTeacherId} onChange={e => setBankTeacherId(e.target.value)} className="mb-3">
+            <option value="">Chọn giáo viên</option>
+            {data.teachers.map(t => <option key={t.id} value={t.id}>{t.name} · {t.code}</option>)}
+          </Form.Select>
+          {bankTeacherId && <PayrollTransfer key={bankTeacherId} api={api} teacherId={bankTeacherId} format={format} />}
+        </Modal.Body>
+      </Modal>
+      <div className="d-flex gap-2 align-items-center flex-wrap mb-2">
       <h2 className="h5 mb-0">Chưa chốt</h2>
       <Button variant="outline-primary" size="sm" onClick={() => open({ mode: 'basis', teacherId: '', basis: 'period', rate: '', note: '' })}>Chọn cách tính lương</Button>
       <Form.Select size="sm" aria-label="Công ngoài ca: chọn giáo viên" className="w-auto" value="" onChange={(e) => {
@@ -316,7 +330,7 @@ export default function TeachingPayrollPage() {
         <p><strong>Phải trả: {format(detail.amount)}</strong><br />
           Đã ứng: {format(detail.advance)} · Đã trả: {format(detail.payment)} · Còn phải trả: {format(detail.remaining)}</p>
         {data?.admin && !form && detail.remaining > 0 &&
-          <PayrollTransfer key={`${detail.id}:${detail.remaining}`} api={api} path={path + '/' + detail.id + '/transfer'} format={format} />}
+          <PayrollTransfer key={`${detail.id}:${detail.remaining}`} api={api} teacherId={detail.teacherId} path={path + '/' + detail.id + '/transfer'} format={format} />}
         <h3 className="h6">Giao dịch</h3>
         <Table responsive size="sm"><thead><tr><th>Mã / Ngày</th><th>Loại / Phương thức</th><th>Số tiền</th><th>Ghi chú</th><th>Thao tác</th></tr></thead>
           <tbody>{detail.entries.map((entry) => <tr key={entry.id}><td>#{entry.id} · {entry.date}</td>
