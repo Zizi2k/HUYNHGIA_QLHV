@@ -138,7 +138,7 @@ test('MySQL: duyệt công theo tiết, không xem chéo và không chấm trùn
     const originalQr = qrService.qr;
     try {
       qrService.qr = async (input, payrollId, amount) => {
-        assert.equal(qrService.qrUrl(input, payrollId, amount).searchParams.get('amount'), '230000');
+        assert.match(qrService.qrPayload(input, payrollId, amount), /54062300005802VN/);
         return 'data:image/png;base64,mock';
       };
       assert.deepEqual(await pay(admin, qrPath, accountData), [200, { amount: 230000, image: 'data:image/png;base64,mock' }]);
