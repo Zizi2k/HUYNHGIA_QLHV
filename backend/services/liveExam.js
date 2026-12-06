@@ -28,8 +28,12 @@ function createExam(input, students, now = Date.now()) {
   if (!students.length || students.length > 300) fail('Đề kiểm tra cần từ 1 đến 300 học viên trong lớp.');
   const scheduled = input.scheduledAt != null;
   const startedAt = scheduled ? validateSchedule(input.scheduledAt, now) : now;
-  return { id: randomUUID(), title: input.title.trim(), questions, startedAt, phase: scheduled ? 'scheduled' : 'open',
-    attempts: students.map(s => ({ student: s, index: 0, deadline: scheduled ? null : now + questions[0].seconds * 1000, answers: [] })) };
+  const timing = input.timing ?? 'perQuestion';
+  if (!['perQuestion','shared'].includes(timing)) fail('Chế độ thời gian không hợp lệ.');
+  const totalSeconds = timing === 'shared' ? input.totalSeconds : null;
+  if (timing === 'shared' && (!Number.isInteger(totalSeconds) || totalSeconds < 60 || totalSeconds > 14400)) fail('Thời gian chung từ 1 đến 240 phút.');
+  return { id: randomUUID(), title: input.title.trim(), questions, startedAt, timing, totalSeconds, phase: scheduled ? 'scheduled' : 'open',
+    attempts: students.map(s => ({ student: s, index: 0, deadline: scheduled ? null : now + (totalSeconds ?? questions[0].seconds) * 1000, answers: [], ...(timing==='shared'?{ drafts:{} }: {}) })) };
 }
 function validateSchedule(value, now) {
   if (!Number.isSafeInteger(value) || value <= now || value > now + 366 * 86400000) fail('Chọn giờ mở đề trong tương lai, tối đa 366 ngày.');
@@ -38,7 +42,7 @@ function validateSchedule(value, now) {
 function activate(exam, now = Date.now()) {
   if (exam.phase !== 'scheduled' || now < exam.startedAt) return;
   exam.phase = 'open';
-  for (const attempt of exam.attempts) attempt.deadline = exam.startedAt + exam.questions[0].seconds * 1000;
+  for (const attempt of exam.attempts) attempt.deadline = exam.startedAt + (exam.totalSeconds ?? exam.questions[0].seconds) * 1000;
 }
 function reschedule(exam, value, now = Date.now()) {
   activate(exam, now);
@@ -55,11 +59,33 @@ function advance(exam, attempt, now, answer, score) {
   attempt.index++;
   attempt.deadline = attempt.index < exam.questions.length ? now + exam.questions[attempt.index].seconds * 1000 : null;
 }
+function finalizeShared(exam, attempt) {
+  if (attempt.deadline == null) return;
+  attempt.answers = exam.questions.map((q,i) => {
+    const answer = attempt.drafts?.[q.id]?.answer ?? null;
+    return { answer, score: answer == null ? 0 : q.kind === 'choice' ? (answer === q.correct ? q.maxPoints : 0) : null };
+  });
+  attempt.index = exam.questions.length;
+  attempt.deadline = null;
+  delete attempt.drafts;
+}
 function expire(exam, attempt, now) {
+  if (exam.timing === 'shared') {
+    if (attempt.deadline != null && attempt.deadline <= now) finalizeShared(exam, attempt);
+    return;
+  }
   while (attempt.deadline != null && attempt.deadline <= now) advance(exam, attempt, attempt.deadline, null, 0);
+}
+function refresh(exam, now=Date.now()) {
+  activate(exam,now);
+  if (exam.timing==='shared' && exam.phase==='open' && now>=exam.startedAt+exam.totalSeconds*1000) {
+    exam.attempts.forEach(a=>finalizeShared(exam,a));
+    exam.phase='grading';
+  }
 }
 function appendEssays(exam, input, now = Date.now()) {
   activate(exam, now);
+  if (exam.timing === 'shared') fail('Không bổ sung câu khi dùng thời gian chung.', 409);
   if (!['open', 'scheduled'].includes(exam.phase)) fail('Chỉ bổ sung tự luận khi đề đang mở.', 409);
   if (typeof input.requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.requestId)) fail('Mã yêu cầu không hợp lệ.');
   if (exam.appendRequests?.includes(input.requestId)) return;
@@ -76,7 +102,47 @@ function appendEssays(exam, input, now = Date.now()) {
   }
   (exam.appendRequests ??= []).push(input.requestId);
 }
+function sharedAttempt(exam, userId, now) {
+  activate(exam, now);
+  if (exam.timing !== 'shared' || exam.phase !== 'open') fail('Đề không còn nhận bài.', 409);
+  const a = exam.attempts.find(a => a.student.id === userId);
+  if (!a) fail('Bạn không được giao đề.', 403);
+  expire(exam, a, now);
+  return a;
+}
+function validateDraft(q, answer) {
+  if (answer == null || (q.kind === 'essay' && typeof answer === 'string' && !answer.trim())) return null;
+  if (q.kind === 'choice' && (!Number.isInteger(answer) || answer < 0 || answer >= q.options.length)) fail('Chọn đáp án hợp lệ.');
+  if (q.kind === 'essay' && (typeof answer !== 'string' || answer.length > 20000)) fail('Bài tự luận không hợp lệ.');
+  return answer;
+}
+function mergeDrafts(exam, attempt, updates) {
+  if (!Array.isArray(updates) || updates.length > exam.questions.length) fail('Bản nháp không hợp lệ.');
+  const next = {...attempt.drafts};
+  for (const item of updates) {
+    const q = exam.questions.find(q => q.id === item?.questionId);
+    if (!q || !Number.isSafeInteger(item.version) || item.version < 1) fail('Bản nháp không hợp lệ.');
+    const answer = validateDraft(q, item.answer);
+    if (!next[q.id] || item.version > next[q.id].version) next[q.id] = {answer, version:item.version};
+  }
+  attempt.drafts = next;
+}
+function saveDraft(exam, userId, updates, now = Date.now()) {
+  const a = sharedAttempt(exam, userId, now);
+  if (a.deadline == null) fail('Bài đã nộp hoặc hết giờ. Bản đã lưu được giữ nguyên.',409);
+  mergeDrafts(exam, a, updates);
+}
+function submitAll(exam, userId, updates, now = Date.now()) {
+  const a = sharedAttempt(exam, userId, now);
+  if (a.deadline == null) {
+    if (Array.isArray(updates) && updates.every(item=>{const i=exam.questions.findIndex(q=>q.id===item.questionId);return i>=0 && (a.answers[i]?.answer??null)===(item.answer===''?null:item.answer);})) return;
+    fail('Đã hết giờ hoặc đã nộp. Bản máy chủ nhận trước hạn được giữ nguyên.',409);
+  }
+  mergeDrafts(exam, a, updates);
+  finalizeShared(exam, a);
+}
 function submit(exam, userId, questionId, answer, now = Date.now()) {
+  if (exam.timing === 'shared') fail('Dùng nộp toàn bộ bài kiểm tra.', 409);
   activate(exam, now);
   if (exam.phase !== 'open') fail(exam.phase === 'scheduled' ? 'Đề chưa đến giờ mở.' : 'Đề đã kết thúc.', 409);
   const a = exam.attempts.find(a => a.student.id === userId);
@@ -96,6 +162,7 @@ function close(exam, now = Date.now()) {
   if (exam.phase !== 'open') return;
   for (const a of exam.attempts) {
     expire(exam, a, now);
+    if (exam.timing === 'shared') finalizeShared(exam, a);
     while (a.index < exam.questions.length) advance(exam, a, now, null, 0);
   }
   exam.phase = 'grading';
@@ -125,7 +192,7 @@ function publish(exam) {
 }
 function view(exam, user, manage, now = Date.now()) {
   if (!exam) return null;
-  activate(exam, now);
+  refresh(exam, now);
   if (manage) {
     if (exam.phase === 'open') exam.attempts.forEach(a => expire(exam, a, now));
     return exam;
@@ -143,12 +210,15 @@ function view(exam, user, manage, now = Date.now()) {
       ...(question.kind === 'choice' ? { options: question.options, correct: question.correct } : {}),
     };
   }) : null;
+  const shared = exam.timing === 'shared';
+  const publicQuestion = q => ({id:q.id,kind:q.kind,prompt:q.prompt,options:q.options,maxPoints:q.maxPoints,seconds:q.seconds});
   const question = exam.phase === 'open' && q ? { id:q.id, kind:q.kind, prompt:q.prompt, options:q.options, maxPoints:q.maxPoints, seconds:q.seconds } : null;
   return { id:exam.id, title:exam.title, phase:exam.phase, startedAt:exam.startedAt, index:a.index, count:exam.questions.length,
-    deadline:a.deadline, question,
+    deadline:a.deadline, question, timing:exam.timing ?? 'perQuestion', totalSeconds:exam.totalSeconds ?? null,
+    ...(shared && exam.phase==='open' && a.deadline!=null ? { questions:exam.questions.map(publicQuestion), drafts:a.drafts || {} } : {}),
     choiceCount:exam.questions.filter(q=>q.kind==='choice').length,
     essayCount:exam.questions.filter(q=>q.kind==='essay').length,
     completed:a.answers.map((r,i)=>({id:exam.questions[i].id, submitted:r.answer!=null})),
     review, ranking:exam.phase==='published'?exam.ranking:null };
 }
-module.exports = { createExam, submit, close, grade, publish, view, expire, appendEssays, activate, reschedule, cancelSchedule };
+module.exports = { createExam, submit, saveDraft, submitAll, refresh, close, grade, publish, view, expire, appendEssays, activate, reschedule, cancelSchedule };
