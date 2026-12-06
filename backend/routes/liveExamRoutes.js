@@ -1,4 +1,5 @@
 const express = require('express');
+const {randomUUID}=require('node:crypto');
 const pool = require('../config/db');
 const { canManageClass } = require('../middleware/classAccess');
 const exam = require('../services/liveExam');
@@ -7,10 +8,15 @@ const upload = require('multer')({ storage: require('multer').memoryStorage(), l
 const router = express.Router();
 let schema;
 function ensureSchema() {
-  if (!schema) schema = pool.query(`CREATE TABLE IF NOT EXISTS live_exam_sessions (
+  if (!schema) schema = (async()=>{await pool.query(`CREATE TABLE IF NOT EXISTS live_exam_sessions (
     id VARCHAR(36) PRIMARY KEY, class_id INT NOT NULL, started_at BIGINT NOT NULL, data JSON NOT NULL,
     INDEX (class_id, started_at), FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
-  ) ENGINE=InnoDB`).catch(error => { schema = null; throw error; });
+  ) ENGINE=InnoDB`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS live_exam_assets (
+    id CHAR(36) PRIMARY KEY, class_id INT NOT NULL, owner_id INT NOT NULL,
+    shared BOOLEAN NOT NULL DEFAULT FALSE, mime VARCHAR(20) NOT NULL, content MEDIUMBLOB NOT NULL,
+    INDEX (class_id,owner_id), FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`);})().catch(error => { schema = null; throw error; });
   return schema;
 }
 const parse = v => typeof v === 'string' ? JSON.parse(v) : v;
@@ -27,6 +33,30 @@ function wrap(handler) {
   };
 }
 function teacher(manage) { if (!manage) throw Object.assign(new Error('Chỉ giáo viên quản lý lớp.'),{status:403}); }
+const imageUpload=require('multer')({storage:require('multer').memoryStorage(),limits:{fileSize:1024*1024,files:1}});
+function imageMime(b){
+  if(b?.length>12&&b.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')))return 'image/png';
+  if(b?.length>12&&b[0]===255&&b[1]===216&&b[2]===255)return 'image/jpeg';
+  if(b?.length>12&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP')return 'image/webp';
+  return null;
+}
+router.post('/assets',(req,res,next)=>imageUpload.single('file')(req,res,error=>{
+  if(error)return res.status(400).json({message:'Ảnh tối đa 1 MB.'});next();
+}),wrap(async(req,res,manage)=>{
+  if(!manage&&req.user.role!=='student')return res.status(403).json({message:'Không có quyền tải ảnh.'});
+  const mime=imageMime(req.file?.buffer);
+  if(!mime)return res.status(400).json({message:'Chỉ hỗ trợ PNG, JPEG và WebP.'});
+  const [[quota]]=await pool.query('SELECT COUNT(*) AS count FROM live_exam_assets WHERE class_id=? AND owner_id=?',[req.classId,req.user.id]);
+  if(Number(quota.count)>=300)return res.status(409).json({message:'Đã đạt giới hạn ảnh của lớp.'});
+  const id=randomUUID();
+  await pool.query('INSERT INTO live_exam_assets(id,class_id,owner_id,shared,mime,content) VALUES(?,?,?,?,?,?)',[id,req.classId,req.user.id,manage,mime,req.file.buffer]);
+  res.json({id});
+}));
+router.get('/assets/:id',wrap(async(req,res,manage)=>{
+  const [[row]]=await pool.query('SELECT mime,content FROM live_exam_assets WHERE id=? AND class_id=? AND (shared=1 OR owner_id=? OR ?=1)',[req.params.id,req.classId,req.user.id,manage?1:0]);
+  if(!row)return res.status(404).json({message:'Không tìm thấy ảnh.'});
+  res.set('X-Content-Type-Options','nosniff').type(row.mime).send(row.content);
+}));
 router.get('/template',wrap(async (req,res,manage)=>{
   teacher(manage);
   res.type('application/vnd.openxmlformats-officedocument.wordprocessingml.document').attachment('Mau_de_kiem_tra.docx').send(await sampleLiveDocx());
@@ -45,9 +75,28 @@ router.get('/history',wrap(async(req,res,manage)=>{
   const [rows]=await pool.query('SELECT id,started_at,data FROM live_exam_sessions WHERE class_id=? ORDER BY started_at DESC LIMIT 30',[req.classId]);
   res.json(rows.map(r=>{const data=parse(r.data);return {id:r.id,title:data.title,startedAt:data.startedAt ?? r.started_at,phase:data.phase,ranking:data.ranking};}));
 }));
+router.get('/history/:examId',wrap(async(req,res,manage)=>{
+  teacher(manage);
+  const [[row]]=await pool.query('SELECT data FROM live_exam_sessions WHERE id=? AND class_id=?',[req.params.examId,req.classId]);
+  if(!row)return res.status(404).json({message:'Không tìm thấy đề.'});
+  res.json(exam.view(parse(row.data),req.user,true));
+}));
 router.get('/',wrap(async(req,res,manage)=>{
-  const [rows]=await pool.query('SELECT data FROM live_exam_sessions WHERE class_id=? ORDER BY started_at DESC LIMIT 1',[req.classId]);
-  res.json({manage,exam:exam.view(rows.length?parse(rows[0].data):null,req.user,manage),serverNow:Date.now()});
+  const [rows]=await pool.query('SELECT id,data FROM live_exam_sessions WHERE class_id=? ORDER BY started_at DESC LIMIT 1',[req.classId]);
+  let data=rows.length?parse(rows[0].data):null;
+  const now=Date.now();
+  if(data?.timing==='shared'&&['scheduled','open'].includes(data.phase)&&now>=data.startedAt+data.totalSeconds*1000){
+    const conn=await pool.getConnection();
+    try{
+      await conn.beginTransaction();
+      const [[row]]=await conn.query('SELECT data FROM live_exam_sessions WHERE id=? AND class_id=? FOR UPDATE',[rows[0].id,req.classId]);
+      if(row){data=parse(row.data);const phase=data.phase;exam.refresh(data,now);
+        if(data.phase!==phase)await conn.query('UPDATE live_exam_sessions SET data=? WHERE id=?',[JSON.stringify(data),data.id]);
+      }
+      await conn.commit();
+    }finally{await conn.rollback();conn.release();}
+  }
+  res.json({manage,exam:exam.view(data,req.user,manage,now),serverNow:now});
 }));
 router.post('/start',wrap(async(req,res,manage)=>{
   teacher(manage);
@@ -71,9 +120,12 @@ router.post('/:examId/action',wrap(async(req,res,manage)=>{
     const [[row]]=await conn.query('SELECT data FROM live_exam_sessions WHERE id=? AND class_id=? FOR UPDATE',[req.params.examId,req.classId]);
     if(!row)return res.status(404).json({message:'Không tìm thấy đề.'});
     const data=parse(row.data), body=req.body;
-    if(body.action==='submit'){
+    if(!['submit','saveDraft','submitAll'].includes(body.action))exam.refresh(data);
+    if(['submit','saveDraft','submitAll'].includes(body.action)){
       if(req.user.role!=='student')return res.status(403).json({message:'Chỉ học viên được nộp.'});
-      exam.submit(data,req.user.id,body.questionId,body.answer);
+      if(body.action==='saveDraft')exam.saveDraft(data,req.user.id,body.updates);
+      else if(body.action==='submitAll')exam.submitAll(data,req.user.id,body.updates);
+      else exam.submit(data,req.user.id,body.questionId,body.answer);
     }else{
       teacher(manage);
       if(body.action==='reschedule')exam.reschedule(data,body.scheduledAt);

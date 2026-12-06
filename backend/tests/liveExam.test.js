@@ -134,3 +134,65 @@ test('exam setup rejects totals below or above ten and accepts fractional points
  assert.throws(()=>require('../services/liveExam').appendEssays(current,{requestId:'1b499724-0797-4d70-a5ae-b1ca77a5baf3',questions:[essay]},2000),/Tổng điểm/);
  assert.equal(current.questions.length,2);
 });
+
+function sharedExam(scheduledAt=null){
+ return createExam({title:'Toán chung',timing:'shared',totalSeconds:120,scheduledAt,questions:[
+   {kind:'choice',prompt:'2+2?',options:['3','4'],correct:1,maxPoints:4,seconds:10},
+   {kind:'essay',prompt:'Giải thích',maxPoints:6,seconds:20}
+ ]},students,1000);
+}
+test('shared timer exposes all questions without answers and has one absolute deadline',()=>{
+ const exam=sharedExam(5000);
+ assert.equal(view(exam,{id:1},false,4999).questions,undefined);
+ const open=view(exam,{id:1},false,5000);
+ assert.equal(open.questions.length,2);
+ assert.equal(open.questions[0].correct,undefined);
+ assert.equal(open.deadline,125000);
+ assert.equal(view(exam,{id:2},false,9000).deadline,125000);
+ assert.throws(()=>sharedExam(500),/tương lai/);
+ assert.throws(()=>createExam({title:'Test',timing:'shared',totalSeconds:0,questions:exam.questions},students,1000),/thời gian chung/i);
+});
+test('shared drafts survive JSON serialization, preserve formatting and prevent stale overwrite',()=>{
+ const {saveDraft,submitAll}=require('../services/liveExam');
+ let exam=sharedExam(),[choice,essay]=exam.questions;
+ const rich='Bước 1\nBước 2: $\\frac{1}{2}$\n\n```hg-geometry\n[{"kind":"triangle","points":[[10,10],[80,80]]}]\n```';
+ saveDraft(exam,1,[{questionId:essay.id,answer:rich,version:2}],2000);
+ saveDraft(exam,2,[{questionId:choice.id,answer:0,version:1}],2100);
+ exam=JSON.parse(JSON.stringify(exam));
+ saveDraft(exam,1,[{questionId:essay.id,answer:'bản cũ',version:1}],2200);
+ assert.equal(view(exam,{id:1},false,2300).drafts[essay.id].answer,rich);
+ assert.equal(view(exam,{id:2},false,2300).drafts[essay.id],undefined);
+ submitAll(exam,1,[{questionId:choice.id,answer:1,version:3}],2400);
+ assert.equal(exam.attempts[0].answers[1].answer,rich);
+ assert.equal(exam.attempts[0].answers[0].score,4);
+ assert.equal(exam.attempts[1].drafts[choice.id].answer,0);
+ assert.equal(exam.attempts[0].deadline,null);
+ assert.throws(()=>saveDraft(exam,1,[{questionId:choice.id,answer:0,version:5}],2500),/đã nộp/);
+ submitAll(exam,1,[{questionId:choice.id,answer:1,version:3}],2600);
+});
+test('shared deadline finalizes every accepted draft and does not accept late edits',()=>{
+ const {saveDraft,submitAll,refresh}=require('../services/liveExam');
+ const exam=sharedExam(),[choice,essay]=exam.questions;
+ saveDraft(exam,1,[{questionId:essay.id,answer:'Giải\n$2+2$',version:1}],2000);
+ saveDraft(exam,2,[{questionId:choice.id,answer:1,version:2}],3000);
+ assert.throws(()=>submitAll(exam,1,[{questionId:choice.id,answer:1,version:3}],121001),/hết giờ/);
+ refresh(exam,121001);
+ assert.equal(exam.phase,'grading');
+ assert.equal(exam.attempts[0].answers[0].answer,null);
+ assert.equal(exam.attempts[0].answers[1].answer,'Giải\n$2+2$');
+ assert.equal(exam.attempts[1].answers[0].score,4);
+ grade(exam,1,essay.id,5);publish(exam);
+ assert.equal(exam.ranking[0].total,5);
+});
+test('teacher close submits stored drafts, rejects invalid users and updates atomically',()=>{
+ const {saveDraft}=require('../services/liveExam');
+ const exam=sharedExam(),[choice,essay]=exam.questions;
+ assert.throws(()=>saveDraft(exam,99,[],2000),/không được giao/);
+ assert.throws(()=>saveDraft(exam,1,[{questionId:choice.id,answer:1,version:1},{questionId:essay.id,answer:123,version:1}],2000),/không hợp lệ/);
+ assert.deepEqual(exam.attempts[0].drafts,{});
+ saveDraft(exam,1,[{questionId:choice.id,answer:1,version:1}],3000);
+ close(exam,4000);
+ assert.equal(exam.phase,'grading');
+ assert.equal(exam.attempts[0].answers[0].score,4);
+ assert.equal(exam.attempts[1].answers[0].score,0);
+});

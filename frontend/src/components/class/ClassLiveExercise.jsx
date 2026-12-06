@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Form, Stack, Table } from 'react-bootstrap';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
@@ -7,6 +7,7 @@ import 'katex/dist/katex.min.css';
 import api from '../../services/api';
 import ClassLiveExam from './ClassLiveExam';
 import { readFormulaClipboard } from './formulaPaste';
+import { ExamClassContext, GeometryBlock, ExamImage, GeometryDialog, FormulaDialog, uploadExamImage } from './ExamRichTools';
 
 const blank = { kind: 'choice', prompt: '', options: ['', '', '', ''], correct: 0, durationSeconds: 0, maxPoints: 10 };
 const labels = { open: 'Đang mở', submitted: 'Đã nộp · chờ chữa', reviewed: 'Đã chữa', closed: 'Đã kết thúc' };
@@ -16,17 +17,44 @@ const renderPlugins = [[rehypeKatex, mathOptions]];
 const disallowed = ['img', 'a'];
 
 function Document({ children }) {
-  return <div className="text-break overflow-auto">
+  return <div className="text-break overflow-auto exam-rich-document">
     <ReactMarkdown skipHtml disallowedElements={disallowed} unwrapDisallowed
-      remarkPlugins={markdownPlugins} rehypePlugins={renderPlugins}>{children}</ReactMarkdown>
+      remarkPlugins={markdownPlugins} rehypePlugins={renderPlugins}
+      components={{pre:({node,children,...props})=>{
+        const code=node?.children?.[0];
+        const language=code?.properties?.className?.[0];
+        const source=code?.children?.map(x=>x.value||'').join('').trim();
+        if(language==='language-hg-geometry')return <GeometryBlock source={source}/>;
+        if(language==='language-hg-image')return <ExamImage id={source}/>;
+        return <pre {...props}>{children}</pre>;
+      }}}>{children}</ReactMarkdown>
   </div>;
 }
 
 function Editor({ label, value, onChange, maxLength = 8000, essay = false }) {
   const area = useRef(null);
+  const classId=useContext(ExamClassContext);
+  const [tool,setTool]=useState('');
+  const [uploading,setUploading]=useState(false);
+  function insertContent(text){
+    const start=area.current?.selectionStart??value.length,end=area.current?.selectionEnd??value.length;
+    const next=value.slice(0,start)+text+value.slice(end);
+    if(next.length>maxLength){setPasteMessage('Nội dung vượt giới hạn ký tự.');return false;}
+    onChange(next);setTool('');setPasteMessage('');
+    requestAnimationFrame(()=>{area.current?.focus();area.current?.setSelectionRange(start+text.length,start+text.length);});
+    return true;
+  }
+  async function uploadImage(file){
+    if(!file||!classId)return;
+    setUploading(true);setPasteMessage('');
+    try{insertContent(await uploadExamImage(classId,file));}catch(err){setPasteMessage(err.response?.data?.message||err.message);}
+    finally{setUploading(false);}
+  }
   const [pasteMessage, setPasteMessage] = useState('');
   function paste(event) {
     setPasteMessage('');
+    const file=[...event.clipboardData.items].find(item=>item.type.startsWith('image/'))?.getAsFile();
+    if(file&&classId&&!event.clipboardData.getData('application/mathml+xml')&&!/<(?:math\b|m:omath)/i.test(event.clipboardData.getData('text/html'))){event.preventDefault();void uploadImage(file);return;}
     const pasted = readFormulaClipboard(event.clipboardData);
     if (!pasted) return;
     if (pasted.unsupported) {
@@ -85,10 +113,17 @@ function Editor({ label, value, onChange, maxLength = 8000, essay = false }) {
       {formatting.map(([name, before, after, example]) =>
         <Button key={name} type="button" size="sm" variant="outline-secondary"
           onClick={() => insert(before, after, example)}>{name}</Button>)}
+      <Button type="button" size="sm" variant="outline-primary" onClick={()=>setTool('formula')}>∑ Soạn công thức</Button>
+      <Button type="button" size="sm" variant="outline-primary" onClick={()=>setTool('geometry')}>△ Bảng trắng hình học</Button>
+      {classId&&<label className="btn btn-sm btn-outline-primary mb-0">{uploading?'Đang tải ảnh…':'Chèn ảnh'}
+        <input type="file" accept="image/png,image/jpeg,image/webp" className="visually-hidden" disabled={uploading} onChange={e=>{void uploadImage(e.target.files?.[0]);e.target.value='';}}/>
+      </label>}
     </Stack>
+    {tool==='formula'&&<FormulaDialog onClose={()=>setTool('')} onInsert={insertContent}/>}
+    {tool==='geometry'&&<GeometryDialog onClose={()=>setTool('')} onInsert={insertContent}/>}
     <div className={essay?'live-essay-columns':''}>
       <div>
-        <Form.Control ref={area} as="textarea" rows={essay?14:5} maxLength={maxLength} aria-label={label}
+        <Form.Control ref={area} as="textarea" disabled={uploading} rows={essay?14:5} maxLength={maxLength} aria-label={label}
           placeholder={essay?'Nhập bài giải hoặc câu trả lời của bạn tại đây…':undefined}
           value={value} onPaste={paste} onChange={(e) => onChange(e.target.value)} />
         <Form.Text>{essay?'Có thể xuống dòng, dùng các nút định dạng và chèn công thức phía trên.':'Dán công thức LaTeX hoặc MathML bằng Ctrl+V. Một số công thức Word cũng được hỗ trợ nếu clipboard chứa công thức có thể chỉnh sửa.'}</Form.Text>
@@ -287,7 +322,7 @@ export default function ClassLiveExercise({ classId, active, onOpen, studentId }
   }
 
   if (!active) return <>
-    <ClassLiveExam classId={classId} userId={studentId} Document={Document} Editor={Editor} active={false} onOpen={onOpen} />
+    <ExamClassContext.Provider value={classId}><ClassLiveExam classId={classId} userId={studentId} Document={Document} Editor={Editor} active={false} onOpen={onOpen} /></ExamClassContext.Provider>
     {q && ['open', 'submitted', 'reviewed'].includes(q.phase) && (
       <Alert variant="info" className="d-flex justify-content-between align-items-center flex-wrap gap-2">
         <span>{q.assignedToMe ? 'Giáo viên đã gọi bạn làm bài.' : 'Lớp đang có câu hỏi trực tiếp.'}</span>
@@ -297,7 +332,7 @@ export default function ClassLiveExercise({ classId, active, onOpen, studentId }
   </>;
 
   return <>
-  <ClassLiveExam classId={classId} userId={studentId} Document={Document} Editor={Editor} />
+  <ExamClassContext.Provider value={classId}><ClassLiveExam classId={classId} userId={studentId} Document={Document} Editor={Editor} /></ExamClassContext.Provider>
   {state?.manage && <Form.Group className="mb-3" controlId={'live-exercise-selection-' + classId}>
     <Form.Label className="fw-semibold">Trả bài trực tiếp</Form.Label>
     <Form.Select value={exerciseSelection} onChange={(event) => setExerciseSelection(event.target.value)}>

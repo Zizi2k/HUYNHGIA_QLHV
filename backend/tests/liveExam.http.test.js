@@ -1,0 +1,82 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {once}=require('node:events');
+const express=require('express');
+const jwt=require('jsonwebtoken');
+const pool=require('../config/db');
+const {authenticate}=require('../middleware/auth');
+const {requireClassMember}=require('../middleware/classAccess');
+const router=require('../routes/liveExamRoutes');
+
+test('HTTP shared exam: independent concurrent submissions, image permissions, history',async t=>{
+  process.env.JWT_SECRET='fixture-only-shared-exam';
+  let session=null;const assets=new Map();
+  const rows=a=>[a];
+  const query=async(sql,p=[])=>{
+    if(sql.startsWith('CREATE TABLE'))return rows([]);
+    if(sql.startsWith('SELECT management_type FROM classes'))return rows([{management_type:'center'}]);
+    if(sql.startsWith('SELECT id FROM class_members'))return rows(p[0]==='7'&&[1,2,3].includes(p[1])?[{id:p[1]}]:[]);
+    if(sql.startsWith('SELECT cm.id FROM class_members'))return rows(p[0]==='7'&&p[1]===1?[{id:1}]:[]);
+    if(sql.startsWith('SELECT id FROM classes'))return rows([{id:7}]);
+    if(sql.startsWith('SELECT u.id,u.fullname'))return rows([{id:2,fullname:'An'},{id:3,fullname:'Bình'}]);
+    if(sql.startsWith('INSERT INTO live_exam_sessions')){session={id:p[0],started_at:p[2],data:p[3]};return rows([]);}
+    if(sql.startsWith('UPDATE live_exam_sessions')){session.data=p[0];return rows([]);}
+    if(sql.startsWith('SELECT')&&sql.includes('FROM live_exam_sessions'))return rows(session&&(!sql.includes('WHERE id=')||session.id===p[0])?[{...session}]:[]);
+    if(sql.startsWith('SELECT COUNT(*) AS count FROM live_exam_assets'))return rows([{count:[...assets.values()].filter(a=>a.owner===p[1]).length}]);
+    if(sql.startsWith('INSERT INTO live_exam_assets')){assets.set(p[0],{owner:p[2],shared:p[3],mime:p[4],content:p[5]});return rows([]);}
+    if(sql.startsWith('SELECT mime,content FROM live_exam_assets')){const a=assets.get(p[0]);return rows(a&&(a.shared||a.owner===p[2]||p[3]===1)?[a]:[]);}
+    throw Error('Unexpected SQL '+sql);
+  };
+  // Simulate the real database transaction's mutually exclusive FOR UPDATE lock.
+  let queue=Promise.resolve();
+  t.mock.method(pool,'query',query);
+  t.mock.method(pool,'getConnection',async()=>{
+    let release;return {query,beginTransaction:async()=>{const before=queue;queue=new Promise(resolve=>{release=resolve;});await before;},commit:async()=>{},rollback:async()=>{release?.();},release:()=>{}};
+  });
+  const app=express();app.use(express.json());app.use('/api/classes/:id/live-exam',authenticate,requireClassMember('id'),router);
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));await pool.end();});
+  const teacher={id:1,role:'teacher'},a={id:2,role:'student'},b={id:3,role:'student'},outsider={id:4,role:'student'};
+  const url='http://127.0.0.1:'+server.address().port+'/api/classes/7/live-exam';
+  async function request(path,user,body,status=200){
+    const multipart=body instanceof FormData;
+    const res=await fetch(url+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+jwt.sign(user,process.env.JWT_SECRET),...(!multipart?{'Content-Type':'application/json'}:{})},body:body?(multipart?body:JSON.stringify(body)):undefined});
+    assert.equal(res.status,status,path);return res;
+  }
+  const json=async(...args)=>(await request(...args)).json();
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XHlsAAAAASUVORK5CYII=','base64');
+  const image=()=>{const f=new FormData();f.append('file',new Blob([png],{type:'image/png'}),'fixture.png');return f;};
+  const teacherImage=await json('/assets',teacher,image());
+  const studentImage=await json('/assets',a,image());
+  await request('/assets/'+teacherImage.id,b);
+  await request('/assets/'+studentImage.id,b,undefined,404);
+  await request('/assets/'+studentImage.id,teacher);
+  await request('/assets/'+studentImage.id,outsider,undefined,403);
+  const fake=new FormData();fake.append('file',new Blob(['<svg/>'],{type:'image/svg+xml'}),'fake.svg');
+  await request('/assets',a,fake,400);
+  const {exam}=await json('/start',teacher,{title:'Đề chung',timing:'shared',totalSeconds:120,questions:[
+    {kind:'choice',prompt:'2+2',options:['3','4'],correct:1,maxPoints:4,seconds:60},
+    {kind:'essay',prompt:'Giải',maxPoints:6,seconds:60}
+  ]});
+  const q=exam.questions,action='/'+exam.id+'/action';
+  const answer='Bước 1\n$\\frac{1}{2}$\n\n```hg-image\n'+studentImage.id+'\n```';
+  await Promise.all([
+    json(action,a,{action:'saveDraft',updates:[{questionId:q[1].id,answer,version:2}]}),
+    json(action,b,{action:'saveDraft',updates:[{questionId:q[0].id,answer:1,version:1}]})
+  ]);
+  const av=(await json('/',a)).exam,bv=(await json('/',b)).exam;
+  assert.equal(av.drafts[q[1].id].answer,answer);
+  assert.equal(bv.drafts[q[1].id],undefined);
+  assert.equal(av.questions[0].correct,undefined);
+  await Promise.all([
+    json(action,a,{action:'submitAll',updates:[{questionId:q[0].id,answer:0,version:3}]}),
+    json(action,b,{action:'submitAll',updates:[]})
+  ]);
+  await json(action,teacher,{action:'close'});
+  const full=await json('/history/'+exam.id,teacher);
+  assert.equal(full.attempts[0].answers[1].answer,answer);
+  assert.equal(full.attempts[1].answers[0].score,4);
+  await request('/history/'+exam.id,a,undefined,403);
+  assert.equal((await json('/',a)).exam.review[1].answer,answer);
+  assert.equal((await json('/',b)).exam.review[1].answer,null);
+});
