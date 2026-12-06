@@ -4,6 +4,12 @@ const { fail, vietnamClock } = require('./teachingPeriods');
 let schema;
 function ensurePayroll() {
   if (!schema) schema = (async () => {
+    await pool.query(`CREATE TABLE IF NOT EXISTS teaching_payroll_bank_accounts (
+      teacher_id INT NOT NULL PRIMARY KEY, bank_bin CHAR(6) NOT NULL,
+      account_number VARCHAR(19) NOT NULL, account_name VARCHAR(150) NOT NULL,
+      changed_by INT NOT NULL, changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      FOREIGN KEY (teacher_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB`);
     await pool.query(`CREATE TABLE IF NOT EXISTS teaching_payroll (
       id INT AUTO_INCREMENT PRIMARY KEY, teacher_id INT NOT NULL, pay_month CHAR(7) NOT NULL,
       teacher_name VARCHAR(100) NOT NULL, teacher_code VARCHAR(50) NOT NULL,

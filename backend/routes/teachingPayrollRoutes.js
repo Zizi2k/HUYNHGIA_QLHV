@@ -345,7 +345,7 @@ router.post('/draft/:teacherId/:month/advances/:entryId/void', endpoint(async (r
 }, true));
 
 async function detail(id, account, admin) {
-  const [[row]] = await pool.query(`SELECT id,pay_month AS month,teacher_name AS name,teacher_code AS code,
+  const [[row]] = await pool.query(`SELECT id,teacher_id AS teacherId,pay_month AS month,teacher_name AS name,teacher_code AS code,
     periods,amount_vnd AS amount,snapshot,closed_at FROM teaching_payroll p WHERE id=? AND ${isClosedPayroll('p')} ${visibleTo('p.teacher_id', admin)}`,
   admin ? [id] : [id, account.id, account.id]);
   if (!row) fail('Không tìm thấy kỳ lương', 404);
@@ -427,6 +427,37 @@ router.get('/debts', endpoint(async (_req, account, admin) => {
   return [...groups.values()];
 }));
 router.get('/transfer/banks', endpoint(async () => vietQr.banks(), true));
+const bankProfilePath = '/transfer/teachers/:teacherId/account';
+async function bankTeacher(raw) {
+  const id = positiveId(raw);
+  const [[teacher]] = await pool.query("SELECT id FROM users WHERE id=? AND role='teacher'", [id]);
+  if (!teacher) fail('Không tìm thấy giáo viên', 404);
+  return id;
+}
+router.get(bankProfilePath, endpoint(async (req) => {
+  const id = await bankTeacher(req.params.teacherId);
+  const [[profile]] = await pool.query(`SELECT bank_bin AS bin,account_number AS accountNumber,
+    account_name AS accountName,changed_at AS updatedAt FROM teaching_payroll_bank_accounts WHERE teacher_id=?`, [id]);
+  return { profile: profile || null };
+}, true));
+router.put(bankProfilePath, endpoint(async (req, account) => {
+  const id = await bankTeacher(req.params.teacherId);
+  const fields = vietQr.fields(req.body);
+  if (req.body.consent !== true) fail('Cần đồng ý tra cứu tài khoản trước khi lưu');
+  const { accountName } = await vietQr.lookup(fields);
+  await pool.query(`INSERT INTO teaching_payroll_bank_accounts
+    (teacher_id,bank_bin,account_number,account_name,changed_by) VALUES (?,?,?,?,?)
+    ON DUPLICATE KEY UPDATE bank_bin=VALUES(bank_bin),account_number=VALUES(account_number),
+      account_name=VALUES(account_name),changed_by=VALUES(changed_by),changed_at=CURRENT_TIMESTAMP`,
+    [id, fields.bin, fields.accountNumber, accountName, account.id]);
+  return { profile: { ...fields, accountName } };
+}, true));
+router.delete(bankProfilePath, endpoint(async (req) => {
+  const id = await bankTeacher(req.params.teacherId);
+  await pool.query('DELETE FROM teaching_payroll_bank_accounts WHERE teacher_id=?', [id]);
+  return { profile: null };
+}, true));
+
 router.post('/:id/transfer/lookup', endpoint(async (req, account, admin) => {
   await detail(positiveId(req.params.id), account, admin);
   return vietQr.lookup(req.body);
