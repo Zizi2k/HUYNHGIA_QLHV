@@ -29,7 +29,7 @@ function validatePlan(count,weekly,classes){
   const id=Number(r.classId),day=Number(r.day),periods=Number(r.periods);
   if(!ids.has(id)||!Number.isInteger(day)||day<0||day>6||!time(r.start)||!time(r.end)||r.end<=r.start||!Number.isInteger(periods)||periods<1||periods>12)fail('Kiểm tra lớp, thứ, giờ và số tiết.');
   const key=id+':'+day;if(seen.has(key))fail('Mỗi lớp chỉ có một buổi điểm danh mỗi ngày.');seen.add(key);
-  return {classId:id,day,start:r.start,end:r.end,periods};
+  return {classId:id,day,start:r.start,end:r.end,periods,...(r.shiftCode?{shiftCode:String(r.shiftCode).slice(0,30),shiftName:String(r.shiftName||"").slice(0,100)}:{})};
  });
 }
 function project(start,count,weekly,skip=new Set()){
@@ -72,11 +72,12 @@ async function savePlan(db,p,count,weekly,actor){
  const rows=validatePlan(Number(count),weekly,classes);
  await db.query('INSERT INTO course_study_plans(profile_id,revision_key,planned_sessions,weekly,updated_by) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE planned_sessions=VALUES(planned_sessions),weekly=VALUES(weekly),updated_by=VALUES(updated_by)',[p.id,revision(p),Number(count),JSON.stringify(rows),actor]);
 }
-async function saveCount(db,id,count,actor){
+async function saveCount(db,id,count,actor,selection){
  if(count===undefined||count==='')return;
  const [[p]]=await db.query('SELECT * FROM tuition_profiles WHERE id=?',[id]);
  const current=await getPlan(db,p);
- await savePlan(db,p,count,current?.weekly||[],actor);
+ const weekly=selection===undefined?current?.weekly||[]:require("./studyShifts").resolveWeekly(selection,await require("./studyShifts").listShifts(db),await classesFor(db,p));
+ await savePlan(db,p,count,weekly,actor);
 }
 async function attendanceFor(db,p,classes){
  const start=dateKey(p.start_date),ids=classes.map(c=>c.id);

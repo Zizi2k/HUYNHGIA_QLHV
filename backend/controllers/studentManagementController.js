@@ -217,7 +217,8 @@ const createEnrollment = async (req, res) => {
       return res.status(scopeErr.status || 403).json({ message: scopeErr.message });
     }
 
-    if(tuition?.planned_sessions)await require('../services/courseStudyPlan').ensureStudyPlans();
+    if(tuition?.weekly_selection?.length&&!tuition.planned_sessions)return res.status(400).json({message:'Nhập số buổi dự kiến toàn khóa để tạo lịch.'});
+    if(tuition?.planned_sessions){await require('../services/courseStudyPlan').ensureStudyPlans();await require('../services/studyShifts').ensureShifts();}
     if (tuition?.billing_mode === 'session') await require('../services/sessionTuition').ensureSessionTuition();
     await conn.beginTransaction();
 
@@ -270,7 +271,7 @@ const createEnrollment = async (req, res) => {
       endDate, actor: req.user,
     });
 
-    if(tuition?.planned_sessions)await require("../services/courseStudyPlan").saveCount(conn,profileId,tuition.planned_sessions,req.user.id);
+    if(tuition?.planned_sessions)await require("../services/courseStudyPlan").saveCount(conn,profileId,tuition.planned_sessions,req.user.id,tuition.weekly_selection);
     await regenerateClassUsernames(conn, class_id);
     await conn.commit();
 
@@ -301,7 +302,7 @@ const updateEnrollment = async (req, res) => {
       course_id, start_date, class_id, fullname, phone, zalo, tuition, code, student_code,
     } = req.body;
 
-    if(tuition?.planned_sessions)await require("../services/courseStudyPlan").ensureStudyPlans();
+    if(tuition?.planned_sessions){await require("../services/courseStudyPlan").ensureStudyPlans();await require("../services/studyShifts").ensureShifts();}
     await require("../services/sessionTuition").ensureSessionTuition();
     await conn.beginTransaction();
     const [profiles] = await conn.query('SELECT * FROM tuition_profiles WHERE id = ? FOR UPDATE', [req.params.id]);
@@ -491,7 +492,7 @@ const updateEnrollment = async (req, res) => {
     );
 
     await require("../services/enrollmentBilling").updateEnrichment(conn,{profile,classId:class_id||profile.class_id,tuition,feeAfter,actor:req.user});
-    if(tuition?.planned_sessions)await require("../services/courseStudyPlan").saveCount(conn,profile.id,tuition.planned_sessions,req.user.id);
+    if(tuition?.planned_sessions)await require("../services/courseStudyPlan").saveCount(conn,profile.id,tuition.planned_sessions,req.user.id,tuition.weekly_selection);
     await conn.commit();
     res.json({
       message: 'Cập nhật học viên thành công',

@@ -1,3 +1,4 @@
+import WeeklyShiftFields from './WeeklyShiftFields';
 import { billingFields, EnrollmentBillingFields } from '../tuition/EnrollmentBillingFields';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -12,7 +13,7 @@ import { applyTuitionFieldChange, isFeeAfterAutoCalculated } from '../tuition/tu
 import { lockedCodePrefix, isScopedUser } from '../../utils/adminScope';
 
 const emptyTuition = {
-  planned_sessions:'',
+  planned_sessions:'', weekly_selection:[],
   ...billingFields,
   enrichment_class: '',
   current_class: '',
@@ -156,7 +157,7 @@ export default function AddEnrollmentModal({
   };
 
   const handleChange = (field, value) => {
-    setForm((prev) => applyTuitionFieldChange(field==='class_id'?{...prev,enrichment_class_id:'',enrichment_dirty:true}:field==='enrichment_class_id'||field==='main_sessions'||field==='enrichment_sessions'?{...prev,enrichment_dirty:true}:prev, field, value, discounts));
+    setForm((prev) => applyTuitionFieldChange(field==='class_id'?{...prev,enrichment_class_id:'',enrichment_dirty:true,weekly_selection:[]}:field==='enrichment_class_id'?{...prev,enrichment_dirty:true,weekly_selection:(prev.weekly_selection||[]).filter(r=>Number(r.classId)===Number(prev.class_id))}:field==='main_sessions'||field==='enrichment_sessions'?{...prev,enrichment_dirty:true}:prev, field, value, discounts));
   };
 
   const feeAfterAuto = isFeeAfterAutoCalculated(form.discount_id);
@@ -170,6 +171,7 @@ export default function AddEnrollmentModal({
         ...(!isEdit?{billing_mode:form.billing_mode,enrichment_class_id:form.enrichment_class_id,main_sessions:form.main_sessions,enrichment_sessions:form.enrichment_sessions}:{}),
         ...(isEdit&&form.enrichment_dirty?{enrichment_class_id:form.enrichment_class_id,enrichment_effective_month:form.enrichment_effective_month,main_sessions:form.main_sessions,enrichment_sessions:form.enrichment_sessions}:{}),
         planned_sessions:form.planned_sessions,
+        ...(!isEdit&&form.weekly_selection?.length?{weekly_selection:form.weekly_selection}:{}),
         enrichment_class: form.enrichment_class,
         current_class: form.current_class,
         base_fee: form.base_fee,
@@ -368,8 +370,9 @@ export default function AddEnrollmentModal({
 
               <hr className="my-4" />
               <h6 className="fw-bold mb-3">Thông tin học phí</h6>
-              <Form.Group className="border rounded p-3 mb-3"><Form.Label>Số buổi dự kiến toàn khóa (chính + tăng cường)</Form.Label><Form.Control type="number" min="1" max="520" step="1" value={form.planned_sessions||''} onChange={e=>handleChange('planned_sessions',e.target.value)}/>{Number(form.planned_sessions)>0&&<Form.Text className="text-success">Đơn giá phân bổ: {Math.round(Number(form.fee_after_discount||0)/Number(form.planned_sessions)).toLocaleString('vi-VN')} đ/buổi. Lịch tuần thiết lập tại Lịch học & tiến độ.</Form.Text>}</Form.Group>
+              <Form.Group className="border rounded p-3 mb-3"><Form.Label>Số buổi dự kiến toàn khóa (chính + tăng cường)</Form.Label><Form.Control type="number" required={!!form.weekly_selection?.length} min="1" max="520" step="1" value={form.planned_sessions||''} onChange={e=>handleChange('planned_sessions',e.target.value)}/>{Number(form.planned_sessions)>0&&<Form.Text className="text-success">Đơn giá phân bổ: {Math.round(Number(form.fee_after_discount||0)/Number(form.planned_sessions)).toLocaleString('vi-VN')} đ/buổi. Lịch tuần thiết lập tại Lịch học & tiến độ.</Form.Text>}</Form.Group>
               {!isEdit&&<EnrollmentBillingFields form={form} onChange={handleChange} classes={classes} mainClassId={form.class_id}/>}
+              {!isEdit&&<WeeklyShiftFields mainId={form.class_id} extraId={form.enrichment_class_id} classes={classes} value={form.weekly_selection||[]} onChange={v=>handleChange("weekly_selection",v)}/>}
               {isEdit&&editStudent.session_billing&&form.enrichment_dirty&&<div className="border rounded p-3 mb-3">
                 <Form.Label>Tháng áp dụng đơn giá/liên kết</Form.Label><Form.Control type="month" min={todayDateValue().slice(0,7)} required value={form.enrichment_effective_month} onChange={e=>handleChange('enrichment_effective_month',e.target.value)}/>
                 <Form.Text>Giữ đơn giá hiện có nếu để trống số buổi. Nhập số buổi để chia lại học phí sau giảm cho cả hai lớp.</Form.Text>

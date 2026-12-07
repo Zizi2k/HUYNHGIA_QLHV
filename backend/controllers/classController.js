@@ -410,9 +410,11 @@ const createStudentMember = async (req, res) => {
     }
 
     if (tuition?.billing_mode && req.user.role !== 'admin') return res.status(403).json({message:'Chỉ admin thiết lập cách tính học phí.'});
+    if(tuition?.weekly_selection?.length&&!tuition.planned_sessions)return res.status(400).json({message:'Nhập số buổi dự kiến toàn khóa để tạo lịch.'});
     if(tuition?.planned_sessions){
       if(req.user.role!=='admin'){await ensureDepartments();if(!await managerStatus(pool,req.user.id))return res.status(403).json({message:'Chỉ admin hoặc quản lý được đặt số buổi.'});}
       await require('../services/courseStudyPlan').ensureStudyPlans();
+      await require('../services/studyShifts').ensureShifts();
     }
     if (tuition?.billing_mode === 'session') await require('../services/sessionTuition').ensureSessionTuition();
     if (canSetTuition) {
@@ -510,7 +512,7 @@ const createStudentMember = async (req, res) => {
         startDate: tuition.start_date,
         endDate, actor: req.user,
       });
-      if(tuition.planned_sessions)await require("../services/courseStudyPlan").saveCount(conn,profileId,tuition.planned_sessions,req.user.id);
+      if(tuition.planned_sessions)await require("../services/courseStudyPlan").saveCount(conn,profileId,tuition.planned_sessions,req.user.id,tuition.weekly_selection);
     }
 
     await regenerateClassUsernames(conn, req.params.id);

@@ -264,7 +264,7 @@ export default function ClassMembersTab({
       if (canManageTuition) {
         payload.tuition = {
           ...(isAdmin?{billing_mode:form.billing_mode,enrichment_class_id:form.enrichment_class_id,main_sessions:form.main_sessions,enrichment_sessions:form.enrichment_sessions}:{}),
-          ...(canIssueTuitionReceipt||isAdmin?{planned_sessions:form.planned_sessions}:{}),
+          ...(canIssueTuitionReceipt||isAdmin?{planned_sessions:form.planned_sessions,...(form.weekly_selection?.length?{weekly_selection:form.weekly_selection.filter(r=>Number(r.classId)===Number(classId)||Number(r.classId)===Number(form.enrichment_class_id))}:{})}:{}),
           course_id: form.course_id,
           start_date: form.start_date,
           enrichment_class: form.enrichment_class,
