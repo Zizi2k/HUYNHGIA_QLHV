@@ -93,8 +93,8 @@ const getOverview = async (req, res) => {
     const paymentMap = await fetchPaymentsForProfiles(rows.map((r) => r.id));
 
     const study=require('../services/courseStudyPlan');await study.ensureStudyPlans();
-    const plans=await Promise.all(rows.map(async row=>{const plan=await study.getPlan(pool,row);return plan?{...plan,actual:(await study.attendanceFor(pool,row,await study.classesFor(pool,row))).length}:null;}));
-    const effectiveRows=(await require("../services/sessionTuition").applySessionFees(pool,rows)).map((row,i)=>({...row,planned_sessions:plans[i]?.planned_sessions||null,actual_sessions:plans[i]?.actual??null}));
+    const plans=await study.overviewPlans(pool,rows);
+    const effectiveRows=(await require("../services/sessionTuition").applySessionFees(pool,rows)).map(row=>({...row,planned_sessions:plans.get(Number(row.id))?.planned_sessions||null,actual_sessions:plans.get(Number(row.id))?.actual??null}));
     let result = effectiveRows.map((row) => {
       const enriched = enrichProfile(row, paymentMap[row.id] || []);
       const enrollment = getEnrollmentStatus(row.end_date);
@@ -120,6 +120,7 @@ const getOverview = async (req, res) => {
 
     res.json({ students: result, summary });
   } catch (err) {
+    console.error('Students overview failed:',err.code||err.name);
     res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
   }
 };
@@ -309,7 +310,7 @@ const updateEnrollment = async (req, res) => {
     }
     const profile = profiles[0];
     for (const id of new Set([profile.class_id, class_id].filter(Boolean))) {
-      if (!(await assertClassAccess(req.user, id, res, { manage: true }))) return;
+      if (!(await assertClassAccess(req.user, id, res, { manage: true, allowArchived:Number(id)===Number(profile.class_id)&&Number(id)!==Number(class_id) }))) return;
     }
     try {
       assertStudentCodeInScope(req.user, profile.student_code);
@@ -522,7 +523,7 @@ const transferStudent = async (req, res) => {
     }
     const profile = profiles[0];
     for (const id of new Set([profile.class_id, newClassId].filter(Boolean))) {
-      if (!(await assertClassAccess(req.user, id, res, { manage: true }))) return;
+      if (!(await assertClassAccess(req.user, id, res, { manage: true, allowArchived:Number(id)===Number(profile.class_id)&&Number(id)!==Number(newClassId) }))) return;
     }
     try {
       assertStudentCodeInScope(req.user, profile.student_code);

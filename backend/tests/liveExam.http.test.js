@@ -13,8 +13,9 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   let session=null;const assets=new Map();
   const rows=a=>[a];
   const query=async(sql,p=[])=>{
+    if(sql.startsWith('ALTER TABLE classes ADD COLUMN archived_at'))return rows([]);
     if(sql.startsWith('CREATE TABLE'))return rows([]);
-    if(sql.startsWith('SELECT management_type FROM classes'))return rows([{management_type:'center'}]);
+    if(sql.startsWith('SELECT management_type,archived_at FROM classes'))return rows([{management_type:'center'}]);
     if(sql.startsWith('SELECT id FROM class_members'))return rows(p[0]==='7'&&[1,2,3].includes(p[1])?[{id:p[1]}]:[]);
     if(sql.startsWith('SELECT cm.id FROM class_members'))return rows(p[0]==='7'&&p[1]===1?[{id:1}]:[]);
     if(sql.startsWith('SELECT id FROM classes'))return rows([{id:7}]);

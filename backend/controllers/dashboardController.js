@@ -5,6 +5,7 @@ const { teachingStaffRoleSql } = require('../utils/teachingStaff');
 
 const getDashboard = async (req, res) => {
   try {
+    await require("../utils/classArchive").ensureClassArchive();
     const userId = req.user.id;
     const role = req.user.role;
 
@@ -14,9 +15,9 @@ const getDashboard = async (req, res) => {
     let avgScore = 0;
 
     if (role === 'admin') {
-      const [[c]] = await pool.query('SELECT COUNT(*) AS count FROM classes');
-      const [[a]] = await pool.query('SELECT COUNT(*) AS count FROM assignments');
-      const [[q]] = await pool.query('SELECT COUNT(*) AS count FROM quizzes');
+      const [[c]] = await pool.query('SELECT COUNT(*) AS count FROM classes WHERE archived_at IS NULL');
+      const [[a]] = await pool.query('SELECT COUNT(*) AS count FROM assignments a JOIN classes c ON c.id=a.class_id WHERE c.archived_at IS NULL');
+      const [[q]] = await pool.query('SELECT COUNT(*) AS count FROM quizzes q JOIN classes c ON c.id=q.class_id WHERE c.archived_at IS NULL');
       const [[s]] = await pool.query(
         'SELECT AVG(score) AS avg FROM submissions WHERE score IS NOT NULL'
       );
@@ -27,17 +28,17 @@ const getDashboard = async (req, res) => {
     } else if (role === 'teacher') {
       const [[c]] = await pool.query(
         `SELECT COUNT(DISTINCT cm.class_id) AS count FROM class_members cm
-         JOIN users u ON cm.user_id = u.id WHERE ${teachingStaffRoleSql('u')} AND cm.user_id = ?`,
+         JOIN classes c ON c.id=cm.class_id AND c.archived_at IS NULL JOIN users u ON cm.user_id = u.id WHERE ${teachingStaffRoleSql('u')} AND cm.user_id = ?`,
         [userId]
       );
       const [[a]] = await pool.query(
         `SELECT COUNT(*) AS count FROM assignments a
-         JOIN class_members cm ON a.class_id = cm.class_id WHERE cm.user_id = ?`,
+         JOIN classes c ON c.id=a.class_id AND c.archived_at IS NULL JOIN class_members cm ON a.class_id = cm.class_id WHERE cm.user_id = ?`,
         [userId]
       );
       const [[q]] = await pool.query(
         `SELECT COUNT(*) AS count FROM quizzes q
-         JOIN class_members cm ON q.class_id = cm.class_id WHERE cm.user_id = ?`,
+         JOIN classes c ON c.id=q.class_id AND c.archived_at IS NULL JOIN class_members cm ON q.class_id = cm.class_id WHERE cm.user_id = ?`,
         [userId]
       );
       classCount = c.count;
@@ -45,16 +46,16 @@ const getDashboard = async (req, res) => {
       quizCount = q.count;
     } else {
       const [[c]] = await pool.query(
-        'SELECT COUNT(*) AS count FROM class_members WHERE user_id = ?', [userId]
+        'SELECT COUNT(*) AS count FROM class_members cm JOIN classes c ON c.id=cm.class_id AND c.archived_at IS NULL WHERE user_id = ?', [userId]
       );
       const [[a]] = await pool.query(
         `SELECT COUNT(*) AS count FROM assignments a
-         JOIN class_members cm ON a.class_id = cm.class_id WHERE cm.user_id = ?`,
+         JOIN classes c ON c.id=a.class_id AND c.archived_at IS NULL JOIN class_members cm ON a.class_id = cm.class_id WHERE cm.user_id = ?`,
         [userId]
       );
       const [[q]] = await pool.query(
         `SELECT COUNT(*) AS count FROM quizzes q
-         JOIN class_members cm ON q.class_id = cm.class_id WHERE cm.user_id = ?`,
+         JOIN classes c ON c.id=q.class_id AND c.archived_at IS NULL JOIN class_members cm ON q.class_id = cm.class_id WHERE cm.user_id = ?`,
         [userId]
       );
       const [[sub]] = await pool.query(

@@ -166,7 +166,7 @@ export default function ClassesPage() {
   };
 
   const handleDelete = async (cls) => {
-    if (!window.confirm(`Xóa lớp học "${cls.name}"? Tất cả bài giảng, bài tập và thảo luận sẽ bị xóa.`)) {
+    if (!window.confirm(`Xóa lớp học "${cls.name}"? Lớp sẽ biến mất khỏi danh sách hoạt động. Lịch sử học phí, điểm danh và sổ công được giữ nguyên.`)) {
       return;
     }
     try {

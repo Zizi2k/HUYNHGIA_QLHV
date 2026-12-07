@@ -48,6 +48,24 @@ async function getPlan(db,p){
  const [[row]]=await db.query('SELECT planned_sessions,weekly FROM course_study_plans WHERE profile_id=? AND revision_key=?',[p.id,revision(p)]);
  return row?{planned_sessions:Number(row.planned_sessions),weekly:typeof row.weekly==='string'?JSON.parse(row.weekly):row.weekly}:null;
 }
+async function overviewPlans(db,profiles){
+ if(!profiles.length)return new Map();
+ const [rows]=await db.query('SELECT profile_id,revision_key,planned_sessions FROM course_study_plans WHERE profile_id IN (?)',[profiles.map(p=>p.id)]);
+ const revisions=new Map(profiles.map(p=>[Number(p.id),revision(p)]));
+ const plans=new Map(rows.filter(r=>r.revision_key===revisions.get(Number(r.profile_id))).map(r=>[Number(r.profile_id),{planned_sessions:Number(r.planned_sessions),actual:0}]));
+ if(!plans.size)return plans;
+ const [counts]=await db.query(`SELECT tp.id AS profile_id,COUNT(DISTINCT s.id) AS actual
+ FROM tuition_profiles tp JOIN attendance_records r ON r.student_id=tp.user_id
+ JOIN attendance_sessions s ON s.id=r.session_id JOIN classes c ON c.id=s.class_id
+ WHERE tp.id IN (?) AND s.session_date>=tp.start_date AND s.session_date<=?
+ AND r.status IN ('present','late')
+ AND (s.class_id=tp.class_id OR (c.subject=tp.subject AND c.class_kind='enrichment'
+ AND c.name=tp.enrichment_class AND EXISTS (SELECT 1 FROM class_members cm WHERE cm.class_id=c.id AND cm.user_id=tp.user_id)
+ AND c.management_type=(SELECT management_type FROM classes WHERE id=tp.class_id)))
+ GROUP BY tp.id`,[[...plans.keys()],today()]);
+ for(const r of counts)if(plans.has(Number(r.profile_id)))plans.get(Number(r.profile_id)).actual=Number(r.actual);
+ return plans;
+}
 async function savePlan(db,p,count,weekly,actor){
  if(!dateKey(p.start_date))fail('Hồ sơ chưa có ngày bắt đầu khóa.');
  const classes=await classesFor(db,p);
@@ -79,4 +97,4 @@ async function details(db,p){
  WHERE b.student_id=? AND s.class_id IN (?) AND s.slot_date>=? ORDER BY s.slot_date,s.start_time LIMIT 520`,[p.user_id,ids,start||today()]):[[]];
  return {classes,plan,attendance,bookings,actual,remaining,actual_days:new Set(attendance.map(r=>r.date)).size,projected_days:new Set(projected.map(r=>r.date)).size,projected,future,deadline:projected.at(-1)?.date||null,expected_end:count&&actual>=count?attendance[count-1]?.date:future.at(-1)?.date||null};
 }
-module.exports={ensureStudyPlans,classesFor,validatePlan,project,getPlan,savePlan,saveCount,details,revision,attendanceFor};
+module.exports={ensureStudyPlans,classesFor,validatePlan,project,getPlan,savePlan,saveCount,details,revision,attendanceFor,overviewPlans};

@@ -120,41 +120,29 @@ async function deleteSubmissionWithAttachments(conn, submissionType, submissionI
   return result.affectedRows > 0;
 }
 
-async function migrateLegacySubmissionAttachments() {
-  const [[flag]] = await pool.query(
+async function migrateLegacySubmissionAttachments(db = pool) {
+  const [[flag]] = await db.query(
     "SELECT meta_value FROM app_meta WHERE meta_key = 'submission_attachments_migrated_v1'",
   ).catch(() => [[null]]);
-
   if (flag?.meta_value === 'done') return;
 
-  const pairs = [
+  for (const { type, table } of [
     { type: 'assignment', table: 'submissions' },
     { type: 'quiz', table: 'quiz_submissions' },
-  ];
-
-  for (const { type, table } of pairs) {
-    const [rows] = await pool.query(
-      `SELECT id, file_url, file_type FROM ${table} WHERE file_url IS NOT NULL AND file_url != ''`,
-    );
-    for (const row of rows) {
-      const [existing] = await pool.query(
-        'SELECT id FROM submission_attachments WHERE submission_type = ? AND submission_id = ? LIMIT 1',
-        [type, row.id],
-      ).catch(() => [[]]);
-      if (existing.length) continue;
-      await pool.query(
-        `INSERT INTO submission_attachments
-          (submission_type, submission_id, sort_order, file_url, file_type)
-         VALUES (?, ?, 0, ?, ?)`,
-        [type, row.id, row.file_url, row.file_type],
-      ).catch(() => {});
-    }
+  ]) {
+    const [columns] = await db.query('SHOW COLUMNS FROM ' + table);
+    const fields = new Set(columns.map(c=>c.Field));
+    if (!fields.has('file_url')) continue;
+    const typeColumn=fields.has('file_type')?'s.file_type':'NULL';
+    // Preserve existing attachments; migrate in one query without requiring optional legacy columns.
+    await db.query(`INSERT INTO submission_attachments
+      (submission_type,submission_id,sort_order,file_url,file_type)
+      SELECT ?,s.id,0,s.file_url,${typeColumn} FROM ${table} s
+      WHERE s.file_url IS NOT NULL AND s.file_url<>'' AND NOT EXISTS
+      (SELECT 1 FROM submission_attachments a WHERE a.submission_type=? AND a.submission_id=s.id)`,[type,type]);
   }
-
-  await pool.query(
-    `INSERT INTO app_meta (meta_key, meta_value) VALUES ('submission_attachments_migrated_v1', 'done')
-     ON DUPLICATE KEY UPDATE meta_value = 'done'`,
-  ).catch(() => {});
+  await db.query(`INSERT INTO app_meta (meta_key, meta_value) VALUES ('submission_attachments_migrated_v1', 'done')
+    ON DUPLICATE KEY UPDATE meta_value='done'`);
 }
 
 module.exports = {

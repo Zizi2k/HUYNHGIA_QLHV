@@ -8,6 +8,7 @@ const SUBJECT_LABELS = {
 };
 
 async function getCourseContext(user) {
+  await require("../utils/classArchive").ensureClassArchive();
   const [rows] = await pool.query(
     `
     SELECT DISTINCT
@@ -19,8 +20,7 @@ async function getCourseContext(user) {
     FROM classes c
     LEFT JOIN class_members cm
       ON cm.class_id = c.id
-    WHERE ? = 'admin'
-       OR cm.user_id = ?
+    WHERE c.archived_at IS NULL AND (? = 'admin' OR cm.user_id = ?)
     ORDER BY c.name
     LIMIT 50
     `,
@@ -40,6 +40,7 @@ async function getCourseContext(user) {
 }
 
 async function getAssignmentContext(user) {
+  await require("../utils/classArchive").ensureClassArchive();
   const [rows] = await pool.query(
     `
     SELECT DISTINCT
@@ -54,7 +55,7 @@ async function getAssignmentContext(user) {
       ON c.id = a.class_id
     LEFT JOIN class_members cm
       ON cm.class_id = c.id
-    WHERE
+    WHERE c.archived_at IS NULL AND
       (
         ? = 'admin'
         OR cm.user_id = ?

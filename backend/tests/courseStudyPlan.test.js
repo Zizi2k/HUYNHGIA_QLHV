@@ -16,3 +16,10 @@ test('invalid count, class, and duplicate attendance days rejected',()=>{
 test('new course starts a fresh plan',()=>{
  assert.notEqual(revision({start_date:'2026-12-07',course_id:1,cycle_after_payment_id:1}),revision({start_date:'2026-12-07',course_id:1,cycle_after_payment_id:2}));
 });
+test('overview batches current revisions and attendance progress',async()=>{
+ const {overviewPlans,revision}=require('../services/courseStudyPlan');
+ const p={id:1,start_date:'2026-12-07',course_id:1};
+ let calls=0;
+ const db={query:async(sql)=>{calls++;return sql.includes('course_study_plans')?[[{profile_id:1,revision_key:revision(p),planned_sessions:16},{profile_id:1,revision_key:'old',planned_sessions:9}]]:[[{profile_id:1,actual:3}]];}};
+ const result=await overviewPlans(db,[p]);assert.equal(calls,2);assert.deepEqual(result.get(1),{planned_sessions:16,actual:3});
+});

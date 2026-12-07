@@ -51,7 +51,7 @@ const decode=v=>typeof v==='string'?JSON.parse(v):v;
 async function eligibleClasses(db,profile){
   if(!profile.user_id||!subjects.includes(profile.subject))return [];
   const [rows]=await db.query(`SELECT c.id,c.name,c.code FROM classes c JOIN class_members cm ON cm.class_id=c.id
-    WHERE cm.user_id=? AND c.subject=? AND c.management_type='center' ORDER BY c.name,c.id`,[profile.user_id,profile.subject]);
+    WHERE cm.user_id=? AND c.subject=? AND c.management_type='center' AND c.archived_at IS NULL ORDER BY c.name,c.id`,[profile.user_id,profile.subject]);
   return rows;
 }
 async function getPlan(db,profileId,month){

@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const {ensureClassArchive,archiveClass}=require('../utils/classArchive');
 const {
   buildStudentUsername, extractStudentNumber, ensureUniqueUsername, regenerateClassUsernames,
 } = require('../utils/username');
@@ -63,6 +64,7 @@ function validateTuitionFields(tuition = {}) {
 
 const getClasses = async (req, res) => {
   try {
+    await ensureClassArchive();
     const search = (req.query.search || '').trim();
     const teacherSearch = (req.query.teacher || '').trim();
     const prefix = resolveCodePrefixFilter(req.user, req.query.prefix);
@@ -89,7 +91,7 @@ const getClasses = async (req, res) => {
     const scopeSql = ['student', 'teacher'].includes(req.user.role) && scopeFilter.sql
       ? ` AND (c.management_type='external' OR (1=1 ${scopeFilter.sql}))` : scopeFilter.sql;
     const typeSql = req.user.role === 'admin' && !isSuperAdmin(req.user) ? " AND c.management_type='center'" : '';
-    const filterClause = `${scopeSql}${typeSql}${searchClause}${teacherClause}`;
+    const filterClause = ` AND c.archived_at IS NULL${scopeSql}${typeSql}${searchClause}${teacherClause}`;
     const filterParams = [...scopeFilter.params, ...searchParams, ...teacherParams];
 
     const teacherNamesSelect = `(
@@ -804,23 +806,17 @@ const removeAllStudents = async (req, res) => {
 };
 
 const deleteClass = async (req, res) => {
+  const conn=await pool.getConnection();
   try {
-    const [classes] = await pool.query('SELECT id, name FROM classes WHERE id = ?', [req.params.id]);
-    if (classes.length === 0) {
-      return res.status(404).json({ message: 'Không tìm thấy lớp học' });
-    }
-    await pool.query('DELETE FROM classes WHERE id = ?', [req.params.id]);
-    await logAction({
-      actorId: req.user.id,
-      action: 'delete',
-      resourceType: 'class',
-      resourceId: classes[0].id,
-      resourceLabel: classes[0].name,
-    });
-    res.json({ message: 'Xóa lớp học thành công' });
-  } catch (err) {
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
-  }
+    await ensureClassArchive();
+    await conn.beginTransaction();
+    const cls=await archiveClass(conn,req.params.id);
+    if (!cls) {await conn.rollback();return res.status(404).json({message:'Không tìm thấy lớp học đang hoạt động'});}
+    await logAction({actorId:req.user.id,action:'delete',resourceType:'class',resourceId:cls.id,resourceLabel:cls.name,metadata:{archived:true},conn});
+    await conn.commit();
+    res.json({message:'Đã xóa lớp khỏi danh sách hoạt động. Lịch sử học phí và sổ công được giữ nguyên.',archived:true});
+  } catch(err){await conn.rollback();console.error('Archive class failed:',err.code||err.name);res.status(500).json({message:'Không thể xóa lớp học',error:err.message});}
+  finally{conn.release();}
 };
 
 const getAvailableTeachers = async (req, res) => {
@@ -912,6 +908,7 @@ const removeTeacher = async (req, res) => {
 
 const getShareTargetClasses = async (req, res) => {
   try {
+    await ensureClassArchive();
     const excludeId = Number(req.query.exclude_class_id) || null;
     const prefix = resolveCodePrefixFilter(req.user, req.query.prefix);
     const scopeFilter = classScopeWhereSql(prefix);
@@ -924,7 +921,7 @@ const getShareTargetClasses = async (req, res) => {
       query = `
         SELECT c.id, c.name, c.code
         FROM classes c
-        WHERE 1=1${scopeFilter.sql}
+        WHERE c.archived_at IS NULL${scopeFilter.sql}
         ORDER BY c.name ASC`;
       params = filterParams;
     } else if (isTeachingStaffUser(req.user)) {
@@ -932,7 +929,7 @@ const getShareTargetClasses = async (req, res) => {
         SELECT DISTINCT c.id, c.name, c.code
         FROM classes c
         INNER JOIN class_members cm ON c.id = cm.class_id AND cm.user_id = ?
-        WHERE 1=1${scopeFilter.sql}
+        WHERE c.archived_at IS NULL${scopeFilter.sql}
         ORDER BY c.name ASC`;
       params = [req.user.id, ...filterParams];
     } else {

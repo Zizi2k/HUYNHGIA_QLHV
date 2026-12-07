@@ -198,12 +198,13 @@ const listCourses = async (req, res) => {
         .map((r) => normalizeMatchCode(r.class_code))
         .filter(Boolean),
     )];
+    await require("../utils/classArchive").ensureClassArchive();
     const classByCode = new Map();
     if (codes.length) {
       const [classRows] = await pool.query(
         `SELECT id, name, code
          FROM classes
-         WHERE management_type='center' AND UPPER(TRIM(code)) IN (${codes.map(() => '?').join(',')})`,
+         WHERE management_type='center' AND archived_at IS NULL AND UPPER(TRIM(code)) IN (${codes.map(() => '?').join(',')})`,
         codes,
       );
       classRows.forEach((cls) => {
@@ -487,10 +488,11 @@ function normalizeMatchCode(value) {
 }
 
 async function findClassByCode(classCode) {
+  await require("../utils/classArchive").ensureClassArchive();
   const code = normalizeMatchCode(classCode);
   if (!code) return null;
   const [rows] = await pool.query(
-    "SELECT id, name, code FROM classes WHERE management_type='center' AND UPPER(TRIM(code)) = ? ORDER BY id DESC LIMIT 1",
+    "SELECT id, name, code FROM classes WHERE management_type='center' AND archived_at IS NULL AND UPPER(TRIM(code)) = ? ORDER BY id DESC LIMIT 1",
     [code],
   );
   return rows[0] || null;
