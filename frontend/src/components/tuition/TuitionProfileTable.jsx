@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Badge, Button } from 'react-bootstrap';
 import DataTable, { DataTableEmpty } from '../common/DataTable';
 import { formatMoney, STATUS_LABELS, subjectLabel } from './tuitionConstants';
@@ -54,7 +55,7 @@ export default function TuitionProfileTable({
               <td>{p.current_class || '—'}</td>
               <td>{p.phone || '—'}</td>
               <td className="text-end">{formatMoney(p.base_fee)}</td>
-              <td className="text-end">{formatMoney(p.fee_after_discount)}</td>
+              <td className="text-end">{formatMoney(p.fee_after_discount)}{p.session_billing&&<div className="small text-primary">{p.session_billing.sessions} buổi · {p.session_billing.month}</div>}</td>
               <td className="text-end">{formatMoney(p.book_fee)}</td>
               <td className="text-end">{formatMoney(p.tuition_paid)}</td>
               <td className="text-end">{formatMoney(p.book_paid)}</td>
@@ -74,12 +75,10 @@ export default function TuitionProfileTable({
                 )}
               </td>
               <td className="text-nowrap">
-                <Button variant="outline-primary" size="sm" className="me-1" onClick={() => onEdit(p)}>
+                <Button variant="outline-primary" size="sm" className="me-1" onClick={() => onEdit(p.session_billing?{...p,...p.session_billing.original}:p)}>
                   Sửa
                 </Button>
-                <Button variant="outline-success" size="sm" className="me-1" onClick={() => onPay(p)}>
-                  Thu
-                </Button>
+                {p.session_billing?<Link className="btn btn-outline-success btn-sm me-1" to={'/tuition-receipts?profile='+p.id+'&month='+p.session_billing.month}>Thu</Link>:<Button variant="outline-success" size="sm" className="me-1" onClick={() => onPay(p)}>Thu</Button>}
                 <Button variant="outline-danger" size="sm" onClick={() => onDelete(p.id)}>
                   Xóa
                 </Button>

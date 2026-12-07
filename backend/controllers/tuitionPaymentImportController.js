@@ -1,6 +1,7 @@
 const XLSX = require('xlsx');
 const fs = require('fs');
 const pool = require('../config/db');
+const {ensureSessionTuition,getPlan}=require('../services/sessionTuition');
 const { normalizeHeader, parseSubject, parseAmount } = require('../utils/tuitionHelpers');
 const { assertStudentCodeInScope } = require('../utils/adminScope');
 
@@ -190,6 +191,7 @@ const importPayments = async (req, res) => {
       return res.status(400).json({ message: 'File Excel không có dòng dữ liệu' });
     }
 
+    await ensureSessionTuition();
     await conn.beginTransaction();
 
     for (const row of rows) {
@@ -208,6 +210,7 @@ const importPayments = async (req, res) => {
         assertStudentCodeInScope(req.user, row.student_code);
 
         const { profile } = await resolveProfile(conn, row);
+        if(row.payment_type==='both'&&(await getPlan(conn,profile.id,row.period_month))?.rules.length)throw new Error('Học phí theo buổi: tách dòng học phí và sách khi import.');
 
         const { userId } = await linkUserAndClass(conn, profile.student_code, profile.class_label);
         if (userId && !profile.user_id) {

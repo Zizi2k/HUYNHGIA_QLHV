@@ -77,6 +77,25 @@ function computeDebt(profile, payments = []) {
   const feeAfter = Number(profile.fee_after_discount) || 0;
   const bookFee = Number(profile.book_fee) || 0;
 
+  if (profile.session_billing) {
+    const { month,effective_month,first_month=effective_month,legacy_fee }=profile.session_billing;
+    const active=payments.filter(p=>Number(p.id)>Number(profile.cycle_after_payment_id||0)||!profile.cycle_after_payment_id);
+    const previous=active.filter(p=>String(p.period_month||'')<first_month);
+    const previousBooks=computeDebt({...profile,session_billing:null,fee_after_discount:legacy_fee},previous).book_paid;
+    let tuitionPaid=0,bookPaid=previousBooks,combined=0;
+    for(const p of active){
+      if(String(p.period_month||'')<first_month)continue;
+      const amount=Number(p.amount)||0;
+      if(p.payment_type==='book')bookPaid+=amount;
+      else if(p.period_month===month&&p.payment_type==='tuition')tuitionPaid+=amount;
+      else if(p.period_month===month&&p.payment_type==='both')combined+=amount;
+    }
+    tuitionPaid+=combined; // Session-mode receipts must separate tuition and books.
+    const tuitionDebt=Math.max(0,feeAfter-tuitionPaid),bookDebt=Math.max(0,bookFee-bookPaid);
+    return {tuition_paid:tuitionPaid,book_paid:bookPaid,total_paid:tuitionPaid+bookPaid,tuition_debt:tuitionDebt,book_debt:bookDebt,total_debt:tuitionDebt+bookDebt,
+      status:tuitionDebt+bookDebt===0?'paid':tuitionPaid+bookPaid>0?'partial':'unpaid'};
+  }
+
   let tuitionPaid = 0;
   let bookPaid = 0;
 

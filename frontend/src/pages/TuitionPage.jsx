@@ -9,7 +9,9 @@ import ModuleTabs from '../components/layout/ModuleTabs';
 import FilterPanel from '../components/layout/FilterPanel';
 import ModuleSection from '../components/layout/ModuleSection';
 import { StatCard, StatCardGrid } from '../components/layout/StatCard';
+import api from '../services/api';
 import { tuitionService, classService } from '../services';
+import SessionBilling from '../components/tuition/SessionBilling';
 import TuitionProfileTable from '../components/tuition/TuitionProfileTable';
 import DiscountManager from '../components/tuition/DiscountManager';
 import PaymentModal from '../components/tuition/PaymentModal';
@@ -134,6 +136,16 @@ export default function TuitionPage() {
     if (activeTab === 'report') loadReport();
   }, [activeTab, reportSubject, reportMonth, reportClassIds]);
 
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      const {data}=await api.get('/tuition/report/monthly/excel',{params:{subject:reportSubject,month:reportMonth,class_ids:reportClassIds.join(',')},responseType:'blob'});
+      const url=URL.createObjectURL(data), link=document.createElement('a');
+      link.href=url;link.download='hoc-phi-'+reportSubject+'-'+reportMonth+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    } catch { alert('Không thể xuất Excel học phí'); }
+    finally {setExporting(false);}
+  };
+
   const handleExportPdf = async () => {
     setExporting(true);
     try {
@@ -252,6 +264,7 @@ export default function TuitionPage() {
           { key: 'list', label: 'Danh sách học phí', icon: 'bi-list-ul' },
           { key: 'discounts', label: 'Mức giảm giá', icon: 'bi-percent' },
           { key: 'report', label: 'Báo cáo tháng', icon: 'bi-bar-chart-line' },
+          { key: 'session-billing', label: 'Học phí theo buổi', icon: 'bi-calendar-check' },
         ]}
       >
         <Tab.Pane eventKey="list">
@@ -391,6 +404,7 @@ export default function TuitionPage() {
                   <Button variant="outline-primary" onClick={loadReport} disabled={reportLoading}>
                     {reportLoading ? 'Đang tải...' : 'Xem báo cáo'}
                   </Button>
+                  <Button variant="outline-success" onClick={handleExportExcel} disabled={exporting}><i className="bi bi-file-earmark-excel me-1"/>Xuất Excel</Button>
                   <Button variant="success" onClick={handleExportPdf} disabled={exporting}>
                     {exporting ? 'Đang xuất...' : 'Xuất PDF'}
                   </Button>
@@ -543,6 +557,7 @@ export default function TuitionPage() {
               </>
             )}
           </Tab.Pane>
+        <Tab.Pane eventKey="session-billing">{activeTab==='session-billing'&&<SessionBilling/>}</Tab.Pane>
       </ModuleTabs>
 
       <ProfileEditModal
