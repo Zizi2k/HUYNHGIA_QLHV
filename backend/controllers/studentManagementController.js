@@ -296,6 +296,8 @@ const updateEnrollment = async (req, res) => {
       course_id, start_date, class_id, fullname, phone, zalo, tuition, code, student_code,
     } = req.body;
 
+    await require("../services/sessionTuition").ensureSessionTuition();
+    await conn.beginTransaction();
     const [profiles] = await conn.query('SELECT * FROM tuition_profiles WHERE id = ? FOR UPDATE', [req.params.id]);
     if (profiles.length === 0) {
       return res.status(404).json({ message: 'Không tìm thấy hồ sơ học viên' });
@@ -339,8 +341,6 @@ const updateEnrollment = async (req, res) => {
     if (tuitionError) {
       return res.status(400).json({ message: tuitionError });
     }
-
-    await conn.beginTransaction();
 
     const newCodeRaw = (student_code || code)?.trim()?.toUpperCase();
     if (newCodeRaw && newCodeRaw !== profile.student_code) {
@@ -396,7 +396,7 @@ const updateEnrollment = async (req, res) => {
       );
     }
 
-    if (class_id && class_id !== profile.class_id && profile.user_id) {
+    if (class_id && Number(class_id) !== Number(profile.class_id) && profile.user_id) {
       const [newClasses] = await conn.query('SELECT * FROM classes WHERE id = ?', [class_id]);
       if (newClasses.length === 0) {
         await conn.rollback();
@@ -484,6 +484,7 @@ const updateEnrollment = async (req, res) => {
       ]
     );
 
+    await require("../services/enrollmentBilling").updateEnrichment(conn,{profile,classId:class_id||profile.class_id,tuition,feeAfter,actor:req.user});
     await conn.commit();
     res.json({
       message: 'Cập nhật học viên thành công',
@@ -492,8 +493,9 @@ const updateEnrollment = async (req, res) => {
     });
   } catch (err) {
     await conn.rollback();
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+    res.status(err.status||500).json({ message: err.status?err.message:'Lỗi hệ thống', error: err.message });
   } finally {
+    await conn.rollback();
     conn.release();
   }
 };

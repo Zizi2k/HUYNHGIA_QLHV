@@ -48,3 +48,14 @@ test('package divides across main and enrichment and reconciles rounding exactly
  assert.equal(calculate(rules,records.slice(0,3)).amount,Math.round(3*1500000/11));
  assert.throws(()=>packageRule(1500000,0,0));
 });
+test('editing enrichment adds selected class at existing main rate, preserves unrelated rules',()=>{
+ const {linkRules,packageRule}=require('../services/enrollmentBilling');
+ const rules=[{classId:1,kind:'main',rate:100000},{classId:2,kind:'enrichment',mainClassId:1},{classId:3,kind:'main',rate:80000},{classId:4,kind:'enrichment',mainClassId:3}];
+ const updated=linkRules(rules,1,5,null,2);
+ assert.deepEqual(updated.map(r=>r.classId),[1,3,4,5]);
+ assert.equal(calculate(updated,[{class_id:5,session_id:1,status:'present'},{class_id:1,session_id:2,status:'present'}]).amount,200000);
+ const recalculated=linkRules(updated,1,5,packageRule(1500000,10,5),5);
+ assert.equal(recalculated[0].rate,100000);
+ assert.throws(()=>linkRules(rules,1,4,null,2));
+ assert.deepEqual(linkRules(updated,1,5,null,5),updated);
+});
