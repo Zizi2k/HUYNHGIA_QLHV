@@ -13,7 +13,7 @@ import LoadingOverlay from '../components/common/LoadingOverlay';
 import { useSoftLoading } from '../hooks/useSoftLoading';
 import { preserveScrollDuring } from '../utils/scrollPreserve';
 
-const emptyForm = { name: '', code: '', description: '', subject: '', management_type: 'center', avatarFile: null };
+const emptyForm = { name: '', code: '', description: '', subject: '', management_type: 'center', class_kind:'main', avatarFile: null };
 
 const PREFIX_OPTIONS = [
   { value: '', label: 'Tất cả' },
@@ -94,6 +94,7 @@ export default function ClassesPage() {
       description: cls.description || '',
       subject: cls.subject || '',
       management_type: cls.management_type || 'center',
+      class_kind:cls.class_kind||'main',
       avatarFile: null,
     });
     setAvatarPreview(cls.avatar_url ? getAvatarUrl(cls.avatar_url) : null);
@@ -132,6 +133,7 @@ export default function ClassesPage() {
           code: form.code,
           description: form.description,
           subject: form.subject,
+          class_kind:form.class_kind,
           ...(showSuperFilters ? { management_type: form.management_type } : {}),
         });
         if (form.avatarFile) {
@@ -145,6 +147,7 @@ export default function ClassesPage() {
           code: form.code,
           description: form.description,
           subject: form.subject,
+          class_kind:form.class_kind,
           ...(showSuperFilters ? { management_type: form.management_type } : {}),
         });
         if (form.avatarFile && res.data?.id) {
@@ -263,6 +266,8 @@ export default function ClassesPage() {
                     canManage={canManage}
                     onEdit={openEditModal}
                     onDelete={handleDelete}
+                    canTag={isAdmin||user?.role==='teacher'}
+                    onTag={async (cls)=>{try{await classService.setKind(cls.id,cls.class_kind==='enrichment'?'main':'enrichment');loadClasses();}catch(e){alert(e.response?.data?.message||'Không thể cập nhật');}}}
                   />
                 </Col>
               ))}
@@ -286,6 +291,7 @@ export default function ClassesPage() {
               </Form.Select>
               <Form.Text>Lớp ngoài chỉ hiện với admin tối cao, giáo viên được phân công và học viên trong lớp. Học phí không gộp vào trung tâm.</Form.Text>
             </Form.Group>}
+            <Form.Group className="mb-3"><Form.Label>Vai trò lớp</Form.Label><Form.Select value={form.class_kind} onChange={e=>setForm({...form,class_kind:e.target.value})}><option value="main">Lớp chính</option><option value="enrichment">Lớp tăng cường</option></Form.Select></Form.Group>
             <Form.Group className="mb-3">
               <Form.Label>Tên lớp</Form.Label>
               <Form.Control

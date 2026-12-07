@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react';
+import { classService } from '../../services';
+import { billingFields, EnrollmentBillingFields } from '../tuition/EnrollmentBillingFields';
 import { Modal, Form, Button, Alert, Spinner, Row, Col } from 'react-bootstrap';
 import { calcEndDate, formatDateVi } from '../students/studentConstants';
 import { isFeeAfterAutoCalculated } from '../tuition/tuitionDiscountCalc';
@@ -10,6 +13,7 @@ const emptyStudentFields = {
 };
 
 const emptyTuitionFields = {
+  ...billingFields,
   course_id: '',
   start_date: new Date().toISOString().slice(0, 10),
   enrichment_class: '',
@@ -182,6 +186,7 @@ export default function AddStudentModal({
   show,
   onHide,
   withTuition = true,
+  configureBilling=false,classId,
   subjectLabel,
   loadingMeta,
   saving,
@@ -192,6 +197,8 @@ export default function AddStudentModal({
   onChange,
   onSubmit,
 }) {
+  const [classes,setClasses]=useState([]);
+  useEffect(()=>{if(show&&configureBilling)classService.getAll().then(r=>setClasses(r.data)).catch(()=>setClasses([]));},[show,configureBilling]);
   return (
     <Modal show={show} onHide={onHide} size={withTuition ? 'lg' : undefined} className={withTuition ? 'scrollable-form-modal' : ''}>
       <Modal.Header closeButton>
@@ -251,7 +258,7 @@ export default function AddStudentModal({
               </Row>
 
               {withTuition && (
-                <ClassTuitionFields form={form} discounts={discounts} courses={courses} onChange={onChange} />
+                <><ClassTuitionFields form={form} discounts={discounts} courses={courses} onChange={onChange} />{configureBilling&&<EnrollmentBillingFields form={form} onChange={onChange} classes={classes} mainClassId={classId}/>}</>
               )}
             </>
           )}

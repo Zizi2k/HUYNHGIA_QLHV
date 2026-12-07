@@ -263,6 +263,7 @@ export default function ClassMembersTab({
       };
       if (canManageTuition) {
         payload.tuition = {
+          ...(isAdmin?{billing_mode:form.billing_mode,enrichment_class_id:form.enrichment_class_id,main_sessions:form.main_sessions,enrichment_sessions:form.enrichment_sessions}:{}),
           course_id: form.course_id,
           start_date: form.start_date,
           enrichment_class: form.enrichment_class,
@@ -809,6 +810,8 @@ export default function ClassMembersTab({
         show={showAddModal}
         onHide={() => setShowAddModal(false)}
         withTuition
+        configureBilling={isAdmin}
+        classId={classId}
         subjectLabel={subjectLabel}
         loadingMeta={loadingMeta}
         saving={saving}

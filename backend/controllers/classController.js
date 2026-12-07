@@ -236,14 +236,15 @@ const getClassById = async (req, res) => {
 
 const createClass = async (req, res) => {
   try {
-    const { name, description, subject, code, management_type = 'center' } = req.body;
+    const { name, description, subject, code, management_type = 'center', class_kind = 'main' } = req.body;
+    if (!['main','enrichment'].includes(class_kind)) return res.status(400).json({message:'Phân loại lớp không hợp lệ'});
     if (!['center', 'external'].includes(management_type)) return res.status(400).json({ message: 'Loại lớp không hợp lệ' });
     if (management_type === 'external' && !isSuperAdmin(req.user)) return res.status(403).json({ message: 'Chỉ admin tối cao được phân loại lớp ngoài trung tâm' });
     const resolvedSubject = subject || inferSubjectFromClassName(name) || null;
     const classCode = code != null && String(code).trim() ? String(code).trim() : null;
     const [result] = await pool.query(
-      'INSERT INTO classes (name, code, description, subject, management_type) VALUES (?, ?, ?, ?, ?)',
-      [name, classCode, description, resolvedSubject, management_type]
+      'INSERT INTO classes (name, code, description, subject, management_type, class_kind) VALUES (?, ?, ?, ?, ?, ?)',
+      [name, classCode, description, resolvedSubject, management_type, class_kind]
     );
     await logAction({
       actorId: req.user.id,
@@ -261,13 +262,14 @@ const createClass = async (req, res) => {
 
 const updateClass = async (req, res) => {
   try {
-    const { name, description, subject, code, management_type } = req.body;
+    const { name, description, subject, code, management_type, class_kind } = req.body;
+    if (class_kind !== undefined && !['main','enrichment'].includes(class_kind)) return res.status(400).json({message:'Phân loại lớp không hợp lệ'});
     if (management_type !== undefined && !['center', 'external'].includes(management_type)) return res.status(400).json({ message: 'Loại lớp không hợp lệ' });
     if (management_type !== undefined && !isSuperAdmin(req.user)) return res.status(403).json({ message: 'Chỉ admin tối cao được đổi loại lớp' });
     const resolvedSubject = subject || inferSubjectFromClassName(name) || null;
     const classCode = code != null && String(code).trim() ? String(code).trim() : null;
-    await pool.query('UPDATE classes SET name=?, code=?, description=?, subject=?, management_type=COALESCE(?,management_type) WHERE id=?', [
-      name, classCode, description, resolvedSubject, management_type ?? null, req.params.id,
+    await pool.query('UPDATE classes SET name=?, code=?, description=?, subject=?, management_type=COALESCE(?,management_type), class_kind=COALESCE(?,class_kind) WHERE id=?', [
+      name, classCode, description, resolvedSubject, management_type ?? null, class_kind ?? null, req.params.id,
     ]);
     await logAction({
       actorId: req.user.id,
@@ -324,6 +326,7 @@ const addMember = async (req, res) => {
     ]);
     res.status(201).json({ message: 'Thêm học viên thành công' });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({message:err.message});
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({ message: 'Học viên đã có trong lớp' });
     }
@@ -404,6 +407,8 @@ const createStudentMember = async (req, res) => {
       });
     }
 
+    if (tuition?.billing_mode && req.user.role !== 'admin') return res.status(403).json({message:'Chỉ admin thiết lập cách tính học phí.'});
+    if (tuition?.billing_mode === 'session') await require('../services/sessionTuition').ensureSessionTuition();
     if (canSetTuition) {
       const tuitionError = validateTuitionFields(tuition);
       if (tuitionError) {
@@ -497,7 +502,7 @@ const createStudentMember = async (req, res) => {
         tuition: tuition || {},
         courseId: tuition.course_id,
         startDate: tuition.start_date,
-        endDate,
+        endDate, actor: req.user,
       });
     }
 

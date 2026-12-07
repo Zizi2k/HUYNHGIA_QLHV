@@ -4,7 +4,7 @@ const { enrichProfile, parseAmount, SUBJECTS, resolveTuitionAmounts } = require(
 const { PROFILE_SELECT, CENTER_TUITION } = require('../utils/tuitionProfileDb');
 const { addMonthsToDate } = require('../utils/dateHelpers');
 const { logAction } = require('../utils/auditLog');
-const { buildReceiptData } = require('../utils/tuitionReceiptHelpers');
+const { buildReceiptData, receiptCourseProfile } = require('../utils/tuitionReceiptHelpers');
 const { buildTuitionReceiptPdf } = require('../utils/tuitionReceiptPdf');
 
 const {
@@ -750,13 +750,9 @@ const getPaymentReceiptPdf = async (req, res) => {
       return res.status(403).json({ message: 'Không có quyền xem phiếu thu' });
     }
 
-    const profile = {
-      fullname: row.fullname,
-      student_code: row.student_code,
-      class_label: row.class_label,
-      current_class: row.current_class,
-    };
-    const receipt = buildReceiptData(row, profile, { fullname: row.recorder_name });
+    const [[profile]] = await pool.query(`${PROFILE_SELECT} WHERE tp.id=?`,[row.profile_id]);
+    const [payments] = await pool.query("SELECT * FROM tuition_payments WHERE profile_id=?",[row.profile_id]);
+    const receipt = buildReceiptData(row, receiptCourseProfile(row,profile,payments), { fullname: row.recorder_name });
     const pdfBuffer = await buildTuitionReceiptPdf(receipt);
     const filename = `phieu-thu-${row.student_code}-${row.id}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');

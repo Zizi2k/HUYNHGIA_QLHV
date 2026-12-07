@@ -2,7 +2,7 @@ const router=require('express').Router();
 const pool=require('../config/db');
 const {appendStudentCodeScopeSql}=require('../utils/adminScope');
 const {CENTER_TUITION}=require('../utils/tuitionProfileDb');
-const {computeDebt}=require('../utils/tuitionHelpers');
+const {computeDebt,transferHistory}=require('../utils/tuitionHelpers');
 const service=require('../services/sessionTuition');
 const wrap=fn=>async(req,res)=>{try{await service.ensureSessionTuition();await fn(req,res);}catch(err){if(!err.status)console.error('Session tuition:',err.message);res.status(err.status||500).json({message:err.status?err.message:'Không thể xử lý học phí theo buổi'});}};
 async function loadRows(req){
@@ -40,7 +40,8 @@ router.put('/:id',wrap(async(req,res)=>{
   try{
     await conn.beginTransaction();
     const p=await service.scopedProfile(conn,req.user,req.params.id);
-    await conn.query('SELECT id FROM tuition_profiles WHERE id=? FOR UPDATE',[p.id]);
+    const [[locked]]=await conn.query('SELECT course_transfer_history FROM tuition_profiles WHERE id=? FOR UPDATE',[p.id]);
+    if(transferHistory(locked).length)throw Object.assign(new Error('Hồ sơ có lịch sử khóa cố định; không đổi sang tính theo buổi để tránh sai công nợ.'),{status:409});
     const rules=service.validateRules(req.body.rules,await service.eligibleClasses(conn,p));
     const [[existing]]=await conn.query("SELECT id FROM tuition_payments WHERE profile_id=? AND period_month>=? AND payment_type='both' AND id>? LIMIT 1",[p.id,month,Number(p.cycle_after_payment_id||0)]);
     if(existing)throw Object.assign(new Error('Có phiếu thu gộp học phí và sách từ tháng này. Hãy đối soát phiếu hoặc chọn tháng bắt đầu sau kỳ đã thu.'),{status:409});

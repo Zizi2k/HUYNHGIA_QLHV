@@ -22,14 +22,18 @@ function validateRules(rules, eligible){
   return result;
 }
 function calculate(rules,attendance){
-  const map=new Map(rules.map(r=>[r.classId,r])), groups=new Map(), seen=new Set();
-  for(const row of attendance){
+  const map=new Map(rules.map(r=>[r.classId,r])), groups=new Map(), seen=new Set(), mainCounts=new Map();
+  for(const row of [...attendance].sort((a,b)=>String(a.session_date||"").localeCompare(String(b.session_date||""))||Number(a.session_id)-Number(b.session_id))){
     if(!['present','late'].includes(row.status))continue;
     const r=map.get(Number(row.class_id));if(!r)continue;
     const key=String(row.session_id);if(seen.has(key))continue;seen.add(key);
     const main=r.kind==='main'?r:map.get(r.mainClassId);if(!main)continue;
     const g=groups.get(r.classId)||{classId:r.classId,mainClassId:main.classId,kind:r.kind,rate:main.rate,sessions:0,amount:0};
-    g.sessions++;g.amount+=main.rate;groups.set(r.classId,g);
+    const count=mainCounts.get(main.classId)||0;
+    const amount=Number.isSafeInteger(main.packageTotal)&&main.plannedSessions>0?
+      Math.round((count+1)*main.packageTotal/main.plannedSessions)-Math.round(count*main.packageTotal/main.plannedSessions):main.rate;
+    mainCounts.set(main.classId,count+1);
+    g.sessions++;g.amount+=amount;groups.set(r.classId,g);
   }
   const details=rules.map(r=>groups.get(r.classId)||{classId:r.classId,mainClassId:r.kind==='main'?r.classId:r.mainClassId,kind:r.kind,rate:r.kind==='main'?r.rate:map.get(r.mainClassId).rate,sessions:0,amount:0});
   return {sessions:details.reduce((s,r)=>s+r.sessions,0),amount:details.reduce((s,r)=>s+r.amount,0),details};

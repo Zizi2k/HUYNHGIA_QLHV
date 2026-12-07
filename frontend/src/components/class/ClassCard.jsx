@@ -28,7 +28,7 @@ export function ClassMediaTile({
   );
 }
 
-export default function ClassCard({ cls, canManage, onEdit, onDelete }) {
+export default function ClassCard({ cls, canManage, onEdit, onDelete, canTag, onTag }) {
   const teacherName = cls.teacher_names?.split(',')[0]?.trim() || 'Giáo viên';
   const teacherInitials = getInitials(teacherName);
 
@@ -45,6 +45,8 @@ export default function ClassCard({ cls, canManage, onEdit, onDelete }) {
         </div>
 
         <div className="class-card-badges">
+          <span className={'badge '+(cls.class_kind==='enrichment'?'text-bg-warning':'text-bg-primary')}>{cls.class_kind==='enrichment'?'Lớp tăng cường':'Lớp chính'}</span>
+          {canTag&&<button type="button" className="btn btn-sm btn-outline-secondary" onClick={()=>onTag(cls)}><i className="bi bi-tag me-1"/>Đổi phân loại</button>}
           {cls.management_type === 'external' && <span className="badge text-bg-secondary">Ngoài trung tâm</span>}
           {cls.teacher_names && (
             <div className="class-card-badge">

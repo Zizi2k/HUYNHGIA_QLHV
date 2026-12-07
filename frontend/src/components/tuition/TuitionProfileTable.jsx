@@ -59,7 +59,7 @@ export default function TuitionProfileTable({
               <td className="text-end">{formatMoney(p.book_fee)}</td>
               <td className="text-end">{formatMoney(p.tuition_paid)}</td>
               <td className="text-end">{formatMoney(p.book_paid)}</td>
-              <td className="text-end fw-semibold text-danger">{formatMoney(p.total_debt)}</td>
+              <td className="text-end fw-semibold text-danger">{formatMoney(p.total_debt)}{!!p.course_debts?.length && <div className="small fw-normal">{p.course_debts.map((c,i)=><div key={i}>{c.class_label} · {c.course_ref}: {formatMoney(c.total_debt)}</div>)}<div>Khóa mới: {formatMoney(p.current_course_debt)}</div></div>}</td>
               <td className="text-nowrap">
                 <Badge bg={st.bg}>{st.label}</Badge>
                 {hasReceipts && (
@@ -78,7 +78,7 @@ export default function TuitionProfileTable({
                 <Button variant="outline-primary" size="sm" className="me-1" onClick={() => onEdit(p.session_billing?{...p,...p.session_billing.original}:p)}>
                   Sửa
                 </Button>
-                {p.session_billing?<Link className="btn btn-outline-success btn-sm me-1" to={'/tuition-receipts?profile='+p.id+'&month='+p.session_billing.month}>Thu</Link>:<Button variant="outline-success" size="sm" className="me-1" onClick={() => onPay(p)}>Thu</Button>}
+                {(p.session_billing||p.course_debts?.length)?<Link className="btn btn-outline-success btn-sm me-1" to={'/tuition-receipts?profile='+p.id+'&month='+(p.session_billing?.month||'')}>Thu</Link>:<Button variant="outline-success" size="sm" className="me-1" onClick={() => onPay(p)}>Thu</Button>}
                 <Button variant="outline-danger" size="sm" onClick={() => onDelete(p.id)}>
                   Xóa
                 </Button>

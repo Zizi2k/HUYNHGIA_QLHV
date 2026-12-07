@@ -257,6 +257,7 @@ export default function StudentsPage() {
         onHide={() => setTransferStudent(null)}
         student={transferStudent}
         classes={classes}
+        courses={courses}
         onSuccess={loadOverview}
       />
 

@@ -8,23 +8,28 @@ export default function TransferClassModal({
   onHide,
   student,
   classes,
+  courses,
   onSuccess,
 }) {
   const [targetClassId, setTargetClassId] = useState('');
+  const [renew, setRenew] = useState(false);
+  const [next, setNext] = useState({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const availableClasses = useMemo(() => {
     if (!student) return [];
     return classes.filter(
-      (c) => c.subject === student.subject && Number(c.id) !== Number(student.class_id),
+      (c) => c.subject === student.subject && (renew || Number(c.id) !== Number(student.class_id)),
     );
-  }, [classes, student]);
+  }, [classes, student, renew]);
 
   useEffect(() => {
     if (!show) return;
     setError('');
     setTargetClassId('');
+    setRenew(student?.enrollment_status === 'expired' || Boolean(student?.course_debts?.length));
+    setNext({course_id:student?.course_id || '',start_date:new Date(Date.now()+25200000).toISOString().slice(0,10),tuition:student?.fee_after_discount ?? '',books:0});
   }, [show, student]);
 
   const handleSubmit = async (e) => {
@@ -38,6 +43,7 @@ export default function TransferClassModal({
     try {
       const res = await studentService.transferClass(student.id, {
         class_id: parseInt(targetClassId, 10),
+        ...(renew ? {next_course:{...next,course_id:Number(next.course_id),tuition:Number(next.tuition),books:Number(next.books)}} : {}),
       });
       alert(res.data.message);
       onSuccess();
@@ -54,7 +60,7 @@ export default function TransferClassModal({
   const currentClassName = student.linked_class_name || student.class_label || '—';
 
   return (
-    <Modal show={show} onHide={onHide}>
+    <Modal show={show} onHide={onHide} scrollable size="lg">
       <Modal.Header closeButton>
         <Modal.Title>Chuyển lớp học viên</Modal.Title>
       </Modal.Header>
@@ -68,6 +74,21 @@ export default function TransferClassModal({
             <div><strong>Lớp hiện tại:</strong> {currentClassName}</div>
           </Alert>
 
+          <Form.Check type="checkbox" className="mb-3" checked={renew} disabled={Boolean(student.course_debts?.length)}
+            label="Kết thúc khóa cũ và đăng ký khóa mới" onChange={e=>{setRenew(e.target.checked);setTargetClassId('');}}/>
+          {renew && <div className="border rounded p-3 mb-3">
+            <div className="fw-semibold mb-2">Công nợ khóa trước: {Number(student.total_debt||0).toLocaleString('vi-VN')} đ</div>
+            <div className="small mb-2">Giữ nguyên tài khoản, mã học viên và phiếu thu cũ. Công nợ cũ được thu trước; không chuyển khoản tiền đã đóng sang khóa mới.</div>
+            <Form.Label>Khóa học mới</Form.Label>
+            <Form.Select required value={next.course_id??''} onChange={e=>setNext({...next,course_id:e.target.value})}>
+              <option value="">Chọn khóa học</option>
+              {(courses||[]).filter(c=>c.subject===student.subject&&c.is_active).map(c=><option key={c.id} value={c.id}>{c.name} ({c.duration_months} tháng)</option>)}
+            </Form.Select>
+            {[['start_date','Ngày bắt đầu','date'],['tuition','Học phí khóa mới (đ)','number'],['books','Tiền sách khóa mới (đ)','number']].map(([key,label,type])=><Form.Group key={key} className="mt-2">
+              <Form.Label>{label}</Form.Label><Form.Control required type={type} min={type==='number'?0:undefined} step={type==='number'?1:undefined} value={next[key]??''} onChange={e=>setNext({...next,[key]:e.target.value})}/>
+            </Form.Group>)}
+            <div className="mt-2 fw-semibold">Tổng cần thu dự kiến: {(Number(student.total_debt||0)+Number(next.tuition||0)+Number(next.books||0)).toLocaleString('vi-VN')} đ</div>
+          </div>}
           {availableClasses.length === 0 ? (
             <Alert variant="warning" className="mb-0">
               Không có lớp khác cùng môn để chuyển. Tạo thêm lớp hoặc cập nhật môn cho lớp.
@@ -86,7 +107,7 @@ export default function TransferClassModal({
                 ))}
               </Form.Select>
               <Form.Text className="text-muted">
-                Học viên sẽ rời lớp cũ và được thêm vào lớp mới. Hồ sơ học phí cập nhật theo lớp mới.
+                Học viên sẽ rời lớp cũ nếu chọn lớp khác; thông tin và lịch sử đã lưu được giữ nguyên.
               </Form.Text>
             </Form.Group>
           )}

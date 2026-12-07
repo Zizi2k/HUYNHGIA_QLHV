@@ -2,7 +2,7 @@ const pool = require('../config/db');
 const {
   buildStudentUsername, extractStudentNumber, ensureUniqueUsername, regenerateClassUsernames,
 } = require('../utils/username');
-const { parseAmount, SUBJECTS, enrichProfile, resolveTuitionAmounts } = require('../utils/tuitionHelpers');
+const { parseAmount, SUBJECTS, enrichProfile, resolveTuitionAmounts, archiveCourse, transferHistory } = require('../utils/tuitionHelpers');
 const { getNextStudentCode, inferSubjectFromClassName, validateStudentCodeFormat } = require('../utils/studentCode');
 const { addMonthsToDate, getEnrollmentStatus } = require('../utils/dateHelpers');
 const { PROFILE_SELECT, CENTER_TUITION, insertTuitionProfile } = require('../utils/tuitionProfileDb');
@@ -92,7 +92,8 @@ const getOverview = async (req, res) => {
     const [rows] = await pool.query(sql, params);
     const paymentMap = await fetchPaymentsForProfiles(rows.map((r) => r.id));
 
-    let result = rows.map((row) => {
+    const effectiveRows=await require("../services/sessionTuition").applySessionFees(pool,rows);
+    let result = effectiveRows.map((row) => {
       const enriched = enrichProfile(row, paymentMap[row.id] || []);
       const enrollment = getEnrollmentStatus(row.end_date);
       const { _payments, monthPaid, ...rest } = enriched;
@@ -213,6 +214,7 @@ const createEnrollment = async (req, res) => {
       return res.status(scopeErr.status || 403).json({ message: scopeErr.message });
     }
 
+    if (tuition?.billing_mode === 'session') await require('../services/sessionTuition').ensureSessionTuition();
     await conn.beginTransaction();
 
     let userId;
@@ -261,7 +263,7 @@ const createEnrollment = async (req, res) => {
       tuition: tuition || {},
       courseId: course_id,
       startDate: start_date,
-      endDate,
+      endDate, actor: req.user,
     });
 
     await regenerateClassUsernames(conn, class_id);
@@ -277,6 +279,7 @@ const createEnrollment = async (req, res) => {
     });
   } catch (err) {
     await conn.rollback();
+    if (err.status) return res.status(err.status).json({message:err.message});
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({ message: 'Học viên đã tồn tại hoặc trùng hồ sơ môn học' });
     }
@@ -293,7 +296,7 @@ const updateEnrollment = async (req, res) => {
       course_id, start_date, class_id, fullname, phone, zalo, tuition, code, student_code,
     } = req.body;
 
-    const [profiles] = await conn.query('SELECT * FROM tuition_profiles WHERE id = ?', [req.params.id]);
+    const [profiles] = await conn.query('SELECT * FROM tuition_profiles WHERE id = ? FOR UPDATE', [req.params.id]);
     if (profiles.length === 0) {
       return res.status(404).json({ message: 'Không tìm thấy hồ sơ học viên' });
     }
@@ -498,12 +501,14 @@ const updateEnrollment = async (req, res) => {
 const transferStudent = async (req, res) => {
   const conn = await pool.getConnection();
   try {
-    const { class_id: newClassId } = req.body;
+    const { class_id: newClassId, next_course: next } = req.body;
+    await require("../services/sessionTuition").ensureSessionTuition();
+    await conn.beginTransaction();
     if (!newClassId) {
       return res.status(400).json({ message: 'Vui lòng chọn lớp mới' });
     }
 
-    const [profiles] = await conn.query('SELECT * FROM tuition_profiles WHERE id = ?', [req.params.id]);
+    const [profiles] = await conn.query('SELECT * FROM tuition_profiles WHERE id = ? FOR UPDATE', [req.params.id]);
     if (profiles.length === 0) {
       return res.status(404).json({ message: 'Không tìm thấy học viên' });
     }
@@ -521,7 +526,7 @@ const transferStudent = async (req, res) => {
       return res.status(400).json({ message: 'Học viên chưa có tài khoản trong hệ thống' });
     }
 
-    if (Number(newClassId) === Number(profile.class_id)) {
+    if (!next && Number(newClassId) === Number(profile.class_id)) {
       return res.status(400).json({ message: 'Học viên đã ở lớp này' });
     }
 
@@ -540,9 +545,31 @@ const transferStudent = async (req, res) => {
     const oldClassId = profile.class_id;
     let oldClassName = profile.class_label;
 
-    await conn.beginTransaction();
+    const [[oldClass]] = oldClassId ? await conn.query('SELECT name,management_type FROM classes WHERE id=?',[oldClassId]) : [[]];
+    if ((oldClass?.management_type||'center') !== (newClass.management_type||'center')) {
+      return res.status(400).json({message:'Không chuyển hồ sơ học phí giữa lớp trong và ngoài trung tâm.'});
+    }
+    const [[plan]] = await conn.query('SELECT profile_id FROM tuition_session_plans WHERE profile_id=? LIMIT 1',[profile.id]);
+    if (next && plan) return res.status(409).json({message:'Hồ sơ tính theo buổi: cần đối soát theo tháng, không thể mở khóa học phí cố định.'});
+    if (!next && transferHistory(profile).length) return res.status(400).json({message:'Hồ sơ đã có lịch sử khóa: hãy chọn mở khóa mới để giữ đúng công nợ.'});
+    if (next) {
+      const validDate = v => typeof v==='string' && /^20\d{2}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0,10)===v;
+      const [[course]] = await conn.query('SELECT id,name,duration_months FROM training_courses WHERE id=? AND subject=? AND is_active=1',[next.course_id,profile.subject]);
+      if (!course || !validDate(next.start_date) || ![next.tuition,next.books].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=9999999999)) {
+        return res.status(400).json({message:'Chọn khóa, ngày bắt đầu và số tiền hợp lệ.'});
+      }
+      const end = addMonthsToDate(next.start_date, course.duration_months);
+      const [payments] = await conn.query('SELECT * FROM tuition_payments WHERE profile_id=? FOR UPDATE',[profile.id]);
+      const [[oldCourse]] = await conn.query('SELECT name FROM training_courses WHERE id=?',[profile.course_id]);
+      const history = archiveCourse({...profile,linked_class_name:oldClass?.name,course_name:oldCourse?.name},payments);
+      const cutoff=history[history.length-1].cutoff_payment_id;
+      await conn.query(`UPDATE tuition_profiles SET course_transfer_history=?,cycle_after_payment_id=?,course_id=?,start_date=?,end_date=?,
+        base_fee=?,fee_before_discount=?,fee_after_discount=?,book_fee=?,discount_id=NULL,discount_reason=NULL,
+        enrichment_class=NULL,needs_fee_renewal=0,fee_renewal_note=NULL,fee_renewal_flagged_at=NULL,fee_renewal_flagged_by=NULL WHERE id=?`,
+        [JSON.stringify(history),cutoff,course.id,next.start_date,end,next.tuition,next.tuition,next.tuition,next.books,profile.id]);
+    }
 
-    if (oldClassId) {
+    if (oldClassId && Number(oldClassId)!==Number(newClassId)) {
       const [oldClasses] = await conn.query('SELECT name FROM classes WHERE id = ?', [oldClassId]);
       oldClassName = oldClasses[0]?.name || oldClassName;
       await conn.query('DELETE FROM class_members WHERE class_id = ? AND user_id = ?', [
@@ -565,8 +592,10 @@ const transferStudent = async (req, res) => {
       [newClassId, newClass.name, newClass.name, profile.id]
     );
 
-    if (oldClassId) await regenerateClassUsernames(conn, oldClassId);
-    await regenerateClassUsernames(conn, newClassId);
+    if (!next) {
+      if (oldClassId) await regenerateClassUsernames(conn, oldClassId);
+      await regenerateClassUsernames(conn, newClassId);
+    }
 
     await logAction({
       actorId: req.user.id,
@@ -596,6 +625,7 @@ const transferStudent = async (req, res) => {
     await conn.rollback();
     res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
   } finally {
+    await conn.rollback();
     conn.release();
   }
 };
