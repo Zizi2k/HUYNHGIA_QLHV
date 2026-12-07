@@ -14,12 +14,14 @@ const details = [['student_code', 'Mã học sinh'], ['fullname', 'Họ tên'], 
   ['discount_reason', 'Lý do ưu đãi']];
 const amountDue = (p, type) => ({ tuition: p.tuition_debt, book: p.book_debt, both: p.total_debt })[type];
 const fresh = (p) => ({ payment_type: p.tuition_debt > 0 ? 'tuition' : 'book', amount: String(p.tuition_debt || p.book_debt || ''),
-  method: 'cash', payment_date: today(), period_month: today().slice(0, 7), note: '', book_no: '', receipt_no: '' });
+  method: 'cash', payment_date: today(), period_month: p.session_billing?.month || today().slice(0, 7), note: '', book_no: '', receipt_no: '' });
 const issue = (e) => e.response?.data?.message || 'Không thể xử lý phiếu thu.';
 
 export default function TuitionReceiptDeskPage() {
   const [params] = useSearchParams();
   const linkedProfileId = params.get('profile');
+  const linkedMonth = params.get('month');
+  const [month,setMonth]=useState(/^20\d{2}-(0[1-9]|1[0-2])$/.test(linkedMonth||'')?linkedMonth:today().slice(0,7));
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState([]);
   const [profile, setProfile] = useState(null);
@@ -42,7 +44,7 @@ export default function TuitionReceiptDeskPage() {
     closeForm();
     setError('');
     setNotice('');
-    api.get(base + '/profiles/' + linkedProfileId, { signal: controller.signal })
+    api.get(base + '/profiles/' + linkedProfileId, { signal: controller.signal,params:{month} })
       .then(({ data }) => {
         if (controller.signal.aborted) return;
         setProfile(data);
@@ -51,9 +53,9 @@ export default function TuitionReceiptDeskPage() {
       .catch((err) => { if (!controller.signal.aborted) setError(issue(err)); })
       .finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
-  }, [linkedProfileId]);
+  }, [linkedProfileId,month]);
   async function load(id) {
-    const { data } = await api.get(base + '/profiles/' + id);
+    const { data } = await api.get(base + '/profiles/' + id,{params:{month}});
     setProfile(data); closeForm();
   }
   async function select(id) {
@@ -121,6 +123,7 @@ export default function TuitionReceiptDeskPage() {
         value={search} onChange={(e) => setSearch(e.target.value)} />
       <button className="btn btn-outline-primary" type="submit">Tìm</button>
     </form>
+    <label className="form-label">Tháng tính học phí<input className="form-control" type="month" value={month} disabled={busy||!!draft} onChange={async e=>{const m=e.target.value;if(!m)return;setMonth(m);if(profile&&!linkedProfileId){setBusy(true);try{setProfile((await api.get(base+'/profiles/'+profile.id,{params:{month:m}})).data);}catch(err){setError(issue(err));setProfile(null);}finally{setBusy(false);}}}}/></label>
     <label className="form-label w-100">Học sinh
       <select className="form-select" disabled={busy} value={profile?.id ?? ''} onChange={(e) => { if (e.target.value) void select(e.target.value); }}>
         <option value="">Chọn hồ sơ học phí</option>
@@ -134,6 +137,7 @@ export default function TuitionReceiptDeskPage() {
       <dl className="row mb-1">{details.map(([key, title]) => <div className="col-md-4 mb-2" key={key}>
         <dt>{title}</dt><dd>{profile[key] ? String(profile[key]).slice(0, key.endsWith('_date') ? 10 : undefined) : '—'}</dd>
       </div>)}</dl>
+      {profile.session_billing&&<p className="badge bg-info">Học phí theo buổi · {profile.session_billing.month} · {profile.session_billing.sessions} buổi</p>}
       <p>Học phí sau ưu đãi: <strong>{vnd(profile.fee_after_discount)}</strong> · Sách: {vnd(profile.book_fee)} · Đã thu: {vnd(profile.total_paid)} · Còn thu: <strong>{vnd(profile.total_debt)}</strong></p>
       <button type="button" className="btn btn-sm btn-outline-secondary mb-3" disabled={busy} onClick={() => select(profile.id)}>Tải lại học phí</button>
       <button type="button" className="btn btn-primary mb-3 ms-2" disabled={busy || profile.total_debt <= 0}
@@ -152,17 +156,17 @@ export default function TuitionReceiptDeskPage() {
                 <label className="col-md-4">Khoản thu<select className="form-select" value={draft.payment_type} onChange={(e) => {
                   const type = e.target.value;
                   setDraft({ ...draft, payment_type: type, amount: editing ? draft.amount : String(amountDue(profile, type) || '') });
-                }}>{Object.entries(label).map(([key, value]) => <option value={key} key={key}>{value}</option>)}</select></label>
+                }}>{Object.entries(label).filter(([key])=>!profile.session_billing||key!=='both').map(([key, value]) => <option value={key} key={key}>{value}</option>)}</select></label>
                 <label className="col-md-4">Số tiền thực thu (VND)<input className="form-control" type="number" min="1" step="1" required {...bind('amount')} /></label>
                 <label className="col-md-4">Phương thức<select className="form-select" {...bind('method')}>
                   <option value="cash">Tiền mặt</option><option value="transfer">Chuyển khoản</option></select></label>
                 <label className="col-md-3">Ngày thu<input className="form-control" type="date" max={today()} required {...bind('payment_date')} /></label>
-                <label className="col-md-3">Tháng áp dụng<input className="form-control" type="month" required {...bind('period_month')} /></label>
+                <label className="col-md-3">Tháng áp dụng<input className="form-control" type="month" required disabled={!!profile.session_billing} {...bind('period_month')} /></label>
                 <label className="col-md-3">Quyển số<input className="form-control" maxLength={20} {...bind('book_no')} /></label>
                 <label className="col-md-3">Số phiếu<input className="form-control" maxLength={20} {...bind('receipt_no')} placeholder="Tự sinh nếu để trống" /></label>
                 <label className="col-12">Ghi chú<textarea className="form-control" maxLength={500} {...bind('note')} /></label>
               </div>
-              {!editing && <label className="d-block my-3"><input type="checkbox" className="form-check-input me-2" checked={Boolean(next)}
+              {!editing && !profile.session_billing && <label className="d-block my-3"><input type="checkbox" className="form-check-input me-2" checked={Boolean(next)}
                 onChange={(e) => setNext(e.target.checked ? { tuition: profile.fee_after_discount ?? 0, books: profile.book_fee ?? 0,
                   start_date: today(), end_date: '' } : null)} /> Bắt đầu khóa mới sau khi xác nhận thu đủ</label>}
               {next && <div className="row g-2 mb-3">
@@ -187,7 +191,7 @@ export default function TuitionReceiptDeskPage() {
         <span className="me-auto">#{p.receipt_no || p.id} · {p.paid_date} · {label[p.payment_type]} · <strong>{vnd(p.amount)}</strong>
           {p.id <= profile.cycle_after_payment_id && ' · Khóa đã kết thúc'}</span>
         <button className="btn btn-sm btn-outline-primary" type="button" disabled={busy} onClick={() => exportPdf(profile.id, p.id)}>Xuất PDF</button>
-        {p.id > profile.cycle_after_payment_id && <button className="btn btn-sm btn-outline-secondary" disabled={busy} type="button" onClick={() => {
+        {p.id > profile.cycle_after_payment_id && (!profile.session_billing||(p.period_month===profile.session_billing.month&&p.payment_type!=='both')) && <button className="btn btn-sm btn-outline-secondary" disabled={busy} type="button" onClick={() => {
           openForm({ payment_type: p.payment_type, amount: String(Math.round(Number(p.amount))), method: p.method,
             payment_date: p.paid_date, period_month: p.period_month, note: p.note || '', book_no: p.book_no || '', receipt_no: p.receipt_no || '' }, p.id);
         }}>Sửa</button>}

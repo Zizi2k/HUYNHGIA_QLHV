@@ -10,6 +10,7 @@ import FilterPanel from '../components/layout/FilterPanel';
 import ModuleSection from '../components/layout/ModuleSection';
 import { StatCard, StatCardGrid } from '../components/layout/StatCard';
 import { tuitionService, classService } from '../services';
+import SessionBilling from '../components/tuition/SessionBilling';
 import TuitionProfileTable from '../components/tuition/TuitionProfileTable';
 import DiscountManager from '../components/tuition/DiscountManager';
 import PaymentModal from '../components/tuition/PaymentModal';
@@ -252,6 +253,7 @@ export default function TuitionPage() {
           { key: 'list', label: 'Danh sách học phí', icon: 'bi-list-ul' },
           { key: 'discounts', label: 'Mức giảm giá', icon: 'bi-percent' },
           { key: 'report', label: 'Báo cáo tháng', icon: 'bi-bar-chart-line' },
+          { key: 'session-billing', label: 'Học phí theo buổi', icon: 'bi-calendar-check' },
         ]}
       >
         <Tab.Pane eventKey="list">
@@ -543,6 +545,7 @@ export default function TuitionPage() {
               </>
             )}
           </Tab.Pane>
+        <Tab.Pane eventKey="session-billing">{activeTab==='session-billing'&&<SessionBilling/>}</Tab.Pane>
       </ModuleTabs>
 
       <ProfileEditModal

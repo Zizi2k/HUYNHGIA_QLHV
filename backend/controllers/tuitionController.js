@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const {applySessionFees,vnMonth,getPlan,ensureSessionTuition}=require('../services/sessionTuition');
 const { enrichProfile, parseAmount, SUBJECTS, resolveTuitionAmounts } = require('../utils/tuitionHelpers');
 const { PROFILE_SELECT, CENTER_TUITION } = require('../utils/tuitionProfileDb');
 const { addMonthsToDate } = require('../utils/dateHelpers');
@@ -123,7 +124,7 @@ async function buildMonthlyReportStudents(subject, month, user, classIds = []) {
   );
   const paymentMap = await fetchPaymentsForProfiles(rows.map((r) => r.id));
 
-  const students = rows.map((row) => {
+  const students = (await applySessionFees(pool,rows,month)).map((row) => {
     const payments = paymentMap[row.id] || [];
     const enriched = enrichProfile(row, payments);
     const monthPaid = payments
@@ -206,7 +207,7 @@ const getProfiles = async (req, res) => {
     const [rows] = await pool.query(sql, params);
     const paymentMap = await fetchPaymentsForProfiles(rows.map((r) => r.id));
 
-    let result = rows.map((row) => {
+    let result = (await applySessionFees(pool,rows,vnMonth())).map((row) => {
       const enriched = enrichProfile(row, paymentMap[row.id] || []);
       const payments = paymentMap[row.id] || [];
       const { _payments, monthPaid, ...rest } = enriched;
@@ -248,7 +249,8 @@ const getProfileById = async (req, res) => {
     }
 
     const paymentMap = await fetchPaymentsForProfiles([rows[0].id]);
-    const enriched = enrichProfile(rows[0], paymentMap[rows[0].id] || []);
+    const [row] = await applySessionFees(pool,rows,vnMonth());
+    const enriched = enrichProfile(row, paymentMap[rows[0].id] || []);
     res.json({
       ...enriched,
       payments: paymentMap[rows[0].id] || [],
@@ -456,6 +458,10 @@ const createPayment = async (req, res) => {
       return res.status(scopeErr.status || 403).json({ message: scopeErr.message });
     }
 
+    if (payment_type==='both') {
+      await ensureSessionTuition();
+      if ((await getPlan(conn, profiles[0].id, period_month))?.rules.length) return res.status(400).json({message:'Học phí theo buổi: hãy thu học phí và sách riêng.'});
+    }
     const { userId } = await linkUserAndClass(conn, profiles[0].student_code, profiles[0].class_label);
     if (userId && !profiles[0].user_id) {
       await conn.query('UPDATE tuition_profiles SET user_id = ? WHERE id = ?', [userId, profile_id]);
@@ -514,6 +520,10 @@ const updatePayment = async (req, res) => {
     }
 
     const old = payments[0];
+    if(payment_type==='both'){
+      await ensureSessionTuition();
+      if((await getPlan(pool,old.profile_id,period_month))?.rules.length)return res.status(400).json({message:'Học phí theo buổi: hãy thu học phí và sách riêng.'});
+    }
     const parsedAmount = parseAmount(amount);
     const nextMethod = method || 'cash';
     const nextDate = payment_date || old.payment_date;

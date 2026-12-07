@@ -27,6 +27,7 @@ router.get('/payments/:id/receipt', authorize('admin', 'student'), getPaymentRec
 router.get('/discounts', authorize('admin', 'teacher'), getDiscounts);
 
 router.use(authorize('admin'));
+router.use('/session-billing', require('./sessionTuitionRoutes'));
 
 router.post('/discounts', createDiscount);
 router.put('/discounts/:id', updateDiscount);

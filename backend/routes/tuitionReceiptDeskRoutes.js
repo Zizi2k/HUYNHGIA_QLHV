@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const { appendStudentCodeScopeSql, isSuperAdmin } = require('../utils/adminScope');
 const { ensureDepartments, managedBy, managerStatus } = require('../services/staffDepartments');
 const { PROFILE_SELECT, CENTER_TUITION } = require('../utils/tuitionProfileDb');
+const { applySessionFees, vnMonth, monthField } = require('../services/sessionTuition');
 const { computeDebt } = require('../utils/tuitionHelpers');
 const { buildReceiptData } = require('../utils/tuitionReceiptHelpers');
 const { buildTuitionReceiptPdf } = require('../utils/tuitionReceiptPdf');
@@ -70,7 +71,8 @@ router.get('/profiles', handle(async (req, res, access) => {
 }));
 
 router.get('/profiles/:id', handle(async (req, res, access) => {
-  const row = await profile(pool, req.params.id, access);
+  const raw = await profile(pool, req.params.id, access);
+  const [row] = await applySessionFees(pool,[raw],monthField(req.query.month||vnMonth()));
   const payments = await paymentRows(pool, row.id);
   res.json({ ...row, ...computeDebt(row, payments), payments });
 }));
@@ -82,10 +84,14 @@ async function save(req, res, access) {
   if (paymentDate > vnToday() || typeof b.period_month !== 'string' || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(b.period_month) ||
     !['tuition', 'book', 'both'].includes(b.payment_type) || !['cash', 'transfer'].includes(b.method)) fail(400, 'Thông tin thanh toán không hợp lệ');
   const fields = [b.payment_type, amount, b.method, paymentDate, b.period_month, field(b.note, 500), field(b.book_no, 20), field(b.receipt_no, 20)];
+  const {ensureSessionTuition}=require('../services/sessionTuition');
+  await ensureSessionTuition();
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const row = await profile(conn, req.params.id, access, true);
+    const raw = await profile(conn, req.params.id, access, true);
+    const [row] = await applySessionFees(conn,[raw],b.period_month);
+    if(row.session_billing&&(b.next||b.payment_type==='both'))fail(400,'Học phí theo buổi: thu riêng học phí hoặc sách, không mở khóa mới.');
     const payments = await paymentRows(conn, row.id, true);
     const cutoff = Number(row.cycle_after_payment_id);
     const current = computeDebt(row, payments);
@@ -93,7 +99,7 @@ async function save(req, res, access) {
     let id = null;
     if (req.params.paymentId) {
       id = Number(req.params.paymentId);
-      if (!payments.some((p) => p.id === id && p.id > cutoff)) fail(409, 'Chỉ sửa phiếu của khóa hiện tại.');
+      if (!payments.some((p) => p.id === id && p.id > cutoff && (!row.session_billing||p.period_month===b.period_month))) fail(409, 'Chỉ sửa phiếu của khóa hiện tại.');
       if (b.next) fail(400, 'Không mở khóa mới từ thao tác sửa phiếu.');
     }
     const debt = computeDebt(row, payments.filter((p) => p.id !== id));
