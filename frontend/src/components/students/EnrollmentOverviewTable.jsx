@@ -73,6 +73,7 @@ export default function EnrollmentOverviewTable({ students, onEdit, onTransfer }
                 ) : (
                   <span className="text-success">0</span>
                 )}
+                {!!s.course_debts?.length && <div className="small">{s.course_debts.map((c,i)=><div key={i}>{c.class_label} · {c.course_ref}: {formatMoney(c.total_debt)}</div>)}<div>Khóa mới: {formatMoney(s.current_course_debt)}</div></div>}
               </td>
               <td><Badge bg={paySt.bg}>{paySt.label}</Badge></td>
               <td className="text-center">
@@ -89,12 +90,12 @@ export default function EnrollmentOverviewTable({ students, onEdit, onTransfer }
                     variant="light"
                     size="sm"
                     title="Sửa"
-                    onClick={() => onEdit(s)}
+                    onClick={() => onEdit(s.session_billing?{...s,...s.session_billing.original}:s)}
                   >
                     <i className="bi bi-pencil text-primary" />
                   </Button>
                   <Link
-                    to="/tuition"
+                    to={`/tuition-receipts?profile=${s.id}`}
                     className="btn btn-light btn-sm"
                     title="Xem học phí"
                   >

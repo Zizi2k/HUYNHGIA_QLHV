@@ -21,7 +21,7 @@ const PROFILE_SELECT = `
 
 async function insertTuitionProfile(conn, {
   studentCode, userId, fullname, subject, classId, classLabel,
-  phone, zalo, tuition, courseId, startDate, endDate,
+  phone, zalo, tuition, courseId, startDate, endDate, actor,
 }) {
   const { feeBefore, feeAfter } = await resolveTuitionAmounts(conn, {
     fee_before_discount: tuition.fee_before_discount,
@@ -57,6 +57,7 @@ async function insertTuitionProfile(conn, {
       endDate || null,
     ]
   );
+  if (tuition.billing_mode) await require("../services/enrollmentBilling").configureEnrollment(conn,{profileId:result.insertId,userId,classId,subject,tuition,feeAfter,startDate,actor});
   return result.insertId;
 }
 

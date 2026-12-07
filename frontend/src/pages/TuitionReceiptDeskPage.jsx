@@ -139,6 +139,11 @@ export default function TuitionReceiptDeskPage() {
       </div>)}</dl>
       {profile.session_billing&&<p className="badge bg-info">Học phí theo buổi · {profile.session_billing.month} · {profile.session_billing.sessions} buổi</p>}
       <p>Học phí sau ưu đãi: <strong>{vnd(profile.fee_after_discount)}</strong> · Sách: {vnd(profile.book_fee)} · Đã thu: {vnd(profile.total_paid)} · Còn thu: <strong>{vnd(profile.total_debt)}</strong></p>
+      {!!profile.course_debts?.length && <div className="table-responsive mb-3"><table className="table table-sm table-bordered align-middle">
+        <thead className="table-light"><tr><th>Mã HV / lượt khóa</th><th>Lớp / khóa</th><th>Thời gian</th><th className="text-end">Nợ HP</th><th className="text-end">Nợ sách</th><th className="text-end">Còn thu</th></tr></thead>
+        <tbody>{profile.course_debts.map((c,i)=><tr key={i}><td>{c.course_ref}</td><td>{c.class_label} · {c.course_name||'Khóa cũ'}</td><td>{String(c.start_date||'').slice(0,10)} – {String(c.end_date||'').slice(0,10)}</td><td className="text-end">{vnd(c.tuition_debt)}</td><td className="text-end">{vnd(c.book_debt)}</td><td className="text-end">{vnd(c.total_debt)}</td></tr>)}
+        <tr className="table-primary"><td>{profile.student_code} / {profile.course_debts.length+1}</td><td>{profile.class_label} · Khóa mới</td><td>{String(profile.start_date||'').slice(0,10)} – {String(profile.end_date||'').slice(0,10)}</td><td className="text-end">{vnd(profile.current_tuition_debt)}</td><td className="text-end">{vnd(profile.current_book_debt)}</td><td className="text-end">{vnd(profile.current_course_debt)}</td></tr></tbody>
+      </table><small>Phiếu thu tự động đối trừ khoản nợ cũ trước, theo loại học phí hoặc sách.</small></div>}
       <button type="button" className="btn btn-sm btn-outline-secondary mb-3" disabled={busy} onClick={() => select(profile.id)}>Tải lại học phí</button>
       <button type="button" className="btn btn-primary mb-3 ms-2" disabled={busy || profile.total_debt <= 0}
         onClick={() => openForm(fresh(profile))}>Lập phiếu thu</button>
@@ -189,7 +194,7 @@ export default function TuitionReceiptDeskPage() {
       {!profile.payments.length && <p>Chưa có phiếu thu.</p>}
       <ul className="list-group">{profile.payments.map((p) => <li key={p.id} className="list-group-item d-flex flex-wrap gap-2 align-items-center">
         <span className="me-auto">#{p.receipt_no || p.id} · {p.paid_date} · {label[p.payment_type]} · <strong>{vnd(p.amount)}</strong>
-          {p.id <= profile.cycle_after_payment_id && ' · Khóa đã kết thúc'}</span>
+          {p.id <= profile.cycle_after_payment_id && ' · Khóa đã kết thúc'}{profile.payment_allocations?.[p.id]?.map((a,i)=><small className="d-block" key={i}>{a.course_ref} · {a.class_label} · {vnd(a.amount)}</small>)}</span>
         <button className="btn btn-sm btn-outline-primary" type="button" disabled={busy} onClick={() => exportPdf(profile.id, p.id)}>Xuất PDF</button>
         {p.id > profile.cycle_after_payment_id && (!profile.session_billing||(p.period_month===profile.session_billing.month&&p.payment_type!=='both')) && <button className="btn btn-sm btn-outline-secondary" disabled={busy} type="button" onClick={() => {
           openForm({ payment_type: p.payment_type, amount: String(Math.round(Number(p.amount))), method: p.method,

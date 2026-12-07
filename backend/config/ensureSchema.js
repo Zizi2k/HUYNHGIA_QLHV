@@ -83,6 +83,11 @@ async function ensureSchema() {
     await pool.query(stmt);
   }
   try {
+    await pool.query("ALTER TABLE classes ADD COLUMN class_kind ENUM('main','enrichment') NOT NULL DEFAULT 'main'");
+  } catch (err) {
+    if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+  }
+  try {
     await pool.query("ALTER TABLE classes ADD COLUMN management_type ENUM('center','external') NOT NULL DEFAULT 'center'");
   } catch (err) {
     if (err.code !== 'ER_DUP_FIELDNAME') throw err;
@@ -105,7 +110,7 @@ async function ensureSchema() {
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   )`);
 
-  for (const col of ['course_id INT NULL', 'start_date DATE NULL', 'end_date DATE NULL', 'cycle_after_payment_id INT NOT NULL DEFAULT 0']) {
+  for (const col of ['course_id INT NULL', 'start_date DATE NULL', 'end_date DATE NULL', 'cycle_after_payment_id INT NOT NULL DEFAULT 0', 'course_transfer_history JSON NULL']) {
     try {
       await pool.query(`ALTER TABLE tuition_profiles ADD COLUMN ${col}`);
     } catch (err) {

@@ -36,3 +36,15 @@ test('apply session billing across profiles, preserve legacy values and zero att
  assert.equal(rows[0].session_billing.details[1].mainClassName,'EN chính');
  assert.equal(rows[0].session_billing.original.fee_after_discount,600000);
 });
+test('package divides across main and enrichment and reconciles rounding exactly',()=>{
+ const {packageRule}=require('../services/enrollmentBilling');
+ const rule=packageRule(1500000,8,3);
+ const rules=[{classId:1,kind:'main',...rule},{classId:2,kind:'enrichment',mainClassId:1}];
+ const records=Array.from({length:11},(_,i)=>({session_id:i+1,class_id:i<8?1:2,status:'present'}));
+ const result=calculate(rules,records);
+ assert.equal(result.amount,1500000);
+ assert.equal(result.sessions,11);
+ assert.equal(result.details.reduce((sum,r)=>sum+r.amount,0),1500000);
+ assert.equal(calculate(rules,records.slice(0,3)).amount,Math.round(3*1500000/11));
+ assert.throws(()=>packageRule(1500000,0,0));
+});

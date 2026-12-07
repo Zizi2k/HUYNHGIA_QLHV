@@ -1,4 +1,4 @@
-const { formatMoney } = require('./tuitionHelpers');
+const { formatMoney, computeDebt, transferHistory } = require('./tuitionHelpers');
 const { numberToVietnameseWords } = require('./vietnameseNumberWords');
 
 const ORG_BY_PREFIX = {
@@ -50,6 +50,14 @@ function formatBookNo(value, paymentDate) {
   return String(new Date(paymentDate || Date.now()).getFullYear());
 }
 
+function receiptCourseProfile(payment, profile, payments) {
+  if (!transferHistory(profile).length) return profile;
+  const parts=computeDebt(profile,payments).payment_allocations?.[payment.id] || [];
+  if (!parts.length) return profile;
+  const labels=[...new Set(parts.map(p=>p.class_label).filter(Boolean))].join(' / ');
+  return {...profile,current_class:labels,class_label:labels,linked_class_name:labels,course_name:[...new Set(parts.map(p=>p.course_ref))].join(' · ')};
+}
+
 function buildReceiptData(payment, profile, recorder) {
   const org = resolveReceiptOrg(profile.student_code);
   const date = formatReceiptDate(payment.payment_date);
@@ -81,6 +89,7 @@ module.exports = {
   resolveReceiptOrg,
   paymentReasonLabel,
   buildReceiptData,
+  receiptCourseProfile,
   formatReceiptDate,
   formatReceiptSerial,
   formatBookNo,

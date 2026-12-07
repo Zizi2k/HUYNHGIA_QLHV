@@ -31,6 +31,7 @@ export const classService = {
   getById: (id) => api.get(`/classes/${id}`),
   create: (data) => api.post('/classes', data),
   update: (id, data) => api.put(`/classes/${id}`, data),
+  setKind:(id,class_kind)=>api.patch(`/classes/${id}/kind`,{class_kind}),
   uploadAvatar: (id, formData) => api.post(`/classes/${id}/avatar`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   }),

@@ -73,7 +73,66 @@ async function resolveTuitionAmounts(conn, {
   };
 }
 
+function transferHistory(profile) {
+  const value = profile.course_transfer_history;
+  return (typeof value === 'string' ? JSON.parse(value) : value) || [];
+}
+
+// Replay each completed cycle once; no receipt is counted in two cycles.
+function transferredDebt(profile, payments, history) {
+  const old = [], allocations = {};
+  let previous = Number(history[0].cycle_after_payment_id || 0);
+  const ordered = [...payments].sort((a,b) => Number(a.id)-Number(b.id));
+  function allocate(p, current) {
+    let left = Number(p.amount) || 0;
+    const parts = [];
+    for (const row of old) {
+      for (const type of ['tuition','book']) {
+        if (p.payment_type !== 'both' && p.payment_type !== type) continue;
+        const key = type+'_debt', used = Math.min(left,row[key]);
+        if (used > 0) {
+          row[key] -= used; left -= used;
+          parts.push({class_label:row.class_label,student_code:row.student_code,course_ref:row.course_ref,amount:used,type});
+        }
+      }
+    }
+    if (left > 0) parts.push({class_label:current.class_label,student_code:current.student_code,course_ref:current.course_ref,amount:left,type:p.payment_type});
+    allocations[p.id] = parts;
+    return {...p,amount:left};
+  }
+  for (const item of history) {
+    const cutoff = Number(item.cutoff_payment_id);
+    for (const p of ordered) if (Number(p.id)>previous && Number(p.id)<=cutoff) allocate(p,item);
+    old.push({...item,tuition_debt:Number(item.tuition_debt)||0,book_debt:Number(item.book_debt)||0});
+    previous=cutoff;
+  }
+  const current = {...profile,course_ref:profile.student_code+' / '+(history.length+1)};
+  const active=ordered.filter(p=>Number(p.id)>Number(profile.cycle_after_payment_id||0));
+  const remaining=active.map(p=>allocate(p,current));
+  const debt=computeDebt({...profile,course_transfer_history:null},remaining);
+  const oldTuition=old.reduce((sum,r)=>sum+r.tuition_debt,0);
+  const oldBooks=old.reduce((sum,r)=>sum+r.book_debt,0);
+  const total=debt.total_debt+oldTuition+oldBooks;
+  const paid=active.reduce((sum,p)=>sum+Number(p.amount),0);
+  return {...debt,current_course_debt:debt.total_debt,current_tuition_debt:debt.tuition_debt,current_book_debt:debt.book_debt,
+    prior_course_debt:oldTuition+oldBooks,course_debts:old.map(r=>({...r,total_debt:r.tuition_debt+r.book_debt})),
+    payment_allocations:allocations,total_paid:paid,tuition_debt:debt.tuition_debt+oldTuition,book_debt:debt.book_debt+oldBooks,total_debt:total,
+    status:total===0?'paid':paid>0?'partial':'unpaid'};
+}
+function archiveCourse(profile,payments) {
+  const history=transferHistory(profile), debt=computeDebt(profile,payments);
+  const cutoff=Math.max(Number(profile.cycle_after_payment_id||0),...payments.map(p=>Number(p.id)||0));
+  return [...history,{class_id:profile.class_id,class_label:profile.linked_class_name||profile.class_label,
+    student_code:profile.student_code,course_id:profile.course_id,course_name:profile.course_name,
+    course_ref:profile.student_code+' / '+(history.length+1),start_date:profile.start_date,end_date:profile.end_date,
+    fee_after_discount:profile.fee_after_discount,book_fee:profile.book_fee,
+    tuition_paid_at_close:debt.tuition_paid,book_paid_at_close:debt.book_paid,
+    cycle_after_payment_id:Number(profile.cycle_after_payment_id||0),cutoff_payment_id:cutoff,
+    tuition_debt:debt.current_tuition_debt??debt.tuition_debt,book_debt:debt.current_book_debt??debt.book_debt}];
+}
 function computeDebt(profile, payments = []) {
+  const history=transferHistory(profile);
+  if(history.length && !profile.session_billing) return transferredDebt(profile,payments,history);
   const feeAfter = Number(profile.fee_after_discount) || 0;
   const bookFee = Number(profile.book_fee) || 0;
 
@@ -186,6 +245,8 @@ module.exports = {
   resolveFeeAfterWithDiscount,
   resolveTuitionAmounts,
   computeDebt,
+  archiveCourse,
+  transferHistory,
   enrichProfile,
   formatMonthYear,
   formatMoney,

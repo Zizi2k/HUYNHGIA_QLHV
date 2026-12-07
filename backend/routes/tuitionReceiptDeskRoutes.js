@@ -4,8 +4,8 @@ const { appendStudentCodeScopeSql, isSuperAdmin } = require('../utils/adminScope
 const { ensureDepartments, managedBy, managerStatus } = require('../services/staffDepartments');
 const { PROFILE_SELECT, CENTER_TUITION } = require('../utils/tuitionProfileDb');
 const { applySessionFees, vnMonth, monthField } = require('../services/sessionTuition');
-const { computeDebt } = require('../utils/tuitionHelpers');
-const { buildReceiptData } = require('../utils/tuitionReceiptHelpers');
+const { computeDebt, archiveCourse, transferHistory } = require('../utils/tuitionHelpers');
+const { buildReceiptData, receiptCourseProfile } = require('../utils/tuitionReceiptHelpers');
 const { buildTuitionReceiptPdf } = require('../utils/tuitionReceiptPdf');
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
@@ -124,6 +124,7 @@ async function save(req, res, access) {
         book_fee: row.book_fee, cycle_after_payment_id: cutoff, ...after };
       await conn.query(`INSERT INTO tuition_cycle_history (profile_id,closed_by,last_payment_id,snapshot) VALUES (?,?,?,?)`,
         [row.id, req.user.id, id, JSON.stringify(snapshot)]);
+      if (transferHistory(row).length) await conn.query('UPDATE tuition_profiles SET course_transfer_history=? WHERE id=?',[JSON.stringify(archiveCourse(row,[...payments,{id,amount,payment_type:b.payment_type}])),row.id]);
       await conn.query(`UPDATE tuition_profiles SET cycle_after_payment_id=?,base_fee=?,fee_before_discount=?,
         fee_after_discount=?,book_fee=?,discount_id=NULL,discount_reason=NULL,start_date=?,end_date=?,
         needs_fee_renewal=0,fee_renewal_note=NULL,fee_renewal_flagged_at=NULL,fee_renewal_flagged_by=NULL WHERE id=?`,
@@ -138,9 +139,10 @@ router.post('/profiles/:id/payments', handle(save));
 router.put('/profiles/:id/payments/:paymentId', handle(save));
 router.get('/profiles/:id/payments/:paymentId/pdf', handle(async (req, res, access) => {
   const row = await profile(pool, req.params.id, access);
-  const payment = (await paymentRows(pool, row.id)).find((p) => String(p.id) === req.params.paymentId);
+  const payments = await paymentRows(pool,row.id);
+  const payment = payments.find((p) => String(p.id) === req.params.paymentId);
   if (!payment) fail(404, 'Không tìm thấy phiếu thu');
-  const pdf = await buildTuitionReceiptPdf(buildReceiptData(payment, row, { fullname: payment.recorder_name }));
+  const pdf = await buildTuitionReceiptPdf(buildReceiptData(payment, receiptCourseProfile(payment,row,payments), { fullname: payment.recorder_name }));
   res.type('application/pdf').send(pdf);
 }));
 

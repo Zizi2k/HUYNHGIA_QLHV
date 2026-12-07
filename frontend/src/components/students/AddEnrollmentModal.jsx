@@ -1,3 +1,4 @@
+import { billingFields, EnrollmentBillingFields } from '../tuition/EnrollmentBillingFields';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Modal, Form, Button, Alert, Spinner, Row, Col,
@@ -11,6 +12,7 @@ import { applyTuitionFieldChange, isFeeAfterAutoCalculated } from '../tuition/tu
 import { lockedCodePrefix, isScopedUser } from '../../utils/adminScope';
 
 const emptyTuition = {
+  ...billingFields,
   enrichment_class: '',
   current_class: '',
   base_fee: '',
@@ -136,6 +138,7 @@ export default function AddEnrollmentModal({
       ...prev,
       subject,
       class_id: '',
+      enrichment_class_id:'',
       course_id: '',
     }));
     if (!isEdit) loadNextCode(subject, form.code_prefix);
@@ -147,7 +150,7 @@ export default function AddEnrollmentModal({
   };
 
   const handleChange = (field, value) => {
-    setForm((prev) => applyTuitionFieldChange(prev, field, value, discounts));
+    setForm((prev) => applyTuitionFieldChange(field==='class_id'?{...prev,enrichment_class_id:''}:prev, field, value, discounts));
   };
 
   const feeAfterAuto = isFeeAfterAutoCalculated(form.discount_id);
@@ -158,6 +161,7 @@ export default function AddEnrollmentModal({
     setError('');
     try {
       const tuition = {
+        ...(!isEdit?{billing_mode:form.billing_mode,enrichment_class_id:form.enrichment_class_id,main_sessions:form.main_sessions,enrichment_sessions:form.enrichment_sessions}:{}),
         enrichment_class: form.enrichment_class,
         current_class: form.current_class,
         base_fee: form.base_fee,
@@ -356,6 +360,7 @@ export default function AddEnrollmentModal({
 
               <hr className="my-4" />
               <h6 className="fw-bold mb-3">Thông tin học phí</h6>
+              {!isEdit&&<EnrollmentBillingFields form={form} onChange={handleChange} classes={classes} mainClassId={form.class_id}/>}
               <Row className="g-3">
                 <Col md={6}>
                   <Form.Group>

@@ -53,6 +53,13 @@ router.post('/:id/avatar', authorize('admin', 'teacher'), (req, res, next) => {
     uploadClassAvatar(req, res);
   });
 });
+router.patch('/:id/kind', authorize('admin','teacher'), requireClassTeacher('id'), async (req,res) => {
+  if (!['main','enrichment'].includes(req.body.class_kind)) return res.status(400).json({message:'Phân loại không hợp lệ'});
+  try {
+    await require('../config/db').query('UPDATE classes SET class_kind=? WHERE id=?',[req.body.class_kind,req.params.id]);
+    res.json({message:'Đã cập nhật phân loại lớp'});
+  } catch (err) {res.status(500).json({message:'Không thể cập nhật phân loại lớp'});}
+});
 router.put('/:id', authorize('admin'), updateClass);
 router.delete('/:id', authorize('admin'), deleteClass);
 
