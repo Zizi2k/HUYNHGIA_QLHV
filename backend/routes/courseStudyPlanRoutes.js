@@ -29,6 +29,16 @@ async function find(db,id,a,lock=false){
  const [[p]]=await db.query(`SELECT tp.* FROM tuition_profiles tp WHERE tp.id=?${a.sql}${lock?' FOR UPDATE':''}`,[id,...a.params]);
  if(!p)throw Object.assign(new Error('Không tìm thấy học viên.'),{status:404});return p;
 }
+const shifts=require('../services/studyShifts');
+router.get('/shifts/catalog',wrap(async(req,res)=>{
+ if(!['admin','teacher'].includes(req.user.role))return res.status(403).json({message:'Không có quyền xem danh mục ca.'});
+ await shifts.ensureShifts();res.json(await shifts.listShifts(pool,req.user.role==='admin'));
+}));
+router.put('/shifts/catalog',wrap(async(req,res)=>{
+ if(req.user.role!=='admin')return res.status(403).json({message:'Chỉ admin được thiết lập ca học.'});
+ const s=shifts.validateShift(req.body);await shifts.ensureShifts();
+ await pool.query('INSERT INTO study_shifts(code,name,start_time,end_time,periods,active) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),start_time=VALUES(start_time),end_time=VALUES(end_time),periods=VALUES(periods),active=VALUES(active)',[s.code,s.name,s.start,s.end,s.periods,s.active]);res.json({message:'Đã lưu ca học'});
+}));
 router.get('/:id',wrap(async(req,res,a)=>{
  const p=await find(pool,req.params.id,a),info=await study.details(pool,p);
  const session=await getPlan(pool,p.id,vnMonth());

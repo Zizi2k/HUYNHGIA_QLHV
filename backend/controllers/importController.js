@@ -40,6 +40,14 @@ const HEADER_MAP = {
   'phí sách': 'book_fee',
   'muc giam': 'discount_name',
   'mức giảm': 'discount_name',
+  'so buoi du kien': 'planned_sessions',
+  'chu nhat': 'shift_0',
+  'thu 2': 'shift_1',
+  'thu 3': 'shift_2',
+  'thu 4': 'shift_3',
+  'thu 5': 'shift_4',
+  'thu 6': 'shift_5',
+  'thu 7': 'shift_6',
   'ly do giam': 'discount_reason',
   'lý do giảm': 'discount_reason',
 };
@@ -129,6 +137,8 @@ function parseSheet(filePath) {
       book_fee: get('book_fee'),
       discount_name: get('discount_name'),
       discount_reason: get('discount_reason'),
+      planned_sessions:get('planned_sessions'),
+      ...Object.fromEntries(Array.from({length:7},(_,i)=>['shift_'+i,get('shift_'+i)])),
     };
   }).filter((r) => r.code || r.fullname);
 }
@@ -252,7 +262,7 @@ async function lookupCourse(conn, name, subject) {
 }
 
 async function upsertTuitionFromImport(conn, {
-  row, userId, studentCode, fullname, classRow,
+  row, userId, studentCode, fullname, classRow, actorId,
 }) {
   await normalizeTuitionRow(conn, row);
   const tuitionError = validateTuitionRow(row);
@@ -310,10 +320,11 @@ async function upsertTuitionFromImport(conn, {
         existing[0].id,
       ]
     );
+    if(row.planned_sessions)await require('../services/courseStudyPlan').saveCount(conn,existing[0].id,row.planned_sessions,actorId,row._weekly.length?row._weekly:undefined);
     return 'updated';
   }
 
-  await insertTuitionProfile(conn, {
+  const profileId=await insertTuitionProfile(conn, {
     studentCode,
     userId,
     fullname,
@@ -327,13 +338,14 @@ async function upsertTuitionFromImport(conn, {
     startDate: row.start_date,
     endDate,
   });
+  if(row.planned_sessions)await require('../services/courseStudyPlan').saveCount(conn,profileId,row.planned_sessions,actorId,row._weekly.length?row._weekly:undefined);
   return 'created';
 }
 
 const importStudents = async (req, res) => {
   const conn = await pool.getConnection();
   let filePath = req.file?.path;
-  const isAdmin = req.user.role === 'admin';
+  let isAdmin = req.user.role === 'admin';
 
   try {
     if (!req.file) {
@@ -345,6 +357,10 @@ const importStudents = async (req, res) => {
       return res.status(404).json({ message: 'Không tìm thấy lớp học' });
     }
     const currentClass = classes[0];
+    if(!isAdmin&&req.user.role==='teacher'){const {ensureDepartments,managerStatus}=require('../services/staffDepartments');await ensureDepartments();isAdmin=await managerStatus(pool,req.user.id);}
+    const study=require('../services/courseStudyPlan'),shifts=require('../services/studyShifts');
+    await study.ensureStudyPlans();await shifts.ensureShifts();
+    const catalog=await shifts.listShifts(conn);
 
     const rows = parseSheet(req.file.path);
     if (rows.length === 0) {
@@ -374,6 +390,12 @@ const importStudents = async (req, res) => {
         }
 
         await matchClass(req.params.id, row.classCode, currentClass);
+        row._weekly=shifts.importWeekly(row,currentClass.id);
+        if(row._weekly.length||row.planned_sessions){
+          if(!isAdmin)throw new Error('Chỉ admin hoặc quản lý được nhập lịch học.');
+          study.validatePlan(Number(row.planned_sessions),shifts.resolveWeekly(row._weekly,catalog,[currentClass]),[currentClass]);
+          if(!hasTuitionData(row))throw new Error('Nhập đầy đủ khóa học và học phí để tạo lịch toàn khóa.');
+        }
 
         try {
           assertStudentCodeInScope(req.user, row.code);
@@ -412,17 +434,19 @@ const importStudents = async (req, res) => {
         }
 
         if (isAdmin && hasTuitionData(row)) {
+          await conn.query("SAVEPOINT import_tuition");
           try {
             const tuitionResult = await upsertTuitionFromImport(conn, {
               row,
               userId,
               studentCode: row.code,
               fullname: row.fullname,
-              classRow: currentClass,
+              classRow: currentClass, actorId:req.user.id,
             });
             if (tuitionResult === 'created') results.tuition_created++;
             else results.tuition_updated++;
           } catch (tuitionErr) {
+            await conn.query("ROLLBACK TO SAVEPOINT import_tuition");
             results.tuition_errors.push({ row: row.rowNumber, message: tuitionErr.message });
             results.tuition_failed++;
           }
@@ -463,41 +487,23 @@ const importStudents = async (req, res) => {
 
 const downloadTemplate = async (req, res) => {
   try {
-    const [classes] = await pool.query('SELECT id, name, code, subject FROM classes WHERE id = ?', [req.params.id]);
-    const classRow = classes[0];
-    const classCode = classRow?.code || `LOP${req.params.id}`;
-    const subject = resolveClassSubject(classRow);
-
-    let sampleCourse = 'Khóa 6 tháng - Tiếng Anh';
-    if (subject) {
-      const [courses] = await pool.query(
-        'SELECT name FROM training_courses WHERE subject = ? AND is_active = TRUE ORDER BY id LIMIT 1',
-        [subject]
-      );
-      if (courses[0]?.name) sampleCourse = courses[0].name;
+    const shifts=require('../services/studyShifts');await shifts.ensureShifts();
+    const catalog=await shifts.listShifts(pool);
+    const headers=['Mã học viên','Họ tên','Mã lớp','Số điện thoại','Zalo','Khóa học','Ngày bắt đầu','Lớp tăng cường','Đang học lớp','Học phí ban đầu','Học phí trước giảm','Học phí sau giảm','Phí sách','Mức giảm','Lý do giảm','Số buổi dự kiến','Thứ 2','Thứ 3','Thứ 4','Thứ 5','Thứ 6','Thứ 7','Chủ nhật'];
+    const ExcelJS=require('exceljs'),workbook=new ExcelJS.Workbook();
+    const ws=workbook.addWorksheet('Hoc vien',{views:[{state:'frozen',ySplit:1}]});
+    ws.addRow(headers);
+    const list=workbook.addWorksheet('Danh muc ca');list.addRow(['Mã ca','Tên ca','Giờ bắt đầu','Giờ kết thúc','Số tiết']);
+    for(const s of catalog)list.addRow([s.code,s.name,s.start,s.end,s.periods]);
+    const guide=workbook.addWorksheet('Huong dan');guide.addRow(['Điền thông tin học viên vào sheet Hoc vien. Số buổi dự kiến là tổng toàn khóa. Chọn mã ca cho các thứ học. Bỏ trống ngày không học.']);guide.addRow(['Danh mục ca do admin thiết lập. File không tạo chỗ đăng ký thực tế.']);
+    if(catalog.length){workbook.definedNames.add("'Danh muc ca'!$A$2:$A$"+(catalog.length+1),'DanhSachCa');for(let r=2;r<=500;r++)for(let col=17;col<=23;col++)ws.getCell(r,col).dataValidation={type:'list',allowBlank:true,formulae:['DanhSachCa'],showErrorMessage:true,errorTitle:'Ca không hợp lệ',error:'Chọn mã ca trong danh sách.'};}
+    for(const sheet of [ws,list,guide]){
+      sheet.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};
+      sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF224A83'}};
+      sheet.getRow(1).height=30;
+      sheet.columns.forEach(col=>{col.width=sheet===guide?110:22;});
     }
-
-    const headers = [
-      'Mã học viên', 'Họ tên', 'Mã lớp', 'Số điện thoại', 'Zalo',
-      'Khóa học', 'Ngày bắt đầu', 'Lớp tăng cường', 'Đang học lớp',
-      'Học phí ban đầu', 'Học phí trước giảm', 'Học phí sau giảm',
-      'Phí sách', 'Mức giảm', 'Lý do giảm',
-    ];
-    const sample = [
-      'EGC0019', 'Nguyễn Văn A', classCode, '0901234567', '0901234567',
-      sampleCourse, '30/05/2026', '', classRow?.name || 'Lớp mẫu',
-      '1200000', '1200000', '960000', '180000', '20%', 'Học sinh cũ',
-    ];
-    const sample2 = [
-      'EGTA0002', 'Trần Thị B', classCode, '0912345678', 'tranthib',
-      sampleCourse, '2026-01-01', '', classRow?.name || 'Lớp mẫu',
-      '2000000', '2000000', '2000000', '150000', '', '',
-    ];
-
-    const worksheet = XLSX.utils.aoa_to_sheet([headers, sample, sample2]);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Hoc vien');
-    const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+    const buffer=await workbook.xlsx.writeBuffer();
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename=mau-import-hoc-vien.xlsx');
