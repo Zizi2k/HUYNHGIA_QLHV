@@ -12,6 +12,7 @@ import { applyTuitionFieldChange, isFeeAfterAutoCalculated } from '../tuition/tu
 import { lockedCodePrefix, isScopedUser } from '../../utils/adminScope';
 
 const emptyTuition = {
+  planned_sessions:'',
   ...billingFields,
   enrichment_class: '',
   current_class: '',
@@ -94,6 +95,7 @@ export default function AddEnrollmentModal({
         enrichment_class: editStudent.enrichment_class || '',
         enrichment_class_id: classes.find(c=>c.name===editStudent.enrichment_class&&c.subject===editStudent.subject&&c.class_kind==='enrichment')?.id || '',
         enrichment_dirty: false,
+        planned_sessions:editStudent.planned_sessions||'',
         enrichment_effective_month:todayDateValue().slice(0,7),
         main_sessions:'',enrichment_sessions:'',
         current_class: editStudent.current_class || '',
@@ -167,6 +169,7 @@ export default function AddEnrollmentModal({
       const tuition = {
         ...(!isEdit?{billing_mode:form.billing_mode,enrichment_class_id:form.enrichment_class_id,main_sessions:form.main_sessions,enrichment_sessions:form.enrichment_sessions}:{}),
         ...(isEdit&&form.enrichment_dirty?{enrichment_class_id:form.enrichment_class_id,enrichment_effective_month:form.enrichment_effective_month,main_sessions:form.main_sessions,enrichment_sessions:form.enrichment_sessions}:{}),
+        planned_sessions:form.planned_sessions,
         enrichment_class: form.enrichment_class,
         current_class: form.current_class,
         base_fee: form.base_fee,
@@ -365,6 +368,7 @@ export default function AddEnrollmentModal({
 
               <hr className="my-4" />
               <h6 className="fw-bold mb-3">Thông tin học phí</h6>
+              <Form.Group className="border rounded p-3 mb-3"><Form.Label>Số buổi dự kiến toàn khóa (chính + tăng cường)</Form.Label><Form.Control type="number" min="1" max="520" step="1" value={form.planned_sessions||''} onChange={e=>handleChange('planned_sessions',e.target.value)}/>{Number(form.planned_sessions)>0&&<Form.Text className="text-success">Đơn giá phân bổ: {Math.round(Number(form.fee_after_discount||0)/Number(form.planned_sessions)).toLocaleString('vi-VN')} đ/buổi. Lịch tuần thiết lập tại Lịch học & tiến độ.</Form.Text>}</Form.Group>
               {!isEdit&&<EnrollmentBillingFields form={form} onChange={handleChange} classes={classes} mainClassId={form.class_id}/>}
               {isEdit&&editStudent.session_billing&&form.enrichment_dirty&&<div className="border rounded p-3 mb-3">
                 <Form.Label>Tháng áp dụng đơn giá/liên kết</Form.Label><Form.Control type="month" min={todayDateValue().slice(0,7)} required value={form.enrichment_effective_month} onChange={e=>handleChange('enrichment_effective_month',e.target.value)}/>

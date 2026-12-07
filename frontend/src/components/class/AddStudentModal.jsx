@@ -13,6 +13,7 @@ const emptyStudentFields = {
 };
 
 const emptyTuitionFields = {
+  planned_sessions:"",
   ...billingFields,
   course_id: '',
   start_date: new Date().toISOString().slice(0, 10),
@@ -186,7 +187,7 @@ export default function AddStudentModal({
   show,
   onHide,
   withTuition = true,
-  configureBilling=false,classId,
+  configureBilling=false,classId,canPlan=false,
   subjectLabel,
   loadingMeta,
   saving,
@@ -258,7 +259,7 @@ export default function AddStudentModal({
               </Row>
 
               {withTuition && (
-                <><ClassTuitionFields form={form} discounts={discounts} courses={courses} onChange={onChange} />{configureBilling&&<EnrollmentBillingFields form={form} onChange={onChange} classes={classes} mainClassId={classId}/>}</>
+                <><ClassTuitionFields form={form} discounts={discounts} courses={courses} onChange={onChange} />{canPlan&&<Form.Group className="border rounded p-3 my-3"><Form.Label>Số buổi dự kiến toàn khóa</Form.Label><Form.Control type="number" min="1" max="520" value={form.planned_sessions||""} onChange={e=>onChange("planned_sessions",e.target.value)}/>{Number(form.planned_sessions)>0&&<Form.Text>Đơn giá phân bổ: {Math.round(Number(form.fee_after_discount||0)/Number(form.planned_sessions)).toLocaleString("vi-VN")} đ/buổi</Form.Text>}</Form.Group>}{configureBilling&&<EnrollmentBillingFields form={form} onChange={onChange} classes={classes} mainClassId={classId}/>}</>
               )}
             </>
           )}

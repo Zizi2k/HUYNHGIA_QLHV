@@ -408,6 +408,10 @@ const createStudentMember = async (req, res) => {
     }
 
     if (tuition?.billing_mode && req.user.role !== 'admin') return res.status(403).json({message:'Chỉ admin thiết lập cách tính học phí.'});
+    if(tuition?.planned_sessions){
+      if(req.user.role!=='admin'){await ensureDepartments();if(!await managerStatus(pool,req.user.id))return res.status(403).json({message:'Chỉ admin hoặc quản lý được đặt số buổi.'});}
+      await require('../services/courseStudyPlan').ensureStudyPlans();
+    }
     if (tuition?.billing_mode === 'session') await require('../services/sessionTuition').ensureSessionTuition();
     if (canSetTuition) {
       const tuitionError = validateTuitionFields(tuition);
@@ -490,7 +494,7 @@ const createStudentMember = async (req, res) => {
         return res.status(409).json({ message: 'Học viên đã có hồ sơ học phí cho môn này' });
       }
 
-      await insertTuitionProfile(conn, {
+      const profileId=await insertTuitionProfile(conn, {
         studentCode: code.trim(),
         userId,
         fullname: fullname.trim(),
@@ -504,6 +508,7 @@ const createStudentMember = async (req, res) => {
         startDate: tuition.start_date,
         endDate, actor: req.user,
       });
+      if(tuition.planned_sessions)await require("../services/courseStudyPlan").saveCount(conn,profileId,tuition.planned_sessions,req.user.id);
     }
 
     await regenerateClassUsernames(conn, req.params.id);

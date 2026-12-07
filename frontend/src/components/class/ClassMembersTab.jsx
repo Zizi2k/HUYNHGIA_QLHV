@@ -264,6 +264,7 @@ export default function ClassMembersTab({
       if (canManageTuition) {
         payload.tuition = {
           ...(isAdmin?{billing_mode:form.billing_mode,enrichment_class_id:form.enrichment_class_id,main_sessions:form.main_sessions,enrichment_sessions:form.enrichment_sessions}:{}),
+          ...(canIssueTuitionReceipt||isAdmin?{planned_sessions:form.planned_sessions}:{}),
           course_id: form.course_id,
           start_date: form.start_date,
           enrichment_class: form.enrichment_class,
@@ -776,6 +777,7 @@ export default function ClassMembersTab({
                           <i className="bi bi-receipt me-1" />Phiếu thu
                         </Button>
                       ) : <span className="small text-muted align-self-center px-2">Chưa có hồ sơ học phí của lớp</span>)}
+                      {(m.receipt_profile_id||m.tuition_profile_id)&&<Button as={Link} to={`/course-study-plans?profile=${m.receipt_profile_id||m.tuition_profile_id}`} size="sm" variant="outline-primary"><i className="bi bi-calendar-week me-1"/>Lịch học</Button>}
                       {m.tuition_profile_id && (
                         <Button variant="outline-success" size="sm" onClick={() => onMarkFeeRenewal(m)}>
                           <i className="bi bi-flag me-1" />{m.needs_fee_renewal ? 'Sửa nhắc thu' : 'Báo đủ tháng'}
@@ -811,6 +813,7 @@ export default function ClassMembersTab({
         onHide={() => setShowAddModal(false)}
         withTuition
         configureBilling={isAdmin}
+        canPlan={isAdmin||canIssueTuitionReceipt}
         classId={classId}
         subjectLabel={subjectLabel}
         loadingMeta={loadingMeta}

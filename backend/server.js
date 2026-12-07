@@ -73,6 +73,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/online-sessions', onlineSessionRoutes);
 app.use('/api/tuition', tuitionRoutes);
 app.use('/api/students', studentRoutes);
+app.use('/api/course-study-plans', require('./routes/courseStudyPlanRoutes'));
 app.use('/api/audit', auditRoutes);
 app.use('/api/fee-debts', feeDebtRoutes);
 app.use('/api/files', fileRoutes);
