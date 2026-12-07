@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const {isSuperAdmin}=require('../utils/adminScope');
 const { mapPublicHonorEntries } = require('../utils/userProjection');
 const { assertClassAccess } = require('../middleware/classAccess');
 const { teachingStaffRoleSql } = require('../utils/teachingStaff');
@@ -14,12 +15,11 @@ const getDashboard = async (req, res) => {
     let avgScore = 0;
 
     if (role === 'admin') {
-      const [[c]] = await pool.query('SELECT COUNT(*) AS count FROM classes');
-      const [[a]] = await pool.query('SELECT COUNT(*) AS count FROM assignments');
-      const [[q]] = await pool.query('SELECT COUNT(*) AS count FROM quizzes');
-      const [[s]] = await pool.query(
-        'SELECT AVG(score) AS avg FROM submissions WHERE score IS NOT NULL'
-      );
+      const filter=isSuperAdmin(req.user)?'':" AND c.management_type='center'";
+      const [[c]] = await pool.query(`SELECT COUNT(*) AS count FROM classes c WHERE 1=1${filter}`);
+      const [[a]] = await pool.query(`SELECT COUNT(*) AS count FROM assignments a JOIN classes c ON c.id=a.class_id WHERE 1=1${filter}`);
+      const [[q]] = await pool.query(`SELECT COUNT(*) AS count FROM quizzes q JOIN classes c ON c.id=q.class_id WHERE 1=1${filter}`);
+      const [[s]] = await pool.query(`SELECT AVG(s.score) AS avg FROM submissions s JOIN assignments a ON a.id=s.assignment_id JOIN classes c ON c.id=a.class_id WHERE s.score IS NOT NULL${filter}`);
       classCount = c.count;
       assignmentCount = a.count;
       quizCount = q.count;

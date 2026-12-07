@@ -284,11 +284,12 @@ async function upsertTuitionFromImport(conn, {
   };
 
   const [existing] = await conn.query(
-    'SELECT id FROM tuition_profiles WHERE student_code = ? AND subject = ?',
+    `SELECT tp.id, (1=1${require('../utils/tuitionProfileDb').CENTER_TUITION}) AS center_profile FROM tuition_profiles tp WHERE student_code = ? AND subject = ?`,
     [studentCode, subject]
   );
 
   if (existing.length > 0) {
+    if(Boolean(existing[0].center_profile)!==(classRow.management_type!=='external'))throw new Error("Không chuyển hồ sơ học phí giữa lớp trong và ngoài trung tâm qua nhập Excel.");
     const { feeBefore, feeAfter } = await resolveTuitionAmounts(conn, {
       fee_before_discount: row.fee_before_discount,
       fee_after_discount: row.fee_after_discount,
@@ -340,7 +341,7 @@ const importStudents = async (req, res) => {
       return res.status(400).json({ message: 'Vui lòng chọn file Excel' });
     }
 
-    const [classes] = await conn.query('SELECT id, name, code, subject FROM classes WHERE id = ?', [req.params.id]);
+    const [classes] = await conn.query('SELECT id, name, code, subject, management_type FROM classes WHERE id = ?', [req.params.id]);
     if (classes.length === 0) {
       return res.status(404).json({ message: 'Không tìm thấy lớp học' });
     }
@@ -386,6 +387,7 @@ const importStudents = async (req, res) => {
         let userId;
         try {
           const resolved = await resolveStudentUserForEnrollment(conn, {
+        actor:req.user,targetClassId:req.params.id,
             studentCode: row.code,
             fullname: row.fullname,
             phone: row.phone,
@@ -484,12 +486,12 @@ const downloadTemplate = async (req, res) => {
       'Phí sách', 'Mức giảm', 'Lý do giảm',
     ];
     const sample = [
-      'EGC0019', 'Nguyễn Văn A', classCode, '0901234567', '0901234567',
+      'MAU-001', 'Học viên mẫu A', classCode, '', '',
       sampleCourse, '30/05/2026', '', classRow?.name || 'Lớp mẫu',
       '1200000', '1200000', '960000', '180000', '20%', 'Học sinh cũ',
     ];
     const sample2 = [
-      'EGTA0002', 'Trần Thị B', classCode, '0912345678', 'tranthib',
+      'MAU-002', 'Học viên mẫu B', classCode, '', '',
       sampleCourse, '2026-01-01', '', classRow?.name || 'Lớp mẫu',
       '2000000', '2000000', '2000000', '150000', '', '',
     ];

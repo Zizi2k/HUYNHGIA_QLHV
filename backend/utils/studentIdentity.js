@@ -93,7 +93,7 @@ async function resolveStudentUserForEnrollment(conn, {
   fullname,
   phone,
   zalo,
-  linkUserId,
+  linkUserId, actor, targetClassId,
 }) {
   const normalizedCode = String(studentCode || '').trim().toUpperCase();
   let userId = await findUserIdByStudentCode(conn, normalizedCode);
@@ -125,6 +125,10 @@ async function resolveStudentUserForEnrollment(conn, {
   }
 
   if (userId) {
+    if(actor&&!require('./adminScope').isSuperAdmin(actor)&&!await require('./centerScope').isCenterStudent(conn,userId)){
+      const [[same]]=await conn.query('SELECT id FROM class_members WHERE class_id=? AND user_id=?',[targetClassId,userId]);
+      if(!same)throw Object.assign(new Error('Không có quyền liên kết học viên chỉ thuộc lớp ngoài trung tâm.'),{status:403});
+    }
     const [existingUser] = await conn.query(
       'SELECT id, role, code FROM users WHERE id = ?',
       [userId]

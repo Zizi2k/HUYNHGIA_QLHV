@@ -181,6 +181,7 @@ const createEnrollment = async (req, res) => {
     }
     if (!(await assertClassAccess(req.user, class_id, res, { manage: true }))) return;
     const classRow = classes[0];
+    if(classRow.management_type==="external")return res.status(400).json({message:"Đăng ký học viên lớp ngoài tại trang thành viên lớp, không tại danh sách trung tâm."});
     const classSubject = resolveClassSubject(classRow);
     if (classSubject && classSubject !== subject) {
       return res.status(400).json({ message: 'Lớp học không thuộc môn đã chọn' });
@@ -223,6 +224,7 @@ const createEnrollment = async (req, res) => {
     let userId;
     try {
       const resolved = await resolveStudentUserForEnrollment(conn, {
+        actor:req.user,targetClassId:class_id,
         studentCode,
         fullname: fullname.trim(),
         phone,
@@ -303,7 +305,7 @@ const updateEnrollment = async (req, res) => {
     if(tuition?.planned_sessions)await require("../services/courseStudyPlan").ensureStudyPlans();
     await require("../services/sessionTuition").ensureSessionTuition();
     await conn.beginTransaction();
-    const [profiles] = await conn.query('SELECT * FROM tuition_profiles WHERE id = ? FOR UPDATE', [req.params.id]);
+    const [profiles] = await conn.query(`SELECT tp.* FROM tuition_profiles tp WHERE tp.id = ?${CENTER_TUITION} FOR UPDATE`, [req.params.id]);
     if (profiles.length === 0) {
       return res.status(404).json({ message: 'Không tìm thấy hồ sơ học viên' });
     }
@@ -407,6 +409,7 @@ const updateEnrollment = async (req, res) => {
         await conn.rollback();
         return res.status(404).json({ message: 'Không tìm thấy lớp học' });
       }
+      if(newClasses[0].management_type==="external"){await conn.rollback();return res.status(400).json({message:"Không chuyển hồ sơ trung tâm sang lớp ngoài trung tâm."});}
       const newSubject = resolveClassSubject(newClasses[0]);
       if (newSubject && newSubject !== profile.subject) {
         await conn.rollback();
@@ -516,7 +519,7 @@ const transferStudent = async (req, res) => {
       return res.status(400).json({ message: 'Vui lòng chọn lớp mới' });
     }
 
-    const [profiles] = await conn.query('SELECT * FROM tuition_profiles WHERE id = ? FOR UPDATE', [req.params.id]);
+    const [profiles] = await conn.query(`SELECT tp.* FROM tuition_profiles tp WHERE tp.id = ?${CENTER_TUITION} FOR UPDATE`, [req.params.id]);
     if (profiles.length === 0) {
       return res.status(404).json({ message: 'Không tìm thấy học viên' });
     }

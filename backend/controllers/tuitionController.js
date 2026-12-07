@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const {assertCenterEnrollment}=require('../utils/centerScope');
 const {applySessionFees,vnMonth,getPlan,ensureSessionTuition}=require('../services/sessionTuition');
 const { enrichProfile, parseAmount, SUBJECTS, resolveTuitionAmounts } = require('../utils/tuitionHelpers');
 const { PROFILE_SELECT, CENTER_TUITION } = require('../utils/tuitionProfileDb');
@@ -10,13 +11,13 @@ const { buildTuitionReceiptPdf } = require('../utils/tuitionReceiptPdf');
 const {
   appendStudentCodeScopeSql,
   assertStudentCodeInScope,
-  resolveCodePrefixFilter,
+  resolveCodePrefixFilter, isSuperAdmin,
 } = require('../utils/adminScope');
 
 async function fetchPaymentWithProfile(paymentId) {
   const [rows] = await pool.query(
     `SELECT tp.*, p.student_code, p.fullname, p.class_label, p.current_class, p.user_id,
-      u.fullname AS recorder_name
+      u.fullname AS recorder_name, NOT (1=1${CENTER_TUITION.replaceAll('tp.','p.')}) AS external_class
      FROM tuition_payments tp
      JOIN tuition_profiles p ON tp.profile_id = p.id
      LEFT JOIN users u ON tp.recorded_by = u.id
@@ -28,6 +29,7 @@ async function fetchPaymentWithProfile(paymentId) {
 
 function canAccessPayment(user, paymentRow) {
   if (user.role === 'admin') {
+    if(paymentRow.external_class&&!isSuperAdmin(user))return false;
     try {
       assertStudentCodeInScope(user, paymentRow.student_code);
       return true;
@@ -36,11 +38,11 @@ function canAccessPayment(user, paymentRow) {
     }
   }
   if (user.role !== 'student') return false;
-  if (paymentRow.user_id && paymentRow.user_id === user.id) return true;
+  if (paymentRow.user_id) return Number(paymentRow.user_id) === Number(user.id);
   const userCode = String(user.code || '').trim().toUpperCase();
   const studentCode = String(paymentRow.student_code || '').trim().toUpperCase();
   if (!userCode || !studentCode) return false;
-  return userCode === studentCode || studentCode.startsWith(userCode);
+  return userCode === studentCode;
 }
 
 async function linkUserAndClass(conn, studentCode, classLabel) {
@@ -282,6 +284,7 @@ const createProfile = async (req, res) => {
     }
 
     const { userId, classId } = await linkUserAndClass(conn, student_code, class_label);
+    await assertCenterEnrollment(conn,userId,classId);
 
     const { feeBefore, feeAfter } = await resolveTuitionAmounts(conn, {
       fee_before_discount,
@@ -328,7 +331,7 @@ const createProfile = async (req, res) => {
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({ message: 'Học viên đã có hồ sơ cho môn này' });
     }
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+    res.status(err.status||500).json({ message: err.status?err.message:'Lỗi hệ thống', error: err.message });
   } finally {
     conn.release();
   }
@@ -344,6 +347,7 @@ const updateProfile = async (req, res) => {
     } = req.body;
 
     const { userId, classId } = await linkUserAndClass(conn, student_code, class_label);
+    await assertCenterEnrollment(conn,userId,classId);
 
     const { feeBefore, feeAfter } = await resolveTuitionAmounts(conn, {
       fee_before_discount,
@@ -400,7 +404,7 @@ const updateProfile = async (req, res) => {
     }
     res.json({ message: 'Cập nhật hồ sơ thành công' });
   } catch (err) {
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+    res.status(err.status||500).json({ message: err.status?err.message:'Lỗi hệ thống', error: err.message });
   } finally {
     conn.release();
   }
@@ -772,8 +776,8 @@ const getStudentReceipts = async (req, res) => {
     const userCode = String(req.user.code || '').trim().toUpperCase();
     const [profiles] = await pool.query(
       `SELECT id FROM tuition_profiles
-       WHERE user_id = ?${userCode ? ' OR UPPER(student_code) LIKE ?' : ''}`,
-      userCode ? [req.user.id, `${userCode}%`] : [req.user.id],
+       WHERE user_id = ?${userCode ? ' OR (user_id IS NULL AND UPPER(student_code) = ?)' : ''}`,
+      userCode ? [req.user.id, userCode] : [req.user.id],
     );
     const profileIds = profiles.map((p) => p.id);
     if (!profileIds.length) return res.json([]);

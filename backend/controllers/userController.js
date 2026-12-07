@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const {isCenterStudent}=require('../utils/centerScope');
 const { assertClassAccess } = require('../middleware/classAccess');
 const { logAction } = require('../utils/auditLog');
 const { isSuperAdmin, getUserScope, studentCodeMatchesScope } = require('../utils/adminScope');
@@ -39,7 +40,7 @@ async function shareClassWith(viewerId, targetId) {
 async function canViewUserProfile(viewer, targetId) {
   if (!viewer?.id || !targetId) return false;
   if (Number(viewer.id) === Number(targetId)) return true;
-  if (viewer.role === 'admin') return true;
+  if (viewer.role === 'admin') return isSuperAdmin(viewer)||await isCenterStudent(pool,targetId);
 
   if (await shareClassWith(viewer.id, targetId)) return true;
 
@@ -60,7 +61,7 @@ async function canManageStudentProfile(req, target) {
   if (!req?.user || !target || target.role !== 'student') return false;
 
   if (req.user.role === 'admin') {
-    return !validateScopedUserManagement(req, { targetUser: target, role: 'student', code: target.code });
+    return (isSuperAdmin(req.user)||await isCenterStudent(pool,target.id))&&!validateScopedUserManagement(req, { targetUser: target, role: 'student', code: target.code });
   }
 
   if (req.user.role === 'teacher') {
@@ -267,6 +268,7 @@ const updateUser = async (req, res) => {
       return res.status(404).json({ message: 'Không tìm thấy người dùng' });
     }
     const target = targetRows[0];
+    if(target.role==='student'&&!isSuperAdmin(req.user)&&!await isCenterStudent(pool,target.id))return res.status(403).json({message:'Học viên ngoài trung tâm.'});
     const effectiveRole = role || target.role;
 
     if (target.role === 'admin' || effectiveRole === 'admin') {
@@ -331,6 +333,7 @@ const deleteUser = async (req, res) => {
       return res.status(403).json({ message: 'Chỉ admin tối cao mới được xóa tài khoản quản trị' });
     }
 
+    if(users[0].role==='student'&&!isSuperAdmin(req.user)&&!await isCenterStudent(conn,users[0].id))return res.status(403).json({message:'Học viên ngoài trung tâm.'});
     const scopeError = validateScopedUserManagement(req, { targetUser: users[0] });
     if (scopeError) {
       return res.status(403).json({ message: scopeError });

@@ -1,6 +1,7 @@
 const XLSX = require('xlsx');
 const fs = require('fs');
 const pool = require('../config/db');
+const {CENTER_TUITION}=require('../utils/tuitionProfileDb');
 const {ensureSessionTuition,getPlan}=require('../services/sessionTuition');
 const { normalizeHeader, parseSubject, parseAmount } = require('../utils/tuitionHelpers');
 const { assertStudentCodeInScope } = require('../utils/adminScope');
@@ -156,7 +157,7 @@ async function resolveProfile(conn, row) {
 
   if (subject) {
     const [profiles] = await conn.query(
-      'SELECT id, student_code, user_id, class_label FROM tuition_profiles WHERE student_code = ? AND subject = ?',
+      `SELECT id, student_code, user_id, class_label FROM tuition_profiles tp WHERE student_code = ? AND subject = ?${CENTER_TUITION}`,
       [studentCode, subject],
     );
     if (profiles.length) return { profile: profiles[0], subject };
@@ -164,7 +165,7 @@ async function resolveProfile(conn, row) {
   }
 
   const [profiles] = await conn.query(
-    'SELECT id, student_code, user_id, class_label, subject FROM tuition_profiles WHERE student_code = ?',
+    `SELECT id, student_code, user_id, class_label, subject FROM tuition_profiles tp WHERE student_code = ?${CENTER_TUITION}`,
     [studentCode],
   );
   if (profiles.length === 1) return { profile: profiles[0], subject: profiles[0].subject };
@@ -275,21 +276,22 @@ const downloadPaymentImportTemplate = async (_req, res) => {
   ];
   const samples = [
     [
-      'EGC0003', 'Cao Nguyễn Hoài An', 'Tiếng Anh', 'Học phí', 1500000,
+      'MAU-001', 'Học viên mẫu A', 'Tiếng Anh', 'Học phí', 1500000,
       'Tiền mặt', '07/01/2026', '2026-01', '2026', '000023', 'Đóng tháng 1',
     ],
     [
-      'HGTT0244', 'Bùi Anh Thư', 'Tiếng Trung', 'Sách', 150000,
+      'MAU-002', 'Học viên mẫu B', 'Tiếng Trung', 'Sách', 150000,
       'Chuyển khoản', '07/01/2026', '2026-01', '2026', '000024', '',
     ],
     [
-      'HGTA0001', 'Nguyễn Văn B', 'Tiếng Anh', 'Học phí + Sách', 2000000,
+      'MAU-003', 'Học viên mẫu C', 'Tiếng Anh', 'Học phí + Sách', 2000000,
       'Tiền mặt', '15/01/2026', '2026-01', '2026', '000025', 'Đóng HP và sách',
     ],
   ];
   const guide = [
     '',
     'Hướng dẫn:',
+    'Các dòng MAU chỉ minh họa, hãy thay mã và thông tin bằng học viên thực tế trước khi nhập.',
     'Loại thu: Học phí | Sách | Học phí + Sách (hoặc Cả 2)',
     'Phương thức: Tiền mặt | Chuyển khoản',
     'Ngày thu: dd/mm/yyyy (vd: 07/01/2026)',
