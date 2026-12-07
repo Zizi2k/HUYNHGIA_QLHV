@@ -2,7 +2,11 @@ const pool = require('../config/db');
 const { getUserScope, studentCodeMatchesScope } = require('../utils/adminScope');
 const { logAction } = require('../utils/auditLog');
 const { purgeStudentDataByDebtRecord, SUBJECT_LABELS } = require('../utils/feeDebt');
-const centerDebt = " AND NOT EXISTS (SELECT 1 FROM classes c WHERE c.id=fdr.class_id AND c.management_type='external')";
+const {centerStudentSql}=require('../utils/centerScope');
+const {CENTER_TUITION}=require('../utils/tuitionProfileDb');
+const centerDebt = ` AND NOT EXISTS (SELECT 1 FROM classes c WHERE c.id=fdr.class_id AND c.management_type='external')
+ AND NOT EXISTS (SELECT 1 FROM tuition_profiles tp WHERE tp.id=fdr.tuition_profile_id AND NOT (1=1${CENTER_TUITION}))
+ AND (fdr.class_id IS NOT NULL OR ${centerStudentSql('fdr.user_id')})`;
 
 function scopeFilterSql(user, alias = 'fdr') {
   const scope = getUserScope(user);

@@ -1,10 +1,12 @@
+const {centerStudentSql}=require('./centerScope');
 const { parseAmount, resolveTuitionAmounts } = require('./tuitionHelpers');
 
 // Legacy imports may identify a class by label without a foreign key.
 const CENTER_TUITION = ` AND NOT EXISTS (SELECT 1 FROM classes private_class
   WHERE private_class.management_type='external' AND (private_class.id=tp.class_id OR
     (tp.class_id IS NULL AND NULLIF(TRIM(tp.class_label),'') IS NOT NULL AND
-      (private_class.name=TRIM(tp.class_label) OR private_class.code=TRIM(tp.class_label)))))`;
+      (private_class.name=TRIM(tp.class_label) OR private_class.code=TRIM(tp.class_label)))))
+  AND (tp.class_id IS NOT NULL OR ${centerStudentSql("COALESCE(tp.user_id,(SELECT u_scope.id FROM users u_scope WHERE u_scope.code=tp.student_code AND u_scope.role='student' LIMIT 1))")})`;
 
 const PROFILE_SELECT = `
   SELECT tp.*,

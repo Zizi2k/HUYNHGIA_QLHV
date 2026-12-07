@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const {centerStudentSql,isCenterStudent}=require('../utils/centerScope');
 const {
   buildStudentUsername, extractStudentNumber, ensureUniqueUsername, regenerateClassUsernames,
 } = require('../utils/username');
@@ -321,6 +322,7 @@ const addMember = async (req, res) => {
       return res.status(scopeErr.status || 403).json({ message: scopeErr.message });
     }
 
+    if(!isSuperAdmin(req.user)&&!await isCenterStudent(pool,user_id))return res.status(403).json({message:'Học viên ngoài trung tâm chỉ có thể được phân công bởi admin tối cao.'});
     await pool.query('INSERT INTO class_members (class_id, user_id) VALUES (?, ?)', [
       req.params.id, user_id,
     ]);
@@ -337,13 +339,15 @@ const addMember = async (req, res) => {
 const getAvailableStudents = async (req, res) => {
   try {
     const scopeFilter = appendStudentCodeScopeSql(req.user, 'u.code');
+    const cls=await getClassRow(pool,req.params.id);
+    const outsideAllowed=isSuperAdmin(req.user)&&cls?.management_type==='external';
     const [rows] = await pool.query(
       `SELECT u.id, u.fullname, u.username, u.code
        FROM users u
        WHERE u.role = 'student' AND u.status = TRUE
          AND u.id NOT IN (
            SELECT user_id FROM class_members WHERE class_id = ?
-         )${scopeFilter.sql}
+         )${scopeFilter.sql}${outsideAllowed?'':' AND '+centerStudentSql('u.id')}
        ORDER BY u.fullname`,
       [req.params.id, ...scopeFilter.params]
     );
@@ -446,6 +450,7 @@ const createStudentMember = async (req, res) => {
     let userId;
     try {
       const resolved = await resolveStudentUserForEnrollment(conn, {
+        actor:req.user,targetClassId:req.params.id,
         studentCode: code.trim(),
         fullname: fullname.trim(),
         phone,

@@ -94,7 +94,7 @@ export default function TuitionPage() {
 
   useEffect(() => {
     tuitionService.getDiscounts().then((res) => setDiscounts(res.data));
-    classService.getAll().then((res) => setClasses(res.data));
+    classService.getAll().then((res) => setClasses(res.data.filter(c=>c.management_type!=='external')));
   }, []);
 
   useEffect(() => {

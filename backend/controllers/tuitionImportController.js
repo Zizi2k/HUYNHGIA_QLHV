@@ -1,6 +1,8 @@
 const XLSX = require('xlsx');
 const fs = require('fs');
 const pool = require('../config/db');
+const {assertCenterEnrollment}=require('../utils/centerScope');
+const {CENTER_TUITION}=require('../utils/tuitionProfileDb');
 const { normalizeHeader, parseSubject, parseAmount, resolveTuitionAmounts } = require('../utils/tuitionHelpers');
 const { assertStudentCodeInScope } = require('../utils/adminScope');
 
@@ -146,6 +148,7 @@ const importProfiles = async (req, res) => {
         }
 
         const { userId, classId } = await linkUserAndClass(conn, row.student_code, row.class_label);
+        await assertCenterEnrollment(conn,userId,classId);
         const discountId = await lookupDiscount(conn, row.discount_name);
         const { feeBefore, feeAfter } = await resolveTuitionAmounts(conn, {
           fee_before_discount: row.fee_before_discount,
@@ -154,7 +157,7 @@ const importProfiles = async (req, res) => {
         });
 
         const [existing] = await conn.query(
-          'SELECT id FROM tuition_profiles WHERE student_code = ? AND subject = ?',
+          `SELECT id, (1=1${CENTER_TUITION}) AS center_profile FROM tuition_profiles tp WHERE student_code = ? AND subject = ?`,
           [row.student_code, subject]
         );
 
@@ -167,6 +170,7 @@ const importProfiles = async (req, res) => {
         ];
 
         if (existing.length > 0) {
+          if(!existing[0].center_profile)throw new Error("Hồ sơ lớp ngoài trung tâm không được nhập vào học phí trung tâm.");
           await conn.query(
             `UPDATE tuition_profiles SET
               user_id=?, fullname=?, class_id=?, class_label=?, enrichment_class=?,
@@ -223,8 +227,8 @@ const downloadImportTemplate = async (_req, res) => {
     'Học phí sau giảm', 'Phí sách', 'Mức giảm', 'Lý do giảm',
   ];
   const sample = [
-    'HS001', 'Nguyễn Văn A', 'Tiếng Anh', 'LOP1', '', 'Lớp A1',
-    '0901234567', 'zalo_user', '2000000', '2000000', '1800000', '150000', 'Giảm 10%', 'Học sinh cũ',
+    'MAU-001', 'Học viên mẫu A', 'Tiếng Anh', 'LOP1', '', 'Lớp A1',
+    '', '', '2000000', '2000000', '1800000', '150000', 'Giảm 10%', 'Học sinh cũ',
   ];
   const ws = XLSX.utils.aoa_to_sheet([headers, sample]);
   const wb = XLSX.utils.book_new();

@@ -46,7 +46,7 @@ export default function StudentsPage() {
   const scopeLocked = isScopedUser(user);
 
   const loadMeta = () => {
-    classService.getAll().then((res) => setClasses(res.data));
+    classService.getAll().then((res) => setClasses(res.data.filter(c=>c.management_type!=='external')));
     studentService.getCourses({ active_only: '1' }).then((res) => setCourses(res.data));
   };
 
