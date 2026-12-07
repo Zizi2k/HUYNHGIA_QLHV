@@ -49,7 +49,8 @@ async function executeDeletion(resourceType, resourceId, metadata = {}) {
       break;
     }
     case 'class':
-      await pool.query('DELETE FROM classes WHERE id = ?', [resourceId]);
+      await require('./classArchive').ensureClassArchive();
+      await pool.query('UPDATE classes SET archived_at=NOW() WHERE id=? AND archived_at IS NULL',[resourceId]);
       break;
     case 'user':
       await pool.query('DELETE FROM users WHERE id = ?', [resourceId]);

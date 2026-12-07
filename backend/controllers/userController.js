@@ -124,6 +124,7 @@ const listAdmins = async (req, res) => {
 
 const listTeachers = async (req, res) => {
   try {
+    await require("../utils/classArchive").ensureClassArchive();
     const scope = getUserScope(req.user);
 
     const [rows] = await pool.query(
@@ -131,7 +132,7 @@ const listTeachers = async (req, res) => {
         GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ') AS class_names
        FROM users u
        LEFT JOIN class_members cm ON cm.user_id = u.id
-       LEFT JOIN classes c ON c.id = cm.class_id ${isSuperAdmin(req.user) ? '' : "AND c.management_type='center'"}
+       LEFT JOIN classes c ON c.id = cm.class_id AND c.archived_at IS NULL ${isSuperAdmin(req.user) ? '' : "AND c.management_type='center'"}
        WHERE ${teachingStaffRoleSql('u')}
        GROUP BY u.id, u.fullname, u.username, u.code, u.role, u.admin_scope, u.status, u.created_at
        ORDER BY u.fullname`
@@ -520,6 +521,7 @@ const updateManagedProfile = async (req, res) => {
 
 const getUserProfile = async (req, res) => {
   try {
+    await require("../utils/classArchive").ensureClassArchive();
     const targetId = parseInt(req.params.id, 10);
     if (!Number.isFinite(targetId)) {
       return res.status(400).json({ message: 'ID không hợp lệ' });
@@ -546,7 +548,7 @@ const getUserProfile = async (req, res) => {
       `SELECT c.id, c.name
        FROM classes c
        INNER JOIN class_members cm ON cm.class_id = c.id
-       WHERE cm.user_id = ? ${isSuperAdmin(req.user) ? '' : `AND (c.management_type='center' OR
+       WHERE cm.user_id = ? AND c.archived_at IS NULL ${isSuperAdmin(req.user) ? '' : `AND (c.management_type='center' OR
          (? IN ('teacher','student') AND EXISTS (SELECT 1 FROM class_members viewer
           WHERE viewer.class_id=c.id AND viewer.user_id=?)))`}
        ORDER BY c.name`,

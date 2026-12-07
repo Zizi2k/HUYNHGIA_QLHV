@@ -25,8 +25,9 @@ test('HTTP: giáo viên, hai học sinh cùng lớp và tài khoản ngoài lớ
   const present = new Set();
   const rows = (values = []) => [values];
   const query = async (sql, params = []) => {
+    if (sql.startsWith('ALTER TABLE classes ADD COLUMN archived_at')) return rows();
     if (sql.startsWith('CREATE TABLE')) return rows();
-    if (sql.startsWith('SELECT management_type FROM classes')) return rows([{ management_type: managementType }]);
+    if (sql.startsWith('SELECT management_type,archived_at FROM classes')) return rows([{ management_type: managementType }]);
     if (/SELECT id FROM class_members/.test(sql)) {
       return rows(params[0] === '7' && [1, 2, 3].includes(params[1]) ? [{ id: params[1] }] : []);
     }

@@ -76,7 +76,8 @@ const getAllReports = async (req, res) => {
       JOIN users u ON s.created_by = u.id
       LEFT JOIN attendance_records r ON s.id = r.session_id`;
     const params = [];
-    const conditions = [];
+    await require("../utils/classArchive").ensureClassArchive();
+    const conditions = ["c.archived_at IS NULL"];
     if (req.user.role === 'admin' && !isSuperAdmin(req.user)) conditions.push("c.management_type='center'");
 
     if (req.user.role === 'teacher') {

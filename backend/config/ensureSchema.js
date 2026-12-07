@@ -78,6 +78,7 @@ const TUITION_STATEMENTS = [
 
 async function ensureSchema() {
   try {
+  await require("../utils/classArchive").ensureClassArchive();
   await pool.query(ONLINE_SESSIONS_SQL);
   for (const stmt of TUITION_STATEMENTS) {
     await pool.query(stmt);

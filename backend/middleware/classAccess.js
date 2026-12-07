@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const {ensureClassArchive}=require('../utils/classArchive');
 const { getUserScope, studentCodeMatchesScope, isSuperAdmin } = require('../utils/adminScope');
 const { teachingStaffRoleSql, isTeachingStaffUser } = require('../utils/teachingStaff');
 
@@ -43,9 +44,10 @@ async function isClassInUserScope(classId, user) {
   return codes.some((code) => studentCodeMatchesScope(code, scope));
 }
 
-async function canManageClass(user, classId) {
-  const [[row]] = await pool.query('SELECT management_type FROM classes WHERE id = ?', [classId]);
-  if (!row) return false;
+async function canManageClass(user, classId, {allowArchived=false}={}) {
+  await ensureClassArchive();
+  const [[row]] = await pool.query('SELECT management_type,archived_at FROM classes WHERE id = ?', [classId]);
+  if (!row || (row.archived_at&&!allowArchived)) return false;
   if (row.management_type === 'external') return isSuperAdmin(user) ||
     (user.role === 'teacher' && await isClassTeacher(user.id, classId));
   if (!(await isClassInUserScope(classId, user))) return false;
@@ -55,8 +57,9 @@ async function canManageClass(user, classId) {
 }
 
 async function canAccessClass(user, classId) {
-  const [[row]] = await pool.query('SELECT management_type FROM classes WHERE id = ?', [classId]);
-  if (!row) return false;
+  await ensureClassArchive();
+  const [[row]] = await pool.query('SELECT management_type,archived_at FROM classes WHERE id = ?', [classId]);
+  if (!row || row.archived_at) return false;
   if (row.management_type === 'external') return isSuperAdmin(user) ||
     (['teacher', 'student'].includes(user.role) && await isClassMember(user.id, classId));
   if (!(await isClassInUserScope(classId, user))) return false;
@@ -64,13 +67,13 @@ async function canAccessClass(user, classId) {
   return isClassMember(user.id, classId);
 }
 
-async function assertClassAccess(user, classId, res, { manage = false } = {}) {
+async function assertClassAccess(user, classId, res, { manage = false, allowArchived = false } = {}) {
   if (!classId) {
     res.status(400).json({ message: 'Thiếu thông tin lớp học' });
     return false;
   }
   const allowed = manage
-    ? await canManageClass(user, classId)
+    ? await canManageClass(user, classId, {allowArchived})
     : await canAccessClass(user, classId);
   if (!allowed) {
     res.status(403).json({
