@@ -5,7 +5,7 @@ const {CENTER_TUITION}=require('../utils/tuitionProfileDb');
 const {computeDebt}=require('../utils/tuitionHelpers');
 const service=require('../services/sessionTuition');
 const wrap=fn=>async(req,res)=>{try{await service.ensureSessionTuition();await fn(req,res);}catch(err){if(!err.status)console.error('Session tuition:',err.message);res.status(err.status||500).json({message:err.status?err.message:'Không thể xử lý học phí theo buổi'});}};
-router.get('/',wrap(async(req,res)=>{
+async function loadRows(req){
   const month=service.monthField(req.query.month||service.vnMonth()),scope=appendStudentCodeScopeSql(req.user);
   const [profiles]=await pool.query(`SELECT tp.id,tp.student_code,tp.fullname,tp.user_id,tp.subject,tp.class_label,tp.book_fee,tp.fee_after_discount,tp.cycle_after_payment_id
     FROM tuition_profiles tp WHERE tp.subject IN ('english','chinese','computer')${CENTER_TUITION}${scope.sql} ORDER BY tp.fullname,tp.subject`,scope.params);
@@ -16,7 +16,17 @@ router.get('/',wrap(async(req,res)=>{
     const [payments]=await pool.query('SELECT * FROM tuition_payments WHERE profile_id IN (?)',[configured.map(p=>p.id)]);
     for(const p of payments){if(!paymentMap.has(p.profile_id))paymentMap.set(p.profile_id,[]);paymentMap.get(p.profile_id).push(p);}
   }
-  res.json(rows.map(p=>({...p,...(p.session_billing?computeDebt(p,paymentMap.get(p.id)||[]):{})})));
+  return {month,rows:rows.map(p=>({...p,...(p.session_billing?computeDebt(p,paymentMap.get(p.id)||[]):{})}))};
+}
+router.get('/',wrap(async(req,res)=>res.json((await loadRows(req)).rows)));
+router.get('/export',wrap(async(req,res)=>{
+  const {month,rows}=await loadRows(req);
+  const subject=String(req.query.subject||'');
+  if(subject&&!['english','chinese','computer'].includes(subject))return res.status(400).json({message:'Môn học không hợp lệ'});
+  const search=String(req.query.search||'').slice(0,100).toLocaleLowerCase('vi');
+  const filtered=rows.filter(r=>(!subject||r.subject===subject)&&(r.fullname+' '+r.student_code).toLocaleLowerCase('vi').includes(search));
+  const {buildSessionWorkbook,sendWorkbook}=require('../utils/tuitionExcel');
+  await sendWorkbook(res,buildSessionWorkbook(filtered,month,subject),'hoc-phi-theo-buoi-'+month+'.xlsx');
 }));
 router.get('/:id',wrap(async(req,res)=>{
   const month=service.monthField(req.query.month||service.vnMonth());

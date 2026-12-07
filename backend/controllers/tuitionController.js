@@ -676,6 +676,16 @@ const getMonthlyReport = async (req, res) => {
   }
 };
 
+const exportMonthlyExcel = async (req,res)=>{
+  try{
+    const {subject,month}=req.query;
+    if(!SUBJECTS[subject]||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month||''))return res.status(400).json({message:'Môn học hoặc tháng không hợp lệ'});
+    const {students,classLabels}=await buildMonthlyReportStudents(subject,month,req.user,parseClassIds(req.query));
+    const {buildMonthlyWorkbook,sendWorkbook}=require('../utils/tuitionExcel');
+    await sendWorkbook(res,buildMonthlyWorkbook(students,month,subject,classLabels),'hoc-phi-'+subject+'-'+month+'.xlsx');
+  }catch(err){res.status(500).json({message:'Không thể xuất Excel học phí'});}
+};
+
 const exportMonthlyPdf = async (req, res) => {
   try {
     const { subject, month } = req.query;
@@ -792,6 +802,6 @@ const getStudentReceipts = async (req, res) => {
 module.exports = {
   getProfiles, getProfileById, createProfile, updateProfile, deleteProfile,
   createPayment, updatePayment, deletePayment, getPeriods, createPeriod,
-  getMonthlyReport, exportMonthlyPdf,
+  getMonthlyReport, exportMonthlyPdf, exportMonthlyExcel,
   getPaymentReceiptPdf, getStudentReceipts,
 };

@@ -9,6 +9,7 @@ import ModuleTabs from '../components/layout/ModuleTabs';
 import FilterPanel from '../components/layout/FilterPanel';
 import ModuleSection from '../components/layout/ModuleSection';
 import { StatCard, StatCardGrid } from '../components/layout/StatCard';
+import api from '../services/api';
 import { tuitionService, classService } from '../services';
 import SessionBilling from '../components/tuition/SessionBilling';
 import TuitionProfileTable from '../components/tuition/TuitionProfileTable';
@@ -134,6 +135,16 @@ export default function TuitionPage() {
   useEffect(() => {
     if (activeTab === 'report') loadReport();
   }, [activeTab, reportSubject, reportMonth, reportClassIds]);
+
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      const {data}=await api.get('/tuition/report/monthly/excel',{params:{subject:reportSubject,month:reportMonth,class_ids:reportClassIds.join(',')},responseType:'blob'});
+      const url=URL.createObjectURL(data), link=document.createElement('a');
+      link.href=url;link.download='hoc-phi-'+reportSubject+'-'+reportMonth+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    } catch { alert('Không thể xuất Excel học phí'); }
+    finally {setExporting(false);}
+  };
 
   const handleExportPdf = async () => {
     setExporting(true);
@@ -393,6 +404,7 @@ export default function TuitionPage() {
                   <Button variant="outline-primary" onClick={loadReport} disabled={reportLoading}>
                     {reportLoading ? 'Đang tải...' : 'Xem báo cáo'}
                   </Button>
+                  <Button variant="outline-success" onClick={handleExportExcel} disabled={exporting}><i className="bi bi-file-earmark-excel me-1"/>Xuất Excel</Button>
                   <Button variant="success" onClick={handleExportPdf} disabled={exporting}>
                     {exporting ? 'Đang xuất...' : 'Xuất PDF'}
                   </Button>

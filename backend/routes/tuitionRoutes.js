@@ -7,7 +7,7 @@ const {
 const {
   getProfiles, getProfileById, createProfile, updateProfile, deleteProfile,
   createPayment, updatePayment, deletePayment, getPeriods, createPeriod,
-  getMonthlyReport, exportMonthlyPdf,
+  getMonthlyReport, exportMonthlyPdf, exportMonthlyExcel,
   getPaymentReceiptPdf, getStudentReceipts,
 } = require('../controllers/tuitionController');
 const { importProfiles, downloadImportTemplate } = require('../controllers/tuitionImportController');
@@ -52,5 +52,6 @@ router.post('/periods', createPeriod);
 
 router.get('/report/monthly', getMonthlyReport);
 router.get('/report/monthly/pdf', exportMonthlyPdf);
+router.get('/report/monthly/excel', exportMonthlyExcel);
 
 module.exports = router;
