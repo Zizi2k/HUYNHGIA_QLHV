@@ -92,7 +92,9 @@ const getOverview = async (req, res) => {
     const [rows] = await pool.query(sql, params);
     const paymentMap = await fetchPaymentsForProfiles(rows.map((r) => r.id));
 
-    const effectiveRows=await require("../services/sessionTuition").applySessionFees(pool,rows);
+    const study=require('../services/courseStudyPlan');await study.ensureStudyPlans();
+    const plans=await Promise.all(rows.map(async row=>{const plan=await study.getPlan(pool,row);return plan?{...plan,actual:(await study.attendanceFor(pool,row,await study.classesFor(pool,row))).length}:null;}));
+    const effectiveRows=(await require("../services/sessionTuition").applySessionFees(pool,rows)).map((row,i)=>({...row,planned_sessions:plans[i]?.planned_sessions||null,actual_sessions:plans[i]?.actual??null}));
     let result = effectiveRows.map((row) => {
       const enriched = enrichProfile(row, paymentMap[row.id] || []);
       const enrollment = getEnrollmentStatus(row.end_date);
@@ -214,6 +216,7 @@ const createEnrollment = async (req, res) => {
       return res.status(scopeErr.status || 403).json({ message: scopeErr.message });
     }
 
+    if(tuition?.planned_sessions)await require('../services/courseStudyPlan').ensureStudyPlans();
     if (tuition?.billing_mode === 'session') await require('../services/sessionTuition').ensureSessionTuition();
     await conn.beginTransaction();
 
@@ -266,6 +269,7 @@ const createEnrollment = async (req, res) => {
       endDate, actor: req.user,
     });
 
+    if(tuition?.planned_sessions)await require("../services/courseStudyPlan").saveCount(conn,profileId,tuition.planned_sessions,req.user.id);
     await regenerateClassUsernames(conn, class_id);
     await conn.commit();
 
@@ -296,6 +300,9 @@ const updateEnrollment = async (req, res) => {
       course_id, start_date, class_id, fullname, phone, zalo, tuition, code, student_code,
     } = req.body;
 
+    if(tuition?.planned_sessions)await require("../services/courseStudyPlan").ensureStudyPlans();
+    await require("../services/sessionTuition").ensureSessionTuition();
+    await conn.beginTransaction();
     const [profiles] = await conn.query('SELECT * FROM tuition_profiles WHERE id = ? FOR UPDATE', [req.params.id]);
     if (profiles.length === 0) {
       return res.status(404).json({ message: 'Không tìm thấy hồ sơ học viên' });
@@ -339,8 +346,6 @@ const updateEnrollment = async (req, res) => {
     if (tuitionError) {
       return res.status(400).json({ message: tuitionError });
     }
-
-    await conn.beginTransaction();
 
     const newCodeRaw = (student_code || code)?.trim()?.toUpperCase();
     if (newCodeRaw && newCodeRaw !== profile.student_code) {
@@ -396,7 +401,7 @@ const updateEnrollment = async (req, res) => {
       );
     }
 
-    if (class_id && class_id !== profile.class_id && profile.user_id) {
+    if (class_id && Number(class_id) !== Number(profile.class_id) && profile.user_id) {
       const [newClasses] = await conn.query('SELECT * FROM classes WHERE id = ?', [class_id]);
       if (newClasses.length === 0) {
         await conn.rollback();
@@ -484,6 +489,8 @@ const updateEnrollment = async (req, res) => {
       ]
     );
 
+    await require("../services/enrollmentBilling").updateEnrichment(conn,{profile,classId:class_id||profile.class_id,tuition,feeAfter,actor:req.user});
+    if(tuition?.planned_sessions)await require("../services/courseStudyPlan").saveCount(conn,profile.id,tuition.planned_sessions,req.user.id);
     await conn.commit();
     res.json({
       message: 'Cập nhật học viên thành công',
@@ -492,8 +499,9 @@ const updateEnrollment = async (req, res) => {
     });
   } catch (err) {
     await conn.rollback();
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+    res.status(err.status||500).json({ message: err.status?err.message:'Lỗi hệ thống', error: err.message });
   } finally {
+    await conn.rollback();
     conn.release();
   }
 };

@@ -66,7 +66,7 @@ export default function EnrollmentOverviewTable({ students, onEdit, onTransfer }
               </td>
               <td>{formatDateVi(s.start_date)}</td>
               <td>{formatDateVi(s.end_date)}</td>
-              <td><Badge bg={enrollSt.bg}>{s.enrollment_status_label || enrollSt.label}</Badge></td>
+              <td><Badge bg={enrollSt.bg}>{s.enrollment_status_label || enrollSt.label}</Badge>{s.planned_sessions&&<div className="mt-1"><Badge bg={s.actual_sessions>=s.planned_sessions?"success":"warning"}>{s.actual_sessions}/{s.planned_sessions} buổi{ s.actual_sessions>=s.planned_sessions?" · Đã đủ buổi":""}</Badge></div>}</td>
               <td className="text-end">
                 {s.total_debt > 0 ? (
                   <span className="text-danger fw-semibold">{formatMoney(s.total_debt)}</span>
@@ -94,6 +94,7 @@ export default function EnrollmentOverviewTable({ students, onEdit, onTransfer }
                   >
                     <i className="bi bi-pencil text-primary" />
                   </Button>
+                  <Link to={`/course-study-plans?profile=${s.id}`} className="btn btn-light btn-sm" title="Lịch học và số buổi"><i className="bi bi-calendar-week text-primary"/></Link>
                   <Link
                     to={`/tuition-receipts?profile=${s.id}`}
                     className="btn btn-light btn-sm"

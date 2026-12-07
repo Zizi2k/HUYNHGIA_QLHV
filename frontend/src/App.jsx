@@ -18,6 +18,7 @@ import TuitionPage from './pages/TuitionPage';
 import TuitionReceiptDeskPage from './pages/TuitionReceiptDeskPage';
 import FeeDebtPage from './pages/FeeDebtPage';
 import StudentsPage from './pages/StudentsPage';
+import CourseStudyPlansPage from './pages/CourseStudyPlansPage';
 import AdminStaffPage from './pages/AdminStaffPage';
 import AuditPage from './pages/AuditPage';
 import MyReceiptsPage from './pages/MyReceiptsPage';
@@ -50,6 +51,7 @@ function App() {
             <Route path="/tuition-receipts" element={<TuitionReceiptDeskPage />} />
             <Route path="/fee-debts" element={<FeeDebtPage />} />
             <Route path="/students" element={<StudentsPage />} />
+            <Route path="/course-study-plans" element={<CourseStudyPlansPage />} />
             <Route path="/admin-staff" element={<AdminStaffPage />} />
             <Route path="/audit" element={<AuditPage />} />
             <Route path="/my-receipts" element={<MyReceiptsPage />} />
