@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Form, Stack, Table } from 'react-bootstrap';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
@@ -16,20 +16,21 @@ const markdownPlugins = [remarkMath];
 const renderPlugins = [[rehypeKatex, mathOptions]];
 const disallowed = ['img', 'a'];
 
-function Document({ children }) {
+const documentComponents = {pre:({node,children,...props})=>{
+  const code=node?.children?.[0];
+  const language=code?.properties?.className?.[0];
+  const source=code?.children?.map(x=>x.value||'').join('').trim();
+  if(language==='language-hg-geometry')return <GeometryBlock source={source}/>;
+  if(language==='language-hg-image')return <ExamImage id={source}/>;
+  return <pre {...props}>{children}</pre>;
+}};
+const Document = memo(function Document({ children }) {
   return <div className="text-break overflow-auto exam-rich-document">
     <ReactMarkdown skipHtml disallowedElements={disallowed} unwrapDisallowed
       remarkPlugins={markdownPlugins} rehypePlugins={renderPlugins}
-      components={{pre:({node,children,...props})=>{
-        const code=node?.children?.[0];
-        const language=code?.properties?.className?.[0];
-        const source=code?.children?.map(x=>x.value||'').join('').trim();
-        if(language==='language-hg-geometry')return <GeometryBlock source={source}/>;
-        if(language==='language-hg-image')return <ExamImage id={source}/>;
-        return <pre {...props}>{children}</pre>;
-      }}}>{children}</ReactMarkdown>
+      components={documentComponents}>{children}</ReactMarkdown>
   </div>;
-}
+});
 
 function Editor({ label, value, onChange, maxLength = 8000, essay = false }) {
   const area = useRef(null);

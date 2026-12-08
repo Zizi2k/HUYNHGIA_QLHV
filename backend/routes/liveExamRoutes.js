@@ -72,14 +72,33 @@ router.post('/import',(req,res,next)=>upload.single('file')(req,res,error=>{
 }));
 router.get('/history',wrap(async(req,res,manage)=>{
   teacher(manage);
-  const [rows]=await pool.query('SELECT id,started_at,data FROM live_exam_sessions WHERE class_id=? ORDER BY started_at DESC LIMIT 30',[req.classId]);
+  const [rows]=await pool.query("SELECT id,started_at,data FROM live_exam_sessions WHERE class_id=? AND JSON_EXTRACT(data,'$.reviewArchivedAt') IS NULL ORDER BY started_at DESC LIMIT 30",[req.classId]);
   res.json(rows.map(r=>{const data=parse(r.data);return {id:r.id,title:data.title,startedAt:data.startedAt ?? r.started_at,phase:data.phase,ranking:data.ranking};}));
 }));
 router.get('/history/:examId',wrap(async(req,res,manage)=>{
   teacher(manage);
   const [[row]]=await pool.query('SELECT data FROM live_exam_sessions WHERE id=? AND class_id=?',[req.params.examId,req.classId]);
-  if(!row)return res.status(404).json({message:'Không tìm thấy đề.'});
+  if(!row||parse(row.data).reviewArchivedAt)return res.status(404).json({message:'Không tìm thấy đề.'});
   res.json(exam.view(parse(row.data),req.user,true));
+}));
+// Hide completed reviews without deleting submissions, grades, or student access.
+router.post('/history/:examId/archive',wrap(async(req,res,manage)=>{
+  teacher(manage);
+  if(req.user.role!=='admin')return res.status(403).json({message:'Chỉ admin được xóa mục lịch sử.'});
+  const conn=await pool.getConnection();
+  try{
+    await conn.beginTransaction();
+    const [[row]]=await conn.query('SELECT data FROM live_exam_sessions WHERE id=? AND class_id=? FOR UPDATE',[req.params.examId,req.classId]);
+    if(!row)return res.status(404).json({message:'Không tìm thấy đề.'});
+    const data=parse(row.data);
+    if(!['published','cancelled'].includes(data.phase))return res.status(409).json({message:'Chỉ xóa mục đề đã công bố điểm hoặc đã hủy.'});
+    if(!data.reviewArchivedAt){
+      data.reviewArchivedAt=Date.now();
+      await conn.query('UPDATE live_exam_sessions SET data=? WHERE id=?',[JSON.stringify(data),data.id]);
+    }
+    await conn.commit();
+    res.json({id:data.id,archived:true});
+  }finally{await conn.rollback();conn.release();}
 }));
 router.get('/',wrap(async(req,res,manage)=>{
   const [rows]=await pool.query('SELECT id,data FROM live_exam_sessions WHERE class_id=? ORDER BY started_at DESC LIMIT 1',[req.classId]);

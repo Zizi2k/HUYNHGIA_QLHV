@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Form, Modal, Table, Stack } from 'react-bootstrap';
 import api from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import './liveExam.css';
 
 const question = (kind = 'choice') => ({kind,prompt:'',options:['','','',''],correct:null,maxPoints:1,seconds:60});
@@ -399,6 +400,17 @@ function ExamReview({questions,Document,manage}) {
     </section>)}
   </div>;
 }
+// Mount rich answer content only on explicit request; keep the toggle stable during polling.
+function ReviewDisclosure({exam,Document,manage}) {
+  const [open,setOpen]=useState(false);
+  return <section className="border rounded p-3 mt-3">
+    <Button type="button" variant="outline-primary" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
+      <i className={'bi me-2 '+(open?'bi-chevron-up':'bi-chevron-down')}/>
+      {open?'Thu gọn đáp án':manage?'Mở đáp án đề kiểm tra':'Mở đáp án và xem lại bài làm'}
+    </Button>
+    {open&&<ExamReview questions={manage?exam.questions:exam.review} Document={Document} manage={manage}/>}
+  </section>;
+}
 function SubmissionList({exam,Document}) {
   const [studentId,setStudentId]=useState('');
   const selected=exam.attempts.find(a=>String(a.student.id)===studentId);
@@ -418,9 +430,13 @@ function Ranking({rows}){
 }
 export default function ClassLiveExam({classId,userId,Document,Editor,active=true,onOpen}){
   const base='/classes/'+classId+'/live-exam';
+  const {user}=useAuth();
   const [state,setState]=useState(null),[builder,setBuilder]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[clock,setClock]=useState(Date.now()),[history,setHistory]=useState(null),[connectionError,setConnectionError]=useState('');
   const [newSchedule,setNewSchedule]=useState('');
   const [past,setPast]=useState(null),[pastId,setPastId]=useState('');
+  const [historyBusy,setHistoryBusy]=useState(false);
+  const [archivedIds,setArchivedIds]=useState([]);
+  const historyRequest=useRef(0);
   const locked=useRef(false),generation=useRef(0);
   const exam=state?.exam, q=exam?.question;
   function receive(data){const now=Date.now();setClock(now);setState({...data,offset:data.serverNow-now});setConnectionError('');}
@@ -434,7 +450,7 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
     }
     void poll();return()=>{controller.abort();clearTimeout(timer);};
   },[base,active]);
-  useEffect(()=>{const timer=setInterval(()=>setClock(Date.now()),250);return()=>clearInterval(timer);},[]);
+  useEffect(()=>{if(!active||!['open','scheduled'].includes(exam?.phase))return;const timer=setInterval(()=>setClock(Date.now()),250);return()=>clearInterval(timer);},[active,exam?.phase]);
   async function post(path,payload){
     if(locked.current)throw Error('Đang xử lý');
     locked.current=true;generation.current++;setBusy(true);setError('');
@@ -442,6 +458,20 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
     catch(err){setError(errorText(err));throw err;}
     finally{locked.current=false;setBusy(false);}
   }
+  async function archiveReview(item){
+    if(historyBusy||!item||!window.confirm('Xóa mục đề “'+item.title+'” khỏi danh sách? Điểm và bài làm học viên vẫn được giữ.'))return;
+    setHistoryBusy(true);setError('');
+    try{
+      await api.post(base+'/history/'+item.id+'/archive',{});
+      setArchivedIds(old=>[...old,item.id]);
+      setHistory(old=>old?.filter(entry=>entry.id!==item.id)??null);
+      historyRequest.current++;
+      setPast(null);setPastId('');
+    }catch(err){setError(errorText(err));}
+    finally{setHistoryBusy(false);}
+  }
+  const hiddenReview=state?.manage&&(exam?.reviewArchivedAt||archivedIds.includes(exam?.id));
+  const oldExams=history?.filter(item=>item.id!==exam?.id&&!archivedIds.includes(item.id));
   const act=(action,fields={})=>post('/'+exam.id+'/action',{action,...fields});
   const safeAct=(action,fields)=>act(action,fields).catch(()=>{});
   const remaining=exam?.deadline?Math.max(0,Math.ceil((exam.deadline-clock-(state.offset||0))/1000)):0;
@@ -496,20 +526,34 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
         <Answer key={exam.id+q.id} q={q} examId={exam.id} classId={classId} studentId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submit={answer=>act('submit',{questionId:q.id,answer})}/>
       </div>:<Alert variant="success" className="mt-3">Đã kết thúc lượt làm bài. Vui lòng chờ giáo viên công bố điểm.</Alert>)}
       {!state.manage&&exam?.timing==='shared'&&!exam.questions?.length&&<DraftRecovery exam={exam} classId={classId} userId={userId}/>}
-      {exam&&['grading','published'].includes(exam.phase)&&(state.manage||exam.review)&&
-        <details className="border rounded p-3 mt-3" key={exam.id}>
-          <summary className="fw-semibold text-primary">Mở đáp án {state.manage?'đề kiểm tra':'và xem lại bài làm'}</summary>
-          <ExamReview questions={state.manage?exam.questions:exam.review} Document={Document} manage={state.manage}/>
-        </details>}
-      {state.manage&&exam&&['open','grading','published'].includes(exam.phase)&&<SubmissionList key={exam.id} exam={exam} Document={Document}/>}
-      {exam?.phase==='published'&&<section className="mt-3"><h3 className="h5">Bảng xếp hạng buổi kiểm tra</h3><Ranking rows={exam.ranking}/></section>}
-      {state.manage&&<Button className="mt-3" variant="outline-secondary" size="sm" onClick={async()=>{if(history){setHistory(null);setPast(null);setPastId('');return;}try{setHistory((await api.get(base+'/history')).data);}catch(err){setError(errorText(err));}}}>{history?'Ẩn lịch sử':'Lịch sử đề kiểm tra'}</Button>}
-      {history&&<Form.Group className="mt-2"><Form.Label>Chọn đề kiểm tra đã làm</Form.Label>
-        <Form.Select value={pastId} onChange={async e=>{const id=e.target.value;setPastId(id);setPast(null);if(id)try{const {data}=await api.get(base+'/history/'+id);setPast(data);}catch(err){setError(errorText(err));}}}>
-          <option value="">— Chọn đề —</option>{history.map(item=><option key={item.id} value={item.id}>{item.title} · {vnDateTime(Number(item.startedAt))}</option>)}
-        </Form.Select>
-      </Form.Group>}
-      {past&&past.id===pastId&&<><SubmissionList key={past.id} exam={past} Document={Document}/>{past.ranking&&<Ranking rows={past.ranking}/>}</>}
+      {exam&&!hiddenReview&&['grading','published'].includes(exam.phase)&&(state.manage||exam.review)&&
+        <ReviewDisclosure key={'current-review:'+exam.id} exam={exam} Document={Document} manage={state.manage}/>}
+      {state.manage&&exam&&!hiddenReview&&['open','grading','published'].includes(exam.phase)&&<SubmissionList key={'current-submissions:'+exam.id} exam={exam} Document={Document}/>}
+      {exam?.phase==='published'&&!hiddenReview&&<section className="mt-3"><h3 className="h5">Bảng xếp hạng buổi kiểm tra</h3><Ranking rows={exam.ranking}/></section>}
+      {state.manage&&user?.role==='admin'&&exam&&!hiddenReview&&['published','cancelled'].includes(exam.phase)&&
+        <Button variant="outline-danger" size="sm" className="mt-3 me-2" disabled={historyBusy} onClick={()=>void archiveReview(exam)}><i className="bi bi-trash me-1"/>Xóa mục đề này</Button>}
+      {state.manage&&<Button className="mt-3" variant="outline-secondary" size="sm" disabled={historyBusy}
+        aria-expanded={history!==null} onClick={async()=>{if(history){historyRequest.current++;setHistory(null);setPast(null);setPastId('');return;}setHistoryBusy(true);try{setHistory((await api.get(base+'/history')).data);}catch(err){setError(errorText(err));}finally{setHistoryBusy(false);}}}>
+        <i className={'bi me-2 '+(history?'bi-chevron-up':'bi-chevron-down')}/>{history?'Ẩn lịch sử':'Lịch sử đáp án và đề kiểm tra'}{history&&' ('+oldExams.length+')'}
+      </Button>}
+      {history&&<section className="border rounded p-3 mt-2">
+        <Form.Group><Form.Label>Chọn đề kiểm tra đã làm</Form.Label>
+          <Form.Select value={pastId} disabled={historyBusy} onChange={async e=>{
+            const id=e.target.value,request=++historyRequest.current;setPastId(id);setPast(null);
+            if(id)try{const {data}=await api.get(base+'/history/'+id);if(request===historyRequest.current)setPast(data);}catch(err){if(request===historyRequest.current)setError(errorText(err));}
+          }}>
+            <option value="">— Chọn đề —</option>{oldExams.map(item=><option key={item.id} value={item.id}>{item.title} · {vnDateTime(Number(item.startedAt))}</option>)}
+          </Form.Select>
+        </Form.Group>
+        {past&&past.id===pastId&&past.id!==exam?.id&&<>
+          {['grading','published'].includes(past.phase)&&<ReviewDisclosure key={'history-review:'+past.id} exam={past} Document={Document} manage/>}
+          <SubmissionList key={'history-submissions:'+past.id} exam={past} Document={Document}/>
+          {past.ranking&&<Ranking rows={past.ranking}/>}
+        </>}
+        {!oldExams.length&&<p className="small text-body-secondary mt-2 mb-0">Chưa có đề cũ trong lịch sử.</p>}
+        {user?.role==='admin'&&oldExams.some(item=>item.id===pastId&&['published','cancelled'].includes(item.phase))&&
+          <Button className="mt-3" size="sm" variant="outline-danger" disabled={historyBusy} onClick={()=>void archiveReview(oldExams.find(item=>item.id===pastId))}><i className="bi bi-trash me-1"/>Xóa đề đã chọn khỏi lịch sử</Button>}
+      </section>}
     </Card.Body>
   </Card>;
 }
