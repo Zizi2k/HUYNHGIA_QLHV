@@ -1,3 +1,4 @@
+import { BrandLogo } from '../context/BrandingContext';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Form, Modal, Table } from 'react-bootstrap';
 import { useSearchParams } from 'react-router-dom';
@@ -236,7 +237,7 @@ export default function TeachingPayrollPage() {
         {draftPreview?.loading ? <p role="status">Đang tải bảng lương…</p> : draftPreview?.error ? <Alert variant="danger">{draftPreview.error}</Alert> :
           draftPreview && <>
             <div className="text-center mb-3">
-              <img src="/logo-navbar.png" width="72" alt="Logo Huỳnh Gia" />
+              <BrandLogo width="72" alt="Logo Huỳnh Gia" />
               <div className="fw-semibold">Trung tâm Ngoại ngữ – Tin học Huỳnh Gia</div>
               <h3 className="h5 mt-2">Bảng lương tháng {draftPreview.month.slice(5)}/{draftPreview.month.slice(0, 4)}</h3>
               <p>{draftPreview.name} · {draftPreview.code}</p>

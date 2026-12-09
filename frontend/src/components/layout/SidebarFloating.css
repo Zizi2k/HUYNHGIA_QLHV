@@ -130,3 +130,21 @@
     transition-duration: .01ms !important;
   }
 }
+
+/* Separate photo layer: never alters opacity or hit targets of the menu. */
+.app-sidebar.hg-watermarked {isolation:isolate;background:var(--hg-surface,#fff);}
+.app-sidebar.hg-watermarked::before{content:'';position:absolute;inset:0;pointer-events:none;z-index:-1;background-image:var(--hg-sidebar-watermark);background-position:65% 63%;background-size:cover;background-repeat:no-repeat;opacity:.2;}
+.app-sidebar.hg-watermarked .app-sidebar-brand{background:var(--hg-surface,#fff);padding-inline:15px;position:relative;z-index:1;gap:9px;}
+.app-sidebar.hg-watermarked .app-sidebar-logo{width:90px;height:48px;object-fit:contain;filter:drop-shadow(0 1px 1px #fff);}
+.app-sidebar.hg-watermarked .app-sidebar-nav{position:relative;min-height:0;z-index:1;padding:14px 10px;}
+.app-sidebar.hg-watermarked .app-sidebar-section-label{color:var(--hg-ink,#334155);text-shadow:0 1px 8px var(--hg-surface,#fff);}
+.app-sidebar.hg-watermarked .app-sidebar-link{background:color-mix(in srgb,var(--hg-surface,#fff) 90%,transparent);color:var(--hg-ink,#1e293b);border:1px solid color-mix(in srgb,var(--hg-muted,#64748b) 13%,transparent);border-radius:13px;margin-bottom:6px;box-shadow:0 2px 8px #0f172a0b;font-weight:650;white-space:normal;min-height:48px;}
+.app-sidebar.hg-watermarked .app-sidebar-link.active{background:color-mix(in srgb,var(--hg-surface,#fff) 75%,var(--app-primary,#2563eb) 25%);border-color:var(--app-primary,#2563eb);box-shadow:0 5px 14px #2563eb24;color:var(--hg-ink,#1e293b);}
+.app-sidebar.hg-watermarked .app-sidebar-link:hover{border-color:var(--app-primary,#2563eb);}
+.app-sidebar.hg-watermarked .app-sidebar-link.active>span{color:var(--hg-ink,#1e293b);transform:none;}
+.app-sidebar.hg-watermarked .app-sidebar-footer{background:var(--hg-surface,#fff);}
+.sidebar-collapsed .app-sidebar.hg-watermarked .app-sidebar-logo{width:52px;height:44px;}
+.sidebar-collapsed .app-sidebar.hg-watermarked .app-sidebar-brand{padding:0;justify-content:center;}
+.sidebar-collapsed .app-sidebar.hg-watermarked .app-sidebar-nav{padding:10px 5px;}
+html[data-bs-theme="dark"] .app-sidebar.hg-watermarked::before{opacity:.13;}
+html[data-bs-theme="dark"] .app-sidebar.hg-watermarked .app-sidebar-logo{background:#fff;border-radius:9px;padding:3px;}

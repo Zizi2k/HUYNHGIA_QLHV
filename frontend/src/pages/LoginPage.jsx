@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { BrandLogo } from '../context/BrandingContext';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Alert, Button, Form, Modal } from 'react-bootstrap';
 import { useAuth } from '../context/AuthContext';
@@ -10,7 +11,6 @@ const roles=[
   {label:'Giảng viên',icon:'person-video3',placeholder:'Tên đăng nhập giảng viên'},
   {label:'Quản trị',icon:'shield-lock',placeholder:'Tên đăng nhập Admin'},
 ];
-const DEFAULT_LOGO='/logo.png';
 const REMEMBER_KEY='hg-login-remember';
 function readRemembered(){try{return JSON.parse(localStorage.getItem(REMEMBER_KEY)||'null')||{};}catch{return {};}}
 export default function LoginPage(){
@@ -18,9 +18,8 @@ export default function LoginPage(){
   const [role,setRole]=useState(()=>Math.max(0,Math.min(2,Number(readRemembered().role)||0)));
   const [remember,setRemember]=useState(()=>!!readRemembered().username);
   const [code,setCode]=useState(''),[error,setError]=useState(''),[attempted,setAttempted]=useState(false),[loading,setLoading]=useState(false);
-  const [showCode,setShowCode]=useState(false),[recovery,setRecovery]=useState(null),[logo,setLogo]=useState(DEFAULT_LOGO);
+  const [showCode,setShowCode]=useState(false),[recovery,setRecovery]=useState(null);
   const {login}=useAuth(),navigate=useNavigate();
-  useEffect(()=>{let cancelled=false;api.get('/auth/login-branding',{timeout:8000}).then(({data})=>{if(!cancelled&&data.logo)setLogo(data.logo);}).catch(()=>{});return()=>{cancelled=true;};},[]);
   async function recoverCode(event){
     event.preventDefault();
     if(!recovery||recovery.busy||recovery.sent||!recovery.username.trim())return;
@@ -44,7 +43,7 @@ export default function LoginPage(){
   return <main className="hg-login">
     <section className="hg-brand">
       <div className="hg-orb one"/><div className="hg-orb two"/>
-      <header className="hg-logo-line hg-reveal"><div className="hg-logo-frame"><img src={logo} alt="Logo Trung tâm Huỳnh Gia" onError={()=>setLogo(DEFAULT_LOGO)}/></div><div>TRUNG TÂM ANH NGỮ – TIN HỌC<strong>HUỲNH GIA</strong></div></header>
+      <header className="hg-logo-line hg-reveal"><div className="hg-logo-frame"><BrandLogo alt="Logo Trung tâm Huỳnh Gia"/></div><div>TRUNG TÂM ANH NGỮ – TIN HỌC<strong>HUỲNH GIA</strong></div></header>
       <div>
         <div className="hg-hero hg-reveal" style={{'--delay':'.1s'}}><span className="hg-eyebrow"><span/> HUỲNH GIA EDUCATION PORTAL</span>
           <h1>Khởi đầu hành trình<br/>chinh phục <em>Tri thức</em><br/>&amp; Công nghệ.</h1>

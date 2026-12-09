@@ -29,26 +29,32 @@ async function requireCurrentAdmin(req,res,next) {
 function receiveLogo(req,res,next) {
   upload(req,res,error => error ? res.status(400).json({message:'Logo phải là một ảnh, tối đa 1 MB.'}) : next());
 }
-async function getLogo(_req,res) {
+async function getBrandingAsset(_req,res,id,key) {
   res.set('Cache-Control','no-store');
   try {
     await ensureSchema();
-    const [[row]] = await pool.query('SELECT mime,image FROM login_branding WHERE id=1');
-    res.json({logo:row && imageMime(row.image)===row.mime ? 'data:'+row.mime+';base64,'+row.image.toString('base64') : null});
+    const [[row]] = await pool.query('SELECT mime,image FROM login_branding WHERE id=?',[id]);
+    res.json({[key]:row && imageMime(row.image)===row.mime ? 'data:'+row.mime+';base64,'+row.image.toString('base64') : null});
   } catch { res.status(503).json({message:'Không tải được logo.'}); }
 }
-async function setLogo(req,res) {
+async function setBrandingAsset(req,res,id) {
   const image=req.file?.buffer, mime=imageMime(image);
   if(!mime) return res.status(400).json({message:'Chỉ hỗ trợ ảnh PNG, JPG hoặc WebP hợp lệ, tối đa 1 MB.'});
   try {
     await ensureSchema();
-    await pool.query(`INSERT INTO login_branding (id,mime,image,updated_by) VALUES (1,?,?,?)
-      ON DUPLICATE KEY UPDATE mime=VALUES(mime),image=VALUES(image),updated_by=VALUES(updated_by)`,[mime,image,req.user.id]);
-    res.json({message:'Đã cập nhật logo đăng nhập.'});
+    await pool.query(`INSERT INTO login_branding (id,mime,image,updated_by) VALUES (?,?,?,?)
+      ON DUPLICATE KEY UPDATE mime=VALUES(mime),image=VALUES(image),updated_by=VALUES(updated_by)`,[id,mime,image,req.user.id]);
+    res.json({message:'Đã cập nhật ảnh thương hiệu.'});
   } catch { res.status(503).json({message:'Không lưu được logo.'}); }
 }
-async function resetLogo(_req,res) {
-  try { await ensureSchema(); await pool.query('DELETE FROM login_branding WHERE id=1'); res.json({message:'Đã khôi phục logo mặc định.'}); }
+async function resetBrandingAsset(_req,res,id) {
+  try { await ensureSchema(); await pool.query('DELETE FROM login_branding WHERE id=?',[id]); res.json({message:'Đã khôi phục ảnh mặc định.'}); }
   catch { res.status(503).json({message:'Không khôi phục được logo.'}); }
 }
-module.exports={getLogo,setLogo,resetLogo,requireCurrentAdmin,receiveLogo,imageMime};
+const getLogo=(req,res)=>getBrandingAsset(req,res,1,'logo');
+const setLogo=(req,res)=>setBrandingAsset(req,res,1);
+const resetLogo=(req,res)=>resetBrandingAsset(req,res,1);
+const getWatermark=(req,res)=>getBrandingAsset(req,res,2,'watermark');
+const setWatermark=(req,res)=>setBrandingAsset(req,res,2);
+const resetWatermark=(req,res)=>resetBrandingAsset(req,res,2);
+module.exports={getLogo,setLogo,resetLogo,getWatermark,setWatermark,resetWatermark,requireCurrentAdmin,receiveLogo,imageMime};

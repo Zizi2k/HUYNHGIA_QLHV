@@ -1,3 +1,4 @@
+import { BrandLogo, useBranding } from '../../context/BrandingContext';
 import { NavLink } from 'react-router-dom';
 import SidebarIcon from './SidebarIcon';
 import { useAuth } from '../../context/AuthContext';
@@ -21,6 +22,7 @@ function NavItem({ to, icon, label, end = false }) {
 
 export default function Sidebar({ collapsed, mobileOpen, onNavigate }) {
   const { user } = useAuth();
+  const {watermark}=useBranding();
   const isAdmin = user?.role === 'admin';
   const isSuper = isSuperAdmin(user);
   const isTeacherOrAdmin = user?.role === 'admin' || user?.role === 'teacher';
@@ -31,10 +33,11 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }) {
 
   return (
     <aside
-      className={`app-sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`}
+      style={{'--hg-sidebar-watermark':`url(${JSON.stringify(watermark)})`}}
+      className={`app-sidebar hg-watermarked${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`}
     >
       <div className="app-sidebar-brand">
-        <img src="/logo-navbar.png" alt="LHG" className="app-sidebar-logo" />
+        <BrandLogo alt="LHG" className="app-sidebar-logo" />
         {!collapsed && <span className="app-sidebar-brand-text">LHG</span>}
       </div>
 
