@@ -4,7 +4,7 @@ const fonts = require('pdfmake/build/vfs_fonts.js');
 const fs = require('node:fs');
 const path = require('node:path');
 const { numberToVietnameseWords } = require('./vietnameseNumberWords');
-const logo = fs.readFileSync(path.join(__dirname, '../assets/payroll-logo.base64'), 'ascii').trim();
+const logo = fs.readFileSync(path.join(__dirname, '../assets/brand-logo.png')).toString('base64');
 
 for (const [file, base64] of Object.entries(fonts)) pdfmake.virtualfs.writeFileSync(file, Buffer.from(base64, 'base64'));
 pdfmake.setFonts({ Roboto: {

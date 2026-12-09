@@ -1,3 +1,4 @@
+import { BrandLogo } from '../context/BrandingContext';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Spinner, Alert, Form, Row, Col } from 'react-bootstrap';
@@ -57,7 +58,7 @@ export default function HonorPage() {
         : honorList.length === 0 ? <Alert variant="light">Lớp <strong>{selectedClass?.name}</strong> chưa có học viên nào được chấm điểm.</Alert>
         : <div className="honor-board">
           <header className="honor-board-header"><div className="honor-board-header-accent honor-board-header-accent--left" /><div className="honor-board-header-accent honor-board-header-accent--right" /><div className="honor-board-header-inner">
-            <img src="/logo-navbar.png" alt="LHG" className="honor-board-logo" /><h1 className="honor-board-title">VINH DANH</h1>
+            <BrandLogo alt="LHG" className="honor-board-logo" /><h1 className="honor-board-title">VINH DANH</h1>
             <div className="honor-board-banner"><span className="honor-board-banner-main">{selectedClass?.name}</span>{selectedClass?.code && <span className="honor-board-banner-sub">{selectedClass.code}</span>}</div>
           </div></header>
           <div className="honor-board-body">

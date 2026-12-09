@@ -1,3 +1,4 @@
+import { BrandLogo } from '../../context/BrandingContext';
 import { useState } from 'react';
 import { Alert, Button, Form, Modal, Stack, Table } from 'react-bootstrap';
 import api from '../../services/api';
@@ -89,7 +90,7 @@ export default function TeachingPayrollReport({ admin, month, onOpenPayslip }) {
         </Form>
         {data && <>
           <div className="d-flex align-items-center justify-content-center gap-3 mt-4 mb-3">
-            <img src="/logo-navbar.png" alt="Logo Huỳnh Gia" width="72" style={{ objectFit: 'contain' }} />
+            <BrandLogo alt="Logo Huỳnh Gia" width="72" style={{ objectFit: 'contain' }} />
             <div className="text-center">
               <div className="fw-semibold">TRUNG TÂM NGOẠI NGỮ – TIN HỌC HUỲNH GIA</div>
               <h3 className="h5 mb-1">BẢNG LƯƠNG GIÁO VIÊN {data.period.length === 4 ? 'NĂM ' + data.period : 'THÁNG ' + data.period.slice(5) + '/' + data.period.slice(0, 4)}</h3>

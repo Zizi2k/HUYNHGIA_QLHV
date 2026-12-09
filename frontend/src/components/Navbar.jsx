@@ -1,3 +1,4 @@
+import { BrandLogo } from '../context/BrandingContext';
 import { useState } from 'react';
 import { Container, Navbar as BSNavbar, Nav, Dropdown } from 'react-bootstrap';
 import { Link, useNavigate } from 'react-router-dom';
@@ -22,7 +23,7 @@ export default function Navbar() {
       <BSNavbar bg="primary" variant="dark" expand="lg" className="shadow-sm">
         <Container>
           <BSNavbar.Brand as={Link} to="/" className="d-flex align-items-center gap-2">
-            <img src="/logo-navbar.png" alt="LHG Logo" className="app-logo" />
+            <BrandLogo alt="LHG Logo" className="app-logo" />
             <span className="d-none d-md-inline">LHG</span>
           </BSNavbar.Brand>
           <BSNavbar.Toggle aria-controls="nav" />

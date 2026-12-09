@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrandingProvider } from './context/BrandingContext';
 import { AuthProvider } from './context/AuthContext';
 import AuthSessionHandler from './components/auth/AuthSessionHandler';
 import MainLayout from './layouts/MainLayout';
@@ -28,7 +29,7 @@ import AIChatbot from "./components/ai/AIChatbot";
 
 function App() {
   return (
-    <AuthProvider>
+    <AuthProvider><BrandingProvider>
       <BrowserRouter>
         <AuthSessionHandler />
         <Routes>
@@ -60,7 +61,7 @@ function App() {
         </Routes>
          <AIChatbot />
       </BrowserRouter>
-    </AuthProvider>
+    </BrandingProvider></AuthProvider>
   );
 }
 

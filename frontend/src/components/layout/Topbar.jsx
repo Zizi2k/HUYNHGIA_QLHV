@@ -106,7 +106,7 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
               <Dropdown.Item onClick={() => setAppearanceDraft(appearance)}>
                 <i className="bi bi-palette me-2" />Giao diện
               </Dropdown.Item>
-              {isSuper && <Dropdown.Item onClick={()=>setShowBranding(true)}><i className="bi bi-image me-2"/>Chỉnh sửa logo đăng nhập</Dropdown.Item>}
+              {isSuper && <Dropdown.Item onClick={()=>setShowBranding(true)}><i className="bi bi-image me-2"/>Logo & watermark trung tâm</Dropdown.Item>}
               <Dropdown.Divider />
               <Dropdown.Item onClick={handleLogout} className="text-danger">
                 <i className="bi bi-box-arrow-right me-2" />

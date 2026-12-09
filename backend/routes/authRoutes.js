@@ -11,6 +11,9 @@ const router = express.Router();
 router.get('/login-branding', branding.getLogo);
 router.put('/login-branding', authenticate, authorize('admin'), branding.requireCurrentAdmin, branding.receiveLogo, branding.setLogo);
 router.delete('/login-branding', authenticate, authorize('admin'), branding.requireCurrentAdmin, branding.resetLogo);
+router.get('/sidebar-watermark', branding.getWatermark);
+router.put('/sidebar-watermark', authenticate, authorize('admin'), branding.requireCurrentAdmin, branding.receiveLogo, branding.setWatermark);
+router.delete('/sidebar-watermark', authenticate, authorize('admin'), branding.requireCurrentAdmin, branding.resetWatermark);
 
 router.post('/login', login);
 router.post('/forgot-code', requestLoginCode);
