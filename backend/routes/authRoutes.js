@@ -5,7 +5,12 @@ const { uploadMemory } = require('../middleware/upload');
 const { requestLoginCode } = require('../controllers/loginCodeRecovery');
 const { getAvatarPolicy, setAvatarPolicy } = require('../controllers/avatarPolicy');
 
+const branding = require('../controllers/loginBranding');
 const router = express.Router();
+
+router.get('/login-branding', branding.getLogo);
+router.put('/login-branding', authenticate, authorize('admin'), branding.requireCurrentAdmin, branding.receiveLogo, branding.setLogo);
+router.delete('/login-branding', authenticate, authorize('admin'), branding.requireCurrentAdmin, branding.resetLogo);
 
 router.post('/login', login);
 router.post('/forgot-code', requestLoginCode);

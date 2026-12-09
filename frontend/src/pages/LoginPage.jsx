@@ -1,252 +1,87 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Form, Button, Alert, Modal } from 'react-bootstrap';
+import { Alert, Button, Form, Modal } from 'react-bootstrap';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
+import './LoginPage.css';
 
-export default function LoginPage() {
-  const [username, setUsername] = useState('');
-  const [code, setCode] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
-  const navigate = useNavigate();
-  const [showCode, setShowCode] = useState(false);
-  const [recovery, setRecovery] = useState(null);
-
-  async function recoverCode(event) {
+const roles=[
+  {label:'Học viên',icon:'mortarboard',placeholder:'Tên đăng nhập hoặc mã học viên'},
+  {label:'Giảng viên',icon:'person-video3',placeholder:'Tên đăng nhập giảng viên'},
+  {label:'Quản trị',icon:'shield-lock',placeholder:'Tên đăng nhập Admin'},
+];
+const DEFAULT_LOGO='/logo.png';
+const REMEMBER_KEY='hg-login-remember';
+function readRemembered(){try{return JSON.parse(localStorage.getItem(REMEMBER_KEY)||'null')||{};}catch{return {};}}
+export default function LoginPage(){
+  const [username,setUsername]=useState(()=>readRemembered().username||'');
+  const [role,setRole]=useState(()=>Math.max(0,Math.min(2,Number(readRemembered().role)||0)));
+  const [remember,setRemember]=useState(()=>!!readRemembered().username);
+  const [code,setCode]=useState(''),[error,setError]=useState(''),[attempted,setAttempted]=useState(false),[loading,setLoading]=useState(false);
+  const [showCode,setShowCode]=useState(false),[recovery,setRecovery]=useState(null),[logo,setLogo]=useState(DEFAULT_LOGO);
+  const {login}=useAuth(),navigate=useNavigate();
+  useEffect(()=>{let cancelled=false;api.get('/auth/login-branding',{timeout:8000}).then(({data})=>{if(!cancelled&&data.logo)setLogo(data.logo);}).catch(()=>{});return()=>{cancelled=true;};},[]);
+  async function recoverCode(event){
     event.preventDefault();
-    if (!recovery || recovery.busy || recovery.sent || !recovery.username.trim()) return;
-    setRecovery({ ...recovery, busy: true, message: '' });
-    try {
-      const { data } = await api.post('/auth/forgot-code', { username: recovery.username.trim() });
-      setRecovery({ ...recovery, busy: false, sent: true, message: data.message });
-    } catch (err) {
-      setRecovery({ ...recovery, busy: false, message: err.response?.data?.message || 'Không gửi được yêu cầu. Vui lòng liên hệ trung tâm.' });
-    }
+    if(!recovery||recovery.busy||recovery.sent||!recovery.username.trim())return;
+    setRecovery({...recovery,busy:true,message:''});
+    try{const {data}=await api.post('/auth/forgot-code',{username:recovery.username.trim()});setRecovery(old=>old&&({...old,busy:false,sent:true,message:data.message}));}
+    catch(err){setRecovery(old=>old&&({...old,busy:false,message:err.response?.data?.message||'Không gửi được yêu cầu. Vui lòng liên hệ trung tâm.'}));}
   }
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
+  async function handleSubmit(e){
+    e.preventDefault();if(loading)return;setError('');setAttempted(true);
+    if(!username.trim()||!code.trim())return;
     setLoading(true);
-    try {
-      await login(username, code);
-      navigate('/');
-    } catch (err) {
-      const serverMsg = err.response?.data?.message;
-      const status = err.response?.status;
-      if (!err.response) {
-        setError('Không kết nối được máy chủ. Vui lòng thử lại sau vài giây.');
-      } else if (status === 502 || status === 503 || status === 504) {
-        setError('Máy chủ đang bận hoặc chưa sẵn sàng. Vui lòng thử lại sau 1–2 phút.');
-      } else if (serverMsg) {
-        setError(serverMsg);
-      } else {
-        setError('Đăng nhập thất bại');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // return (
-  //   <div className="login-page">
-  //     <div className="login-card">
-  //       <aside className="login-card-visual" aria-hidden="true">
-  //         <div className="login-visual-bg">
-  //           <span className="login-shape login-shape-1" />
-  //           <span className="login-shape login-shape-2" />
-  //           <span className="login-shape login-shape-3" />
-  //         </div>
-  //         <div className="login-visual-tab">ĐĂNG NHẬP</div>
-  //         <div className="login-visual-brand">
-  //           <img src="/logo-navbar.png" alt="" className="login-visual-logo" />
-  //           <span className="login-visual-name">LHG</span>
-  //         </div>
-  //       </aside>
-
-  //       <section className="login-card-form">
-  //         <div className="login-form-avatar">
-  //           <i className="bi bi-person-fill" aria-hidden />
-  //         </div>
-  //         <h1 className="login-form-heading">ĐĂNG NHẬP</h1>
-
-  //         {error && <Alert variant="danger" className="login-alert">{error}</Alert>}
-
-  //         <Form onSubmit={handleSubmit} className="login-form">
-  //           <Form.Group className="login-field-line">
-  //             <div className="login-line-input">
-  //               <i className="bi bi-person login-line-icon" aria-hidden />
-  //               <Form.Control
-  //                 type="text"
-  //                 placeholder="Tên đăng nhập"
-  //                 value={username}
-  //                 onChange={(e) => setUsername(e.target.value)}
-  //                 className="login-line-control"
-  //                 autoComplete="username"
-  //                 required
-  //               />
-  //             </div>
-  //           </Form.Group>
-
-  //           <Form.Group className="login-field-line">
-  //             <div className="login-line-input">
-  //               <i className="bi bi-shield-lock login-line-icon" aria-hidden />
-  //               <Form.Control
-  //                 type="text"
-  //                 placeholder="Mã người dùng"
-  //                 value={code}
-  //                 onChange={(e) => setCode(e.target.value)}
-  //                 className="login-line-control"
-  //                 autoComplete="off"
-  //                 required
-  //               />
-  //             </div>
-  //           </Form.Group>
-
-  //           <div className="login-form-actions">
-  //             <Button type="submit" className="login-pill-btn" disabled={loading}>
-  //               {loading ? (
-  //                 <>
-  //                   <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden />
-  //                   ĐANG XỬ LÝ...
-  //                 </>
-  //               ) : (
-  //                 'ĐĂNG NHẬP'
-  //               )}
-  //             </Button>
-  //           </div>
-  //         </Form>
-  //       </section>
-  //     </div>
-  //   </div>
-  // );
-
-  return (
-  <div className="login-page">
-    <div className="login-circle">
-
-      <div className="login-logo">
-        <img src="/logo-navbar.png" alt="Huỳnh Gia" />
-      </div>
-
-      <h1 className="login-title">Đăng nhập</h1>
-
-      <p className="login-subtitle">
-        Đăng nhập vào tài khoản của bạn
-      </p>
-
-      {error && (
-        <Alert variant="danger" className="login-alert">
-          {error}
-        </Alert>
-      )}
-
-      <Form onSubmit={handleSubmit} className="login-form">
-
-       <Form.Group className="login-input-box">
-  <i className="bi bi-person-fill"></i>
-
-  <Form.Control
-    type="text"
-    placeholder="Tên đăng nhập"
-    value={username}
-    onChange={(e) => setUsername(e.target.value)}
-    autoComplete="username"
-    required
-  />
-</Form.Group>
-
-       <Form.Group className="login-input-box">
-  <i className="bi bi-lock-fill"></i>
-
-  <Form.Control
-    type={showCode ? "text" : "password"}
-    placeholder="Mã người dùng"
-    value={code}
-    onChange={(e) => setCode(e.target.value)}
-    autoComplete="off"
-    required
-  />
-
-  <button
-    type="button"
-    className="login-eye-btn"
-    onClick={() => setShowCode(!showCode)}
-    aria-label={showCode ? "Ẩn mã người dùng" : "Hiện mã người dùng"}
-  >
-    <i
-      className={
-        showCode
-          ? "bi bi-eye-slash"
-          : "bi bi-eye"
-      }
-    ></i>
-  </button>
-</Form.Group>
-
-        <div className="login-options">
-
-          <label>
-            <input type="checkbox" />
-            <span> Ghi nhớ tôi</span>
-          </label>
-
-          <button type="button" className="forgot-code border-0 bg-transparent p-0"
-            onClick={() => setRecovery({ username: username.trim(), busy: false, sent: false, message: '' })}>
-            Quên mã?
-          </button>
-
+    try{
+      await login(username.trim(),code);
+      try{if(remember)localStorage.setItem(REMEMBER_KEY,JSON.stringify({username:username.trim(),role}));else localStorage.removeItem(REMEMBER_KEY);}catch{}
+      navigate('/',{replace:true});
+    }catch(err){
+      const status=err.response?.status;
+      setError(!err.response?'Không kết nối được máy chủ. Vui lòng thử lại sau vài giây.':[502,503,504].includes(status)?'Máy chủ đang bận. Vui lòng thử lại sau 1–2 phút.':err.response?.data?.message||'Đăng nhập thất bại.');
+    }finally{setLoading(false);}
+  }
+  return <main className="hg-login">
+    <section className="hg-brand">
+      <div className="hg-orb one"/><div className="hg-orb two"/>
+      <header className="hg-logo-line hg-reveal"><div className="hg-logo-frame"><img src={logo} alt="Logo Trung tâm Huỳnh Gia" onError={()=>setLogo(DEFAULT_LOGO)}/></div><div>TRUNG TÂM ANH NGỮ – TIN HỌC<strong>HUỲNH GIA</strong></div></header>
+      <div>
+        <div className="hg-hero hg-reveal" style={{'--delay':'.1s'}}><span className="hg-eyebrow"><span/> HUỲNH GIA EDUCATION PORTAL</span>
+          <h1>Khởi đầu hành trình<br/>chinh phục <em>Tri thức</em><br/>&amp; Công nghệ.</h1>
+          <p>Mỗi bước tiến nhỏ hôm nay mở ra một tương lai lớn. Cùng Huỳnh Gia xây dựng năng lực ngoại ngữ và công nghệ, tự tin vươn xa trong thế giới số.</p>
         </div>
-
-        <Button
-          type="submit"
-          className="login-submit"
-          disabled={loading}
-        >
-          {loading ? (
-            <>
-              <span
-                className="spinner-border spinner-border-sm me-2"
-                aria-hidden
-              />
-              ĐANG XỬ LÝ...
-            </>
-          ) : (
-            'ĐĂNG NHẬP'
-          )}
-        </Button>
-
-      </Form>
-
-      <Modal centered show={recovery !== null} onHide={() => { if (!recovery?.busy) setRecovery(null); }}>
-        <Form onSubmit={recoverCode}>
-          <Modal.Header closeButton={!recovery?.busy}><Modal.Title>Quên mã đăng nhập</Modal.Title></Modal.Header>
-          <Modal.Body>
-            {recovery?.message && <Alert variant={recovery.sent ? 'success' : 'danger'}>{recovery.message}</Alert>}
-            {!recovery?.sent && <>
-              <p>Nhập tên đăng nhập để gửi yêu cầu cấp lại mã. Quản trị viên sẽ xác minh danh tính trước khi hỗ trợ.</p>
-              <Form.Group controlId="recover-login-username">
-                <Form.Label>Tên đăng nhập</Form.Label>
-                <Form.Control required autoFocus autoComplete="username" maxLength={100} disabled={recovery?.busy}
-                  value={recovery?.username || ''} onChange={(e) => setRecovery({ ...recovery, username: e.target.value })} />
-              </Form.Group>
-            </>}
-          </Modal.Body>
-          <Modal.Footer>
-            <Button variant="secondary" disabled={recovery?.busy} onClick={() => setRecovery(null)}>Đóng</Button>
-            {!recovery?.sent && <Button type="submit" disabled={recovery?.busy}>{recovery?.busy ? 'Đang gửi…' : 'Gửi yêu cầu'}</Button>}
-          </Modal.Footer>
-        </Form>
-      </Modal>
-
-      <div className="login-footer">
-        Trung tâm Ngoại ngữ - Tin học
-        <strong> Huỳnh Gia</strong>
+        <div className="hg-visual hg-reveal" style={{'--delay':'.2s'}}>
+          <div className="hg-orbit"/><div className="hg-center-art"><i className="bi bi-mortarboard-fill"/></div>
+          <div className="hg-float first"><span className="hg-mark"><i className="bi bi-globe2"/></span><div><small>01 / LANGUAGE</small><b>Đào tạo Anh ngữ</b><span>IELTS • TOEIC • Giao tiếp</span></div></div>
+          <div className="hg-float second"><span className="hg-mark"><i className="bi bi-laptop"/></span><div><small>02 / TECHNOLOGY</small><b>Tin học chuẩn Quốc tế</b><span>MOS • IC3 • Lập trình</span></div></div>
+        </div>
       </div>
-
-    </div>
-  </div>
-);
+      <footer className="hg-brand-footer hg-reveal" style={{'--delay':'.3s'}}><div><i className="bi bi-book"/><b>Học tập</b><span>Chủ động mỗi ngày</span></div><div><i className="bi bi-graph-up-arrow"/><b>Tiến bộ</b><span>Theo dõi kết quả</span></div><div><i className="bi bi-people"/><b>Kết nối</b><span>Đồng hành cùng bạn</span></div></footer>
+    </section>
+    <section className="hg-login-right">
+      <div className="hg-login-content">
+        <div className="hg-reveal"><span className="hg-secure"><i className="bi bi-shield-check"/> CỔNG HỌC TẬP & QUẢN LÝ</span></div>
+        <div className="hg-intro hg-reveal" style={{'--delay':'.08s'}}><h2>Chào mừng trở lại!</h2><p>Đăng nhập vào không gian học tập và quản lý Huỳnh Gia của bạn.</p></div>
+        <div className="hg-roles hg-reveal" role="tablist" aria-label="Vai trò" style={{'--delay':'.16s'}}>
+          <span className="hg-pill" style={{transform:'translateX('+role*100+'%)'}}/>
+          {roles.map((r,i)=><button key={r.label} type="button" role="tab" aria-selected={role===i} disabled={loading} onClick={()=>{setRole(i);setAttempted(false);setError('');}}><i className={'bi bi-'+r.icon}/> {r.label}</button>)}
+        </div>
+        {error&&<Alert variant="danger" role="alert">{error}</Alert>}
+        <form noValidate onSubmit={handleSubmit} className="hg-reveal" style={{'--delay':'.24s'}}>
+          <div className={'hg-field '+(attempted&&!username.trim()?'invalid':'')}><label htmlFor="hg-user">Tài khoản</label><div className="hg-input"><i className="bi bi-person"/><input id="hg-user" autoComplete="username" placeholder={roles[role].placeholder} value={username} onChange={e=>setUsername(e.target.value)} required aria-invalid={attempted&&!username.trim()}/></div>{attempted&&!username.trim()&&<p>Vui lòng nhập tài khoản.</p>}</div>
+          <div className={'hg-field '+(attempted&&!code.trim()?'invalid':'')}><label htmlFor="hg-code">Mã đăng nhập / Mật khẩu</label><div className="hg-input"><i className="bi bi-lock"/><input id="hg-code" type={showCode?'text':'password'} autoComplete="current-password" placeholder="Nhập mã người dùng" value={code} onChange={e=>setCode(e.target.value)} required aria-invalid={attempted&&!code.trim()}/><button type="button" aria-label={showCode?'Ẩn mã':'Hiện mã'} aria-pressed={showCode} onClick={()=>setShowCode(v=>!v)}><i className={'bi bi-eye'+(showCode?'-slash':'')}/></button></div>{attempted&&!code.trim()&&<p>Vui lòng nhập mã đăng nhập.</p>}</div>
+          <div className="hg-options"><label><input type="checkbox" checked={remember} onChange={e=>{setRemember(e.target.checked);if(!e.target.checked)try{localStorage.removeItem(REMEMBER_KEY);}catch{}}}/> Ghi nhớ tài khoản</label><button type="button" onClick={()=>setRecovery({username:username.trim(),busy:false,sent:false,message:''})}>Quên mã đăng nhập?</button></div>
+          <button className="hg-submit" type="submit" disabled={loading}>{loading?<><span className="spinner-border spinner-border-sm" aria-hidden="true"/> Đang xác thực…</>:<>Đăng nhập <i className="bi bi-arrow-right"/></>}</button>
+          <p className="hg-help"><i className="bi bi-info-circle"/> Vai trò thực tế được xác định tự động theo tài khoản của bạn.</p>
+        </form>
+        <div className="hg-bottom">© {new Date().getFullYear()} <b>Huỳnh Gia Education</b><br/>Hệ thống quản lý học tập</div>
+      </div>
+    </section>
+    <Modal centered show={recovery!==null} onHide={()=>{if(!recovery?.busy)setRecovery(null);}}>
+      <Form onSubmit={recoverCode}><Modal.Header closeButton={!recovery?.busy}><Modal.Title>Khôi phục mã đăng nhập</Modal.Title></Modal.Header><Modal.Body>
+        {recovery?.message&&<Alert variant={recovery.sent?'success':'danger'}>{recovery.message}</Alert>}
+        {!recovery?.sent&&<><p>Nhập tên đăng nhập để gửi yêu cầu cấp lại mã. Quản trị viên sẽ xác minh danh tính trước khi hỗ trợ.</p><Form.Group controlId="hg-recovery"><Form.Label>Tên đăng nhập</Form.Label><Form.Control required autoFocus autoComplete="username" maxLength={100} disabled={recovery?.busy} value={recovery?.username||''} onChange={e=>setRecovery({...recovery,username:e.target.value})}/></Form.Group></>}
+      </Modal.Body><Modal.Footer><Button variant="secondary" disabled={recovery?.busy} onClick={()=>setRecovery(null)}>Đóng</Button>{!recovery?.sent&&<Button type="submit" disabled={recovery?.busy}>{recovery?.busy?'Đang gửi…':'Gửi yêu cầu'}</Button>}</Modal.Footer></Form>
+    </Modal>
+  </main>;
 }

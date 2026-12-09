@@ -6,6 +6,7 @@ import { auditService } from '../../services';
 import { isSuperAdmin, scopeLabel, getAdminScope } from '../../utils/adminScope';
 import UserAvatar from '../UserAvatar';
 import ProfileModal from '../ProfileModal';
+import LoginBrandingModal from './LoginBrandingModal';
 import NotificationBell from '../notifications/NotificationBell';
 import { accountThemes } from '../../layouts/themes';
 
@@ -13,6 +14,7 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [showProfile, setShowProfile] = useState(false);
+  const [showBranding,setShowBranding]=useState(false);
   const [appearanceDraft, setAppearanceDraft] = useState(null);
   const [pendingDeletes, setPendingDeletes] = useState(0);
   const isAdmin = user?.role === 'admin';
@@ -104,6 +106,7 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
               <Dropdown.Item onClick={() => setAppearanceDraft(appearance)}>
                 <i className="bi bi-palette me-2" />Giao diện
               </Dropdown.Item>
+              {isSuper && <Dropdown.Item onClick={()=>setShowBranding(true)}><i className="bi bi-image me-2"/>Chỉnh sửa logo đăng nhập</Dropdown.Item>}
               <Dropdown.Divider />
               <Dropdown.Item onClick={handleLogout} className="text-danger">
                 <i className="bi bi-box-arrow-right me-2" />
@@ -114,6 +117,7 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
         </div>
       </header>
 
+      {isSuper&&<LoginBrandingModal show={showBranding} onHide={()=>setShowBranding(false)}/>}
       <ProfileModal show={showProfile} onHide={() => setShowProfile(false)} />
       <Modal centered show={appearanceDraft !== null} onHide={() => setAppearanceDraft(null)}>
         <Form onSubmit={(e) => { e.preventDefault(); onAppearanceChange(appearanceDraft); setAppearanceDraft(null); }}>
