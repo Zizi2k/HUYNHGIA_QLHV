@@ -16,10 +16,11 @@ import ProfileNameLink from '../profile/ProfileNameLink';
 const emptyForm = { ...emptyStudentFields, ...emptyTuitionFields };
 
 export default function ClassMembersTab({
-  classId, className, classCode, members, isTeacher, isAdmin, isStudent, onUpdated, canIssueTuitionReceipt, onMarkFeeRenewal, isSuperAdmin,
+  classId, className, classCode, classKind, managementType, members, isTeacher, isAdmin, isStudent, onUpdated, canIssueTuitionReceipt, onMarkFeeRenewal, isSuperAdmin,
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [showAddModal, setShowAddModal] = useState(false);
+  const [linkMode,setLinkMode]=useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showTeacherModal, setShowTeacherModal] = useState(false);
@@ -76,7 +77,8 @@ export default function ClassMembersTab({
   // Giáo viên và admin đều nhập học phí khi thêm học viên trong lớp
   const canManageTuition = Boolean(isAdmin || isTeacher);
 
-  const openAddModal = async () => {
+  const openAddModal = async (mode=false) => {
+    setLinkMode(mode===true);
     setError('');
     setLoadingMeta(true);
     setShowAddModal(true);
@@ -126,7 +128,7 @@ export default function ClassMembersTab({
     setEditingStudent(student);
     setEditingTuition(null);
     setForm({
-      code: student.code || '',
+      code: (classKind==='enrichment'?student.account_code:student.code) || '',
       fullname: student.fullname || '',
       phone: student.phone || '',
       zalo: student.zalo || '',
@@ -213,7 +215,7 @@ export default function ClassMembersTab({
     setEditingId(student.id);
     setEditingStudent(student);
     setForm({
-      code: student.code || '',
+      code: (classKind==='enrichment'?student.account_code:student.code) || '',
       fullname: student.fullname || '',
       phone: student.phone || '',
       zalo: student.zalo || '',
@@ -256,6 +258,7 @@ export default function ClassMembersTab({
     setError('');
     try {
       const payload = {
+        ...(linkMode?{link_user_id:form.link_user_id}:{}),
         code: form.code,
         fullname: form.fullname,
         phone: form.phone,
@@ -263,7 +266,7 @@ export default function ClassMembersTab({
       };
       if (canManageTuition) {
         payload.tuition = {
-          ...(isAdmin?{billing_mode:form.billing_mode,enrichment_class_id:form.enrichment_class_id,main_sessions:form.main_sessions,enrichment_sessions:form.enrichment_sessions}:{}),
+          ...((isAdmin||linkMode)?{billing_mode:form.billing_mode,enrichment_class_id:form.enrichment_class_id,main_sessions:form.main_sessions,enrichment_sessions:form.enrichment_sessions}:{}),
           ...(canIssueTuitionReceipt||isAdmin?{planned_sessions:form.planned_sessions,...(form.weekly_selection?.length?{weekly_selection:form.weekly_selection.filter(r=>Number(r.classId)===Number(classId)||Number(r.classId)===Number(form.enrichment_class_id))}:{})}:{}),
           course_id: form.course_id,
           start_date: form.start_date,
@@ -512,10 +515,11 @@ export default function ClassMembersTab({
 
       {isTeacher && (
         <div className="d-flex flex-wrap gap-2 mb-3">
-          <Button onClick={openAddModal}>
+          <Button onClick={()=>openAddModal(false)}>
             <i className="bi bi-person-plus me-1" />
             Thêm học viên
           </Button>
+          {(isAdmin||canIssueTuitionReceipt)&&managementType==='center'&&classKind!=='enrichment'&&<Button variant="outline-primary" onClick={()=>openAddModal(true)}><i className="bi bi-person-add me-1"/>Thêm học viên từ lớp khác</Button>}
           <Button variant="success" onClick={openImportModal}>
             <i className="bi bi-file-earmark-excel me-1" />
             Import Excel
@@ -812,7 +816,9 @@ export default function ClassMembersTab({
         show={showAddModal}
         onHide={() => setShowAddModal(false)}
         withTuition
-        configureBilling={isAdmin}
+        configureBilling={isAdmin||linkMode}
+        linkMode={linkMode}
+        onSelectLinked={async student=>{setForm(prev=>({...prev,link_user_id:student.id,fullname:student.fullname,phone:student.phone||'',zalo:student.zalo||'',code:''}));try{const prefix=String(student.code||'').startsWith('EG')?'EG':'HG';const {data}=await classService.getNextStudentCode(classId,prefix);setForm(prev=>Number(prev.link_user_id)===Number(student.id)?{...prev,code:data.next_code}:prev);}catch(err){setError(err.response?.data?.message||'Không lấy được mã mới.');}}}
         canPlan={isAdmin||canIssueTuitionReceipt}
         classId={classId}
         subjectLabel={subjectLabel}
@@ -842,7 +848,7 @@ export default function ClassMembersTab({
               />
             )}
             {renderStudentForm()}
-            {isSuperAdmin && !editingTuition && (
+            {isSuperAdmin && classKind!=='enrichment' && !editingTuition && (
               <Button type="button" variant="outline-primary" className="mt-3" disabled={loadingEditTuition || saving}
                 onClick={openEditTuition}>
                 {loadingEditTuition ? 'Đang tải học phí…' : 'Sửa khóa học và học phí'}

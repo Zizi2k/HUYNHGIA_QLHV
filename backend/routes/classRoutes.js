@@ -1,7 +1,7 @@
 const express = require('express');
 const {
   getClasses, getClassById, createClass, updateClass, uploadClassAvatar, addMember, removeMember,
-  removeAllStudents, deleteClass, getAvailableStudents, createStudentMember, updateStudentMember, syncUsernames,
+  removeAllStudents, deleteClass, getAvailableStudents, getLinkedStudents, createStudentMember, updateStudentMember, syncUsernames,
   getAvailableTeachers, addTeacher, removeTeacher, getNextStudentCodeForClass, getShareTargetClasses,
   setMemberFeeRenewal,
 } = require('../controllers/classController');
@@ -24,6 +24,7 @@ router.post('/', authorize('admin'), createClass);
 router.use('/:id', requireClassMember('id'));
 
 router.get('/:id/available-teachers', authorize('admin'), getAvailableTeachers);
+router.get('/:id/linked-students', authorize('admin','teacher'), requireClassTeacher('id'), getLinkedStudents);
 router.get('/:id/available-students', authorize('admin', 'teacher'), requireClassTeacher('id'), getAvailableStudents);
 router.get('/:id/import-template', authorize('admin', 'teacher'), requireClassTeacher('id'), downloadTemplate);
 router.post('/:id/import-students', authorize('admin', 'teacher'), requireClassTeacher('id'), (req, res, next) => {

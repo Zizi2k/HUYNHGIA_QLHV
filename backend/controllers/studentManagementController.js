@@ -387,7 +387,7 @@ const updateEnrollment = async (req, res) => {
       ]);
 
       if (profile.user_id) {
-        await conn.query('UPDATE users SET code = ? WHERE id = ?', [newCodeRaw, profile.user_id]);
+        await conn.query('UPDATE users SET code = ? WHERE id = ? AND code = ? AND (SELECT COUNT(*) FROM tuition_profiles WHERE user_id=?)=1', [newCodeRaw, profile.user_id, profile.student_code, profile.user_id]);
       }
     }
 

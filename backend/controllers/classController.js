@@ -21,6 +21,7 @@ const { resolveStudentUserForEnrollment } = require('../utils/studentIdentity');
 const { handleDeletion } = require('../utils/deletionPolicy');
 const { logAction } = require('../utils/auditLog');
 const { ensureDepartments, managerStatus } = require('../services/staffDepartments');
+const {requireEnrollmentManager,listLinkedCandidates,lockLinkedStudent}=require('../utils/crossEnrollment');
 const { mapPublicMembers } = require('../utils/userProjection');
 const {
   teachingStaffRoleSql,
@@ -182,9 +183,13 @@ const getClassById = async (req, res) => {
         subjectClause = ' OR (class_id IS NULL AND subject = ?)';
         params.push(subject);
       }
+      if(classRow.class_kind==='enrichment'&&subject){
+        subjectClause+=" OR (subject=? AND enrichment_class=? AND EXISTS (SELECT 1 FROM classes main WHERE main.id=tuition_profiles.class_id AND main.management_type=?))";
+        params.push(subject,classRow.name,classRow.management_type);
+      }
       params.push(classId);
       const [profiles] = await pool.query(
-        `SELECT id, user_id, class_id, subject, needs_fee_renewal, fee_renewal_note,
+        `SELECT id, user_id, class_id, student_code, subject, needs_fee_renewal, fee_renewal_note,
                 fee_renewal_flagged_at, end_date
          FROM tuition_profiles
          WHERE user_id IN (${studentIds.map(() => '?').join(',')})
@@ -195,8 +200,9 @@ const getClassById = async (req, res) => {
       profiles.forEach((p) => {
         if (!feeMap.has(p.user_id)) {
           feeMap.set(p.user_id, {
+            student_code:p.student_code,
             tuition_profile_id: p.id,
-            receipt_profile_id: Number(p.class_id) === Number(classId) ? p.id : null,
+            receipt_profile_id: Number(p.class_id) === Number(classId)||(classRow.class_kind==='enrichment'&&p.class_id!=null) ? p.id : null,
             needs_fee_renewal: Number(p.needs_fee_renewal) === 1,
             fee_renewal_note: p.fee_renewal_note || '',
             fee_renewal_flagged_at: p.fee_renewal_flagged_at || null,
@@ -211,6 +217,8 @@ const getClassById = async (req, res) => {
       const fee = feeMap.get(m.id);
       return {
         ...m,
+        account_code:m.code,
+        code:fee?.student_code||m.code,
         tuition_profile_id: fee?.tuition_profile_id || null,
         receipt_profile_id: fee?.receipt_profile_id || null,
         needs_fee_renewal: fee?.needs_fee_renewal || false,
@@ -355,6 +363,16 @@ const getAvailableStudents = async (req, res) => {
   }
 };
 
+const getLinkedStudents=async(req,res)=>{
+  try{
+    await ensureDepartments();
+    await requireEnrollmentManager(req.user,pool,managerStatus);
+    const classRow=await getClassRow(pool,req.params.id);
+    if(!classRow||classRow.management_type!=='center'||classRow.class_kind==='enrichment')return res.status(400).json({message:'Chọn lớp chính thuộc trung tâm.'});
+    res.json(await listLinkedCandidates(pool,req.user,req.params.id,req.query.search));
+  }catch(err){res.status(err.status||500).json({message:err.status?err.message:'Không tải được học viên.'});}
+};
+
 const getNextStudentCodeForClass = async (req, res) => {
   const conn = await pool.getConnection();
   try {
@@ -389,7 +407,8 @@ const getNextStudentCodeForClass = async (req, res) => {
 const createStudentMember = async (req, res) => {
   const conn = await pool.getConnection();
   try {
-    const { fullname, phone, zalo, tuition } = req.body;
+    let { fullname, phone, zalo, tuition } = req.body;
+    const linkedId=req.body.link_user_id;
     let { code } = req.body;
     const canSetTuition = req.user.role === 'admin' || req.user.role === 'teacher';
 
@@ -409,7 +428,14 @@ const createStudentMember = async (req, res) => {
       });
     }
 
-    if (tuition?.billing_mode && req.user.role !== 'admin') return res.status(403).json({message:'Chỉ admin thiết lập cách tính học phí.'});
+    if(linkedId){
+      await ensureDepartments();
+      await requireEnrollmentManager(req.user,pool,managerStatus);
+      if(classRow.management_type!=='center'||classRow.class_kind==='enrichment')return res.status(400).json({message:'Đăng ký thêm môn tại lớp chính thuộc trung tâm; chọn lớp tăng cường trong form.'});
+      if(!tuition?.billing_mode)return res.status(400).json({message:'Vui lòng thiết lập học phí riêng cho lớp mới.'});
+      tuition={...tuition,enrichment_class:''};
+    }
+    if (tuition?.billing_mode && req.user.role !== 'admin' && !linkedId) return res.status(403).json({message:'Chỉ admin thiết lập cách tính học phí.'});
     if(tuition?.weekly_selection?.length&&!tuition.planned_sessions)return res.status(400).json({message:'Nhập số buổi dự kiến toàn khóa để tạo lịch.'});
     if(tuition?.planned_sessions){
       if(req.user.role!=='admin'){await ensureDepartments();if(!await managerStatus(pool,req.user.id))return res.status(403).json({message:'Chỉ admin hoặc quản lý được đặt số buổi.'});}
@@ -449,6 +475,10 @@ const createStudentMember = async (req, res) => {
 
     let userId;
     try {
+      if(linkedId){
+        const linked=await lockLinkedStudent(conn,req.user,linkedId,classRow.id,code,subject);
+        userId=linked.id;fullname=linked.fullname;phone=linked.phone;zalo=linked.zalo;
+      }else{
       const resolved = await resolveStudentUserForEnrollment(conn, {
         studentCode: code.trim(),
         fullname: fullname.trim(),
@@ -456,6 +486,7 @@ const createStudentMember = async (req, res) => {
         zalo,
       });
       userId = resolved.userId;
+      }
     } catch (resolveErr) {
       await conn.rollback();
       return res.status(resolveErr.status || 400).json({ message: resolveErr.message });
@@ -515,7 +546,7 @@ const createStudentMember = async (req, res) => {
       if(tuition.planned_sessions)await require("../services/courseStudyPlan").saveCount(conn,profileId,tuition.planned_sessions,req.user.id,tuition.weekly_selection);
     }
 
-    await regenerateClassUsernames(conn, req.params.id);
+    if(!linkedId)await regenerateClassUsernames(conn, req.params.id);
 
     await conn.commit();
 
@@ -642,14 +673,23 @@ const updateStudentMember = async (req, res) => {
     }
 
     await conn.beginTransaction();
-
+    const [[classProfile]]=await conn.query('SELECT id,student_code FROM tuition_profiles WHERE user_id=? AND class_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE',[userId,req.params.id]);
+    const alias=Boolean(classProfile);
+    const classRow=await getClassRow(conn,req.params.id);
+    if(alias&&code.trim()!==classProfile.student_code){
+      const {validateLinkedCode}=require('../utils/crossEnrollment');
+      validateLinkedCode(code.trim(),resolveClassSubject(classRow),member[0].code);
+      const [[duplicate]]=await conn.query('SELECT id FROM tuition_profiles WHERE student_code=? AND id<>? LIMIT 1',[code.trim(),classProfile.id]);
+      if(duplicate)throw Object.assign(new Error('Mã học viên đã tồn tại'),{status:409});
+      await conn.query('UPDATE tuition_profiles SET student_code=? WHERE id=?',[code.trim(),classProfile.id]);
+    }
+    // A subject-specific code is not the shared account's primary login credential.
     await conn.query(
       'UPDATE users SET fullname=?, code=?, phone=?, zalo=? WHERE id=?',
-      [fullname.trim(), code.trim(), phone?.trim() || null, zalo?.trim() || null, userId]
+      [fullname.trim(), alias?member[0].code:code.trim(), phone?.trim() || null, zalo?.trim() || null, userId]
     );
 
     if (tuition !== undefined) {
-      const classRow = await getClassRow(conn, req.params.id);
       await saveMemberTuition(conn, classRow, userId, { code, fullname, phone, zalo }, tuition);
     }
 
@@ -1059,7 +1099,7 @@ const setMemberFeeRenewal = async (req, res) => {
 
 module.exports = {
   getClasses, getClassById, createClass, updateClass, uploadClassAvatar, addMember, removeMember,
-  removeAllStudents, deleteClass, getAvailableStudents, createStudentMember, updateStudentMember, syncUsernames,
+  removeAllStudents, deleteClass, getAvailableStudents, getLinkedStudents, createStudentMember, updateStudentMember, syncUsernames,
   getAvailableTeachers, addTeacher, removeTeacher, getNextStudentCodeForClass, getShareTargetClasses,
   setMemberFeeRenewal,
 };
