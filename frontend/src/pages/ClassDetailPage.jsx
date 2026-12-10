@@ -515,6 +515,8 @@ export default function ClassDetailPage() {
               classId={id}
               className={classData?.name}
               classCode={classData?.code}
+              classKind={classData?.class_kind}
+              managementType={classData?.management_type}
               members={classData.members}
               isTeacher={canManageClass}
               isAdmin={isAdmin}

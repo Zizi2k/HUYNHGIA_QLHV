@@ -48,7 +48,8 @@ async function ensureUniqueUsername(conn, baseUsername, excludeUserId = null) {
 
 async function regenerateClassUsernames(conn, classId) {
   const [students] = await conn.query(
-    `SELECT u.id, u.fullname, u.code, u.username
+    `SELECT u.id, u.fullname, u.code, u.username,
+       (SELECT COUNT(*) FROM tuition_profiles tp WHERE tp.user_id=u.id) AS profile_count
      FROM users u
      JOIN class_members cm ON u.id = cm.user_id
      WHERE cm.class_id = ? AND u.role = 'student'
@@ -60,6 +61,7 @@ async function regenerateClassUsernames(conn, classId) {
 
   for (let i = 0; i < students.length; i++) {
     const student = students[i];
+    if(Number(student.profile_count)>1){results.push({id:student.id,fullname:student.fullname,username:student.username});continue;}
     const studentNumber = extractStudentNumber(student.code, student.username, i + 1);
     const base = buildStudentUsername(student.fullname, studentNumber);
     if (!base) continue;

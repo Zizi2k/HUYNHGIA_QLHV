@@ -7,7 +7,7 @@ function packageRule(total,mainCount,extraCount){
 async function configureEnrollment(db,{profileId,userId,classId,subject,tuition,feeAfter,startDate,actor}){
   if(!tuition.billing_mode)return;
   const fail=message=>{throw Object.assign(new Error(message),{status:400});};
-  if(actor?.role!=='admin')fail('Chỉ admin thiết lập học phí.');
+  if(actor?.role!=='admin' && !(actor?.role==='teacher' && await require('./staffDepartments').managerStatus(db,actor.id)))fail('Chỉ admin hoặc quản lý thiết lập học phí.');
   if(!['course','session'].includes(tuition.billing_mode))fail('Cách tính học phí không hợp lệ.');
   const extra=Number(tuition.enrichment_class_id||0);
   const [[main]]=await db.query('SELECT id,name,subject,class_kind,management_type FROM classes WHERE id=?',[classId]);

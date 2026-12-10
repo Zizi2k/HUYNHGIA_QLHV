@@ -28,7 +28,7 @@ const emptyTuitionFields = {
   discount_reason: '',
 };
 
-export function ClassTuitionFields({ form, discounts, courses, onChange, editing = false }) {
+export function ClassTuitionFields({ form, discounts, courses, onChange, editing = false, hideEnrichment=false }) {
   const selectedCourse = courses.find((c) => String(c.id) === String(form.course_id));
   const endDatePreview = calcEndDate(form.start_date, selectedCourse?.duration_months);
   const feeAfterAuto = isFeeAfterAutoCalculated(form.discount_id);
@@ -79,7 +79,7 @@ export function ClassTuitionFields({ form, discounts, courses, onChange, editing
 
       <h6 className="fw-bold mb-3">Thông tin học phí</h6>
       <Row className="g-3">
-        <Col md={6}>
+        {!hideEnrichment&&<Col md={6}>
           <Form.Group>
             <Form.Label>Lớp tăng cường</Form.Label>
             <Form.Control
@@ -87,7 +87,7 @@ export function ClassTuitionFields({ form, discounts, courses, onChange, editing
               onChange={(e) => onChange('enrichment_class', e.target.value)}
             />
           </Form.Group>
-        </Col>
+        </Col>}
         <Col md={6}>
           <Form.Group>
             <Form.Label>Đang học lớp</Form.Label>
@@ -188,7 +188,7 @@ export default function AddStudentModal({
   show,
   onHide,
   withTuition = true,
-  configureBilling=false,classId,canPlan=false,
+  configureBilling=false,classId,canPlan=false,linkMode=false,onSelectLinked,
   subjectLabel,
   loadingMeta,
   saving,
@@ -200,11 +200,14 @@ export default function AddStudentModal({
   onSubmit,
 }) {
   const [classes,setClasses]=useState([]);
+  const [candidates,setCandidates]=useState([]),[search,setSearch]=useState(''),[candidateError,setCandidateError]=useState(''),[searching,setSearching]=useState(false);
+  useEffect(()=>{if(!show||!linkMode)return;let cancelled=false;setSearching(true);setCandidateError('');const timer=setTimeout(()=>classService.getLinkedStudents(classId,search).then(r=>{if(!cancelled)setCandidates(r.data);}).catch(e=>{if(!cancelled){setCandidates([]);setCandidateError(e.response?.data?.message||'Không tải được danh sách học viên.');}}).finally(()=>{if(!cancelled)setSearching(false);}),250);return()=>{cancelled=true;clearTimeout(timer);};},[show,linkMode,classId,search]);
+  useEffect(()=>{if(!show){setSearch('');setCandidates([]);}},[show]);
   useEffect(()=>{if(show&&configureBilling)classService.getAll().then(r=>setClasses(r.data)).catch(()=>setClasses([]));},[show,configureBilling]);
   return (
     <Modal show={show} onHide={onHide} size={withTuition ? 'lg' : undefined} className={withTuition ? 'scrollable-form-modal' : ''}>
       <Modal.Header closeButton>
-        <Modal.Title>Thêm học viên</Modal.Title>
+        <Modal.Title>{linkMode?'Thêm học viên từ lớp khác':'Thêm học viên'}</Modal.Title>
       </Modal.Header>
       <Form onSubmit={onSubmit}>
         <Modal.Body>
@@ -219,6 +222,18 @@ export default function AddStudentModal({
                 </Alert>
               )}
 
+              {linkMode&&<div className="border rounded p-3 mb-3">
+                <h6 className="fw-bold">Chọn tài khoản học viên hiện có</h6>
+                <Form.Control placeholder="Tìm tên, mã học viên hoặc tên đăng nhập" value={search} onChange={e=>setSearch(e.target.value)} className="mb-2"/>
+                <Form.Select value={form.link_user_id||''} onChange={e=>{const student=candidates.find(x=>String(x.id)===e.target.value);if(student)onSelectLinked?.(student);}} disabled={searching}>
+                  <option value="">— {searching?'Đang tìm…':'Chọn học viên từ lớp khác'} —</option>
+                  {form.link_user_id&&!candidates.some(x=>Number(x.id)===Number(form.link_user_id))&&<option value={form.link_user_id}>{form.fullname}</option>}
+                  {candidates.map(s=><option key={s.id} value={s.id}>{s.fullname} · {s.code} · {s.class_names}</option>)}
+                </Form.Select>
+                {candidateError&&<Alert variant="warning" className="mt-2 mb-0">{candidateError}</Alert>}
+                {!searching&&!candidates.length&&!candidateError&&<Form.Text>Không tìm thấy học viên phù hợp.</Form.Text>}
+                <Form.Text>Tài khoản và tên đăng nhập cũ giữ nguyên; mã mới và học phí của lớp này được lưu riêng.</Form.Text>
+              </div>}
               <Row className="g-3">
                 <Col md={withTuition ? 6 : 12}>
                   <Form.Group>
@@ -230,7 +245,7 @@ export default function AddStudentModal({
                   <Form.Group>
                     <Form.Label>Họ tên <span className="text-danger">*</span></Form.Label>
                     <Form.Control
-                      value={form.fullname}
+                      value={form.fullname} readOnly={linkMode}
                       onChange={(e) => onChange('fullname', e.target.value)}
                       placeholder="VD: Nguyễn Văn A"
                       required
@@ -241,7 +256,7 @@ export default function AddStudentModal({
                   <Form.Group>
                     <Form.Label>Số điện thoại</Form.Label>
                     <Form.Control
-                      value={form.phone}
+                      value={form.phone} readOnly={linkMode}
                       onChange={(e) => onChange('phone', e.target.value)}
                       placeholder="VD: 0901234567"
                     />
@@ -251,7 +266,7 @@ export default function AddStudentModal({
                   <Form.Group>
                     <Form.Label>Zalo</Form.Label>
                     <Form.Control
-                      value={form.zalo}
+                      value={form.zalo} readOnly={linkMode}
                       onChange={(e) => onChange('zalo', e.target.value)}
                       placeholder="Số Zalo hoặc tên Zalo"
                     />
@@ -260,14 +275,14 @@ export default function AddStudentModal({
               </Row>
 
               {withTuition && (
-                <><ClassTuitionFields form={form} discounts={discounts} courses={courses} onChange={onChange} />{canPlan&&<Form.Group className="border rounded p-3 my-3"><Form.Label>Số buổi dự kiến toàn khóa</Form.Label><Form.Control type="number" required={!!form.weekly_selection?.length} min="1" max="520" value={form.planned_sessions||""} onChange={e=>onChange("planned_sessions",e.target.value)}/>{Number(form.planned_sessions)>0&&<Form.Text>Đơn giá phân bổ: {Math.round(Number(form.fee_after_discount||0)/Number(form.planned_sessions)).toLocaleString("vi-VN")} đ/buổi</Form.Text>}</Form.Group>}{configureBilling&&<EnrollmentBillingFields form={form} onChange={onChange} classes={classes} mainClassId={classId}/>} {canPlan&&<WeeklyShiftFields mainId={classId} extraId={form.enrichment_class_id} classes={classes} value={form.weekly_selection||[]} onChange={v=>onChange("weekly_selection",v)}/>}</>
+                <><ClassTuitionFields form={form} discounts={discounts} courses={courses} onChange={onChange} hideEnrichment={linkMode} />{canPlan&&<Form.Group className="border rounded p-3 my-3"><Form.Label>Số buổi dự kiến toàn khóa</Form.Label><Form.Control type="number" required={!!form.weekly_selection?.length} min="1" max="520" value={form.planned_sessions||""} onChange={e=>onChange("planned_sessions",e.target.value)}/>{Number(form.planned_sessions)>0&&<Form.Text>Đơn giá phân bổ: {Math.round(Number(form.fee_after_discount||0)/Number(form.planned_sessions)).toLocaleString("vi-VN")} đ/buổi</Form.Text>}</Form.Group>}{configureBilling&&<EnrollmentBillingFields form={form} onChange={onChange} classes={classes} mainClassId={classId}/>} {canPlan&&<WeeklyShiftFields mainId={classId} extraId={form.enrichment_class_id} classes={classes} value={form.weekly_selection||[]} onChange={v=>onChange("weekly_selection",v)}/>}</>
               )}
             </>
           )}
         </Modal.Body>
         <Modal.Footer>
           <Button variant="secondary" onClick={onHide}>Hủy</Button>
-          <Button type="submit" variant="primary" disabled={saving || loadingMeta}>
+          <Button type="submit" variant="primary" disabled={saving || loadingMeta || (linkMode&&(!form.link_user_id||!form.code))}>
             {saving ? <><Spinner size="sm" className="me-2" />Đang lưu...</> : 'Thêm'}
           </Button>
         </Modal.Footer>
