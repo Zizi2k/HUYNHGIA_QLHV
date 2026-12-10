@@ -41,21 +41,30 @@ function latex(node) {
     default: throw Error('Công thức Word chưa hỗ trợ: '+type+'. Hãy chuyển sang Equation hoặc LaTeX trước khi nhập.');
   }
 }
-function line(paragraph){
+function line(paragraph,registerImage){
   let highlighted=false;
   function walk(node){
     const tag=key(node),type=name(node);
     if(tag==='m:oMath'||tag==='m:oMathPara')return '$'+latex(node)+'$';
     if(tag==='w:t')return rawText(node);
     if(tag==='w:tab'||tag==='w:br')return ' ';
-    if(['drawing','object','pict'].includes(type))throw Error('File chứa hình ảnh hoặc công thức dạng đối tượng. Hãy dùng Word Equation có thể chỉnh sửa.');
+    if(type==='drawing'){
+      if(!registerImage)throw Error('Ảnh trong Word cần được nhập qua hệ thống.');
+      const ids=[];
+      function findBlips(n){if(name(n)==='blip'){const id=n?.[':@']?.['@_r:embed'];if(!id)throw Error('Chỉ hỗ trợ ảnh được nhúng trực tiếp trong Word.');ids.push(id);}if(Array.isArray(children(n)))for(const c of children(n))findBlips(c);}
+      findBlips(node);
+      if(!ids.length)throw Error('Đối tượng hình ảnh Word không hỗ trợ.');
+      return ids.map(registerImage).join(' ');
+    }
+    if(['object','pict'].includes(type))throw Error('File chứa đối tượng Word không hỗ trợ. Hãy chuyển thành ảnh PNG/JPG hoặc Word Equation.');
+
     if(tag==='w:highlight'&&['yellow','lightyellow','darkyellow'].includes(String(attr(node,'val')).toLowerCase()))highlighted=true;
     if(!Array.isArray(children(node)))return '';
     return children(node).map(walk).join('');
   }
   return {text:walk(paragraph).trim(),highlighted};
 }
-async function parseLiveDocx(buffer){
+async function parseLiveDocx(buffer,{storeImages}={}){
   const zip=await JSZip.loadAsync(buffer),file=zip.file('word/document.xml');
   if(!file||file._data?.uncompressedSize>5*1024*1024)throw Error('Nội dung DOCX không hợp lệ hoặc quá lớn.');
   const xml=await file.async('string');
@@ -63,6 +72,9 @@ async function parseLiveDocx(buffer){
   const document=parser.parse(xml).find(n=>name(n)==='document'),body=get(document,'body');
   if(!body)throw Error('Thiếu nội dung DOCX.');
   const result=[];let current=null;
+  const refs=[];
+  const registerImage=storeImages?(id)=>{if(refs.length>=30)throw Error('Tối đa 30 ảnh nhúng trong một file Word.');refs.push(id);return '[[HG_IMAGE_'+(refs.length-1)+']]';}:null;
+
   function finish(){
     if(!current)return;
     if(!current.prompt.trim())throw Error('Câu '+current.number+' thiếu nội dung.');
@@ -73,7 +85,7 @@ async function parseLiveDocx(buffer){
   for(const p of children(body)){
     if(name(p)==='tbl')throw Error('Vui lòng đưa câu hỏi ra ngoài bảng Word.');
     if(name(p)!=='p')continue;
-    const {text,highlighted}=line(p);
+    const {text,highlighted}=line(p,registerImage);
     if(!text)continue;
     const q=text.match(/^Câu\s+(\d+)\s*[:.)]\s*(.*)$/iu);
     if(q){finish();const essay=/^\[Tự luận\]\s*/iu.test(q[2]);current={number:q[1],kind:essay?'essay':'choice',prompt:q[2].replace(/^\[Tự luận\]\s*/iu,''),options:[],marked:[]};continue;}
@@ -88,6 +100,29 @@ async function parseLiveDocx(buffer){
   }
   finish();
   if(!result.length||result.length>100)throw Error('File cần từ 1 đến 100 câu theo mẫu.');
+  if(refs.length){
+    // Resolve only internal image relationships. Never fetch an external URL.
+    const relFile=zip.file('word/_rels/document.xml.rels');
+    if(!relFile||relFile._data?.uncompressedSize>1024*1024)throw Error('Thiếu danh sách ảnh Word hoặc quá lớn.');
+    const relXml=await relFile.async('string');
+    if(relXml.length>1024*1024||/<!DOCTYPE|<!ENTITY/i.test(relXml))throw Error('Danh sách ảnh Word không hợp lệ.');
+    const relationships=parser.parse(relXml).find(n=>name(n)==='Relationships');
+    const map=new Map(children(relationships).filter(n=>name(n)==='Relationship').map(n=>[n[':@']?.['@_Id'],n[':@']]));
+    const buffers=[];
+    for(const id of refs){
+      const rel=map.get(id),target=rel?.['@_Target'];
+      if(!rel?.['@_Type']?.endsWith('/image')||rel['@_TargetMode']==='External'||typeof target!=='string'||!/^media\/[a-zA-Z0-9_.-]+$/.test(target))throw Error('Ảnh Word phải được nhúng trực tiếp trong tài liệu.');
+      const image=zip.file('word/'+target);
+      if(!image||image._data?.uncompressedSize>1024*1024)throw Error('Mỗi ảnh Word tối đa 1 MB.');
+      const bytes=await image.async('nodebuffer');
+      if(bytes.length>1024*1024)throw Error('Mỗi ảnh Word tối đa 1 MB.');
+      buffers.push(bytes);
+    }
+    // Keep multiple embedded image references in the same order as the document.
+    const ids=await storeImages(buffers);
+    const replace=text=>text.replace(/\[\[HG_IMAGE_(\d+)\]\]/g,(_,i)=>'\n\n```hg-image\n'+ids[Number(i)]+'\n```\n\n');
+    for(const q of result){q.prompt=replace(q.prompt);q.options=q.options.map(replace);}
+  }
   return result;
 }
 async function sampleLiveDocx(){

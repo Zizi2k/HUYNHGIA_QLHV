@@ -7,7 +7,7 @@ import 'katex/dist/katex.min.css';
 import api from '../../services/api';
 import ClassLiveExam from './ClassLiveExam';
 import { readFormulaClipboard } from './formulaPaste';
-import { ExamClassContext, GeometryBlock, ExamImage, GeometryDialog, FormulaDialog, uploadExamImage } from './ExamRichTools';
+import { ExamClassContext, GeometryBlock, ExamImage, GeometryDialog, FormulaDialog, uploadExamImage, ExamImageExport } from './ExamRichTools';
 
 const blank = { kind: 'choice', prompt: '', options: ['', '', '', ''], correct: 0, durationSeconds: 0, maxPoints: 10 };
 const labels = { open: 'Đang mở', submitted: 'Đã nộp · chờ chữa', reviewed: 'Đã chữa', closed: 'Đã kết thúc' };
@@ -29,10 +29,11 @@ const Document = memo(function Document({ children }) {
     <ReactMarkdown skipHtml disallowedElements={disallowed} unwrapDisallowed
       remarkPlugins={markdownPlugins} rehypePlugins={renderPlugins}
       components={documentComponents}>{children}</ReactMarkdown>
+    <ExamImageExport value={children}/>
   </div>;
 });
 
-function Editor({ label, value, onChange, maxLength = 8000, essay = false }) {
+function Editor({ label, value, onChange, maxLength = 8000, essay = false, onUploadChange }) {
   const area = useRef(null);
   const classId=useContext(ExamClassContext);
   const [tool,setTool]=useState('');
@@ -45,17 +46,35 @@ function Editor({ label, value, onChange, maxLength = 8000, essay = false }) {
     requestAnimationFrame(()=>{area.current?.focus();area.current?.setSelectionRange(start+text.length,start+text.length);});
     return true;
   }
-  async function uploadImage(file){
-    if(!file||!classId)return;
-    setUploading(true);setPasteMessage('');
-    try{insertContent(await uploadExamImage(classId,file));}catch(err){setPasteMessage(err.response?.data?.message||err.message);}
-    finally{setUploading(false);}
+  const uploadLock=useRef(false),mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  async function uploadImages(files){
+    const items=[...files].filter(Boolean);
+    if(!items.length||!classId||uploadLock.current)return;
+    if(items.length>10){setPasteMessage('Chọn tối đa 10 ảnh mỗi lần.');return;}
+    if(items.some(f=>!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>1024*1024)){setPasteMessage('Mỗi ảnh phải là PNG, JPEG hoặc WebP, tối đa 1 MB.');return;}
+    if(value.length+items.length*60>maxLength){setPasteMessage('Nội dung vượt giới hạn ký tự.');return;}
+    uploadLock.current=true;setUploading(true);onUploadChange?.(true);setPasteMessage('');
+    let refs='';
+    const start=area.current?.selectionStart??value.length,end=area.current?.selectionEnd??value.length;
+    try{
+      for(const file of items){
+        refs+=await uploadExamImage(classId,file);
+        if(!mounted.current)break;
+        // Commit each completed upload into the existing draft, even if a later upload fails.
+        onChange(value.slice(0,start)+refs+value.slice(end));
+      }
+      if(mounted.current){setTool('');setPasteMessage('Đã chèn ảnh thành công.');}
+    }catch(err){
+      if(mounted.current)setPasteMessage((refs?'Đã lưu các ảnh tải thành công. ':'')+(err.response?.data?.message||err.message));
+
+    }finally{uploadLock.current=false;if(mounted.current){setUploading(false);onUploadChange?.(false);}}
   }
   const [pasteMessage, setPasteMessage] = useState('');
   function paste(event) {
     setPasteMessage('');
-    const file=[...event.clipboardData.items].find(item=>item.type.startsWith('image/'))?.getAsFile();
-    if(file&&classId&&!event.clipboardData.getData('application/mathml+xml')&&!/<(?:math\b|m:omath)/i.test(event.clipboardData.getData('text/html'))){event.preventDefault();void uploadImage(file);return;}
+    const files=[...event.clipboardData.items].filter(item=>item.type.startsWith('image/')).map(item=>item.getAsFile()).filter(Boolean);
+    if(files.length&&classId&&!event.clipboardData.getData('application/mathml+xml')&&!/<(?:math\b|m:omath)/i.test(event.clipboardData.getData('text/html'))){event.preventDefault();void uploadImages(files);return;}
     const pasted = readFormulaClipboard(event.clipboardData);
     if (!pasted) return;
     if (pasted.unsupported) {
@@ -113,21 +132,21 @@ function Editor({ label, value, onChange, maxLength = 8000, essay = false }) {
     <Stack direction="horizontal" gap={1} className="flex-wrap mb-2" role="group" aria-label="Định dạng văn bản">
       {formatting.map(([name, before, after, example]) =>
         <Button key={name} type="button" size="sm" variant="outline-secondary"
-          onClick={() => insert(before, after, example)}>{name}</Button>)}
-      <Button type="button" size="sm" variant="outline-primary" onClick={()=>setTool('formula')}>∑ Soạn công thức</Button>
-      <Button type="button" size="sm" variant="outline-primary" onClick={()=>setTool('geometry')}>△ Bảng trắng hình học</Button>
-      {classId&&<label className="btn btn-sm btn-outline-primary mb-0">{uploading?'Đang tải ảnh…':'Chèn ảnh'}
-        <input type="file" accept="image/png,image/jpeg,image/webp" className="visually-hidden" disabled={uploading} onChange={e=>{void uploadImage(e.target.files?.[0]);e.target.value='';}}/>
+          disabled={uploading} onClick={() => insert(before, after, example)}>{name}</Button>)}
+      <Button type="button" size="sm" variant="outline-primary" disabled={uploading} onClick={()=>setTool('formula')}>∑ Soạn công thức</Button>
+      <Button type="button" size="sm" variant="outline-primary" disabled={uploading} onClick={()=>setTool('geometry')}>△ Bảng trắng hình học</Button>
+      {classId&&<label className="btn btn-sm btn-outline-primary mb-0">{uploading?'Đang tải ảnh…':'Chèn nhiều ảnh'}
+        <input type="file" multiple accept="image/png,image/jpeg,image/webp" className="visually-hidden" disabled={uploading} onChange={e=>{void uploadImages(e.target.files||[]);e.target.value='';}}/>
       </label>}
     </Stack>
-    {tool==='formula'&&<FormulaDialog onClose={()=>setTool('')} onInsert={insertContent}/>}
-    {tool==='geometry'&&<GeometryDialog onClose={()=>setTool('')} onInsert={insertContent}/>}
+    {!uploading&&tool==='formula'&&<FormulaDialog onClose={()=>setTool('')} onInsert={insertContent}/>}
+    {!uploading&&tool==='geometry'&&<GeometryDialog onClose={()=>setTool('')} onInsert={insertContent}/>}
     <div className={essay?'live-essay-columns':''}>
       <div>
         <Form.Control ref={area} as="textarea" disabled={uploading} rows={essay?14:5} maxLength={maxLength} aria-label={label}
           placeholder={essay?'Nhập bài giải hoặc câu trả lời của bạn tại đây…':undefined}
           value={value} onPaste={paste} onChange={(e) => onChange(e.target.value)} />
-        <Form.Text>{essay?'Có thể xuống dòng, dùng các nút định dạng và chèn công thức phía trên.':'Dán công thức LaTeX hoặc MathML bằng Ctrl+V. Một số công thức Word cũng được hỗ trợ nếu clipboard chứa công thức có thể chỉnh sửa.'}</Form.Text>
+        <Form.Text>{essay?'Có thể nhập chữ hoặc chỉ tải ảnh bài giải. Tối đa 10 ảnh/lần, 1 MB/ảnh. Ảnh được giữ cùng nội dung bài.':'Dán công thức LaTeX hoặc MathML bằng Ctrl+V. Một số công thức Word cũng được hỗ trợ nếu clipboard chứa công thức có thể chỉnh sửa.'}</Form.Text>
         {pasteMessage && <div className="small text-danger mt-1" role="status">{pasteMessage}</div>}
       </div>
       {(essay||value) && <div className={essay?'live-essay-preview border rounded p-3':'bg-body-tertiary border rounded p-3 mt-2'}>

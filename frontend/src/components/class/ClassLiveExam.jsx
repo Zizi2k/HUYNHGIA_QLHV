@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Card, Form, Modal, Table, Stack } from 'react-boo
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import './liveExam.css';
+import { ExamImageExport } from './ExamRichTools';
 
 const question = (kind = 'choice') => ({kind,prompt:'',options:['','','',''],correct:null,maxPoints:1,seconds:60});
 const errorText = err => err.response?.data?.message || 'Không thể kết nối. Vui lòng thử lại.';
@@ -29,6 +30,7 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
   const limit=100-(appendTo?.questions.length||0);
   const [error,setError]=useState('');
   const [importing,setImporting]=useState(false);
+  const [imageUploading,setImageUploading]=useState(false);
   const [active,setActive]=useState(0);
   const [startMode,setStartMode]=useState('now');
   const [timing,setTiming]=useState('perQuestion');
@@ -106,9 +108,9 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
   const validTotal=totalPoints===1000;
   const valid=questions.every(q=>q.prompt.trim()&&Number(q.maxPoints)>0&&Number(q.maxPoints)<=10&&Math.abs(Number(q.maxPoints)*100-Math.round(Number(q.maxPoints)*100))<1e-6&&(shared||(Number(q.seconds)>=5&&Number(q.seconds)<=3600))&&
     (q.kind==='essay'||(q.options.every(o=>o.trim())&&Number.isInteger(q.correct)&&q.correct>=0&&q.correct<q.options.length)));
-  return <Modal show onHide={busy||importing?undefined:onClose} size="xl" scrollable>
-    <Modal.Header closeButton><Modal.Title>{appendTo?'Bổ sung phần tự luận':'Tạo đề kiểm tra trực tuyến'}</Modal.Title></Modal.Header>
-    <Modal.Body>
+  return <Modal show onHide={busy||importing||imageUploading?undefined:onClose} size="xl" scrollable>
+    <Modal.Header closeButton={!imageUploading}><Modal.Title>{appendTo?'Bổ sung phần tự luận':'Tạo đề kiểm tra trực tuyến'}</Modal.Title></Modal.Header>
+    <Modal.Body><fieldset disabled={imageUploading}>
       {error&&<Alert variant="danger">{error}</Alert>}
       <Form.Label>Tên đề kiểm tra</Form.Label>
       <Form.Control className="mb-3" readOnly={Boolean(appendTo)} maxLength={150} value={title} onChange={e=>setTitle(e.target.value)}/>
@@ -145,7 +147,7 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
         <strong>Tổng điểm: {number(totalPoints/100)}/10</strong> · Trắc nghiệm {number(pointCents('choice')/100)} · Tự luận {number(pointCents('essay')/100)}.
         {!validTotal&&<div>{totalPoints<1000?'Còn thiếu '+number((1000-totalPoints)/100)+' điểm.':'Vượt '+number((totalPoints-1000)/100)+' điểm.'} Hãy chỉnh điểm từng câu để tổng bằng 10 trước khi mở đề.</div>}
       </Alert>
-      <p className="small text-body-secondary">Mỗi câu trong DOCX bắt đầu “Câu 1: …”, đáp án A–D mỗi dòng; tô vàng đáp án đúng. Dùng [Tự luận] cho câu tự luận. Công thức Word Equation được chuyển sang ký hiệu toán hiển thị trực tiếp. Kiểm tra lại nội dung và đáp án trước khi mở đề.</p>
+      <p className="small text-body-secondary">Mỗi câu trong DOCX bắt đầu “Câu 1: …”, đáp án A–D mỗi dòng; tô vàng đáp án đúng. Dùng [Tự luận] cho câu tự luận. Công thức Word Equation được chuyển sang ký hiệu toán hiển thị trực tiếp. Có thể nhúng tối đa 30 ảnh PNG, JPEG hoặc WebP (1 MB/ảnh) trong file DOCX. Kiểm tra lại nội dung và đáp án trước khi mở đề.</p>
       {appendTo&&<Alert variant="info">Các câu trắc nghiệm và điểm đã ghi nhận được giữ nguyên. Học viên làm xong phần hiện tại sẽ được chuyển tới câu tự luận mới.</Alert>}
       <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
         {!appendTo&&<Button type="button" variant="outline-primary" disabled={busy||importing||questions.length>=limit} onClick={()=>add('choice')}>
@@ -171,7 +173,7 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
         <div className="d-flex gap-2 align-items-end flex-wrap mt-3">
           <Form.Group><Form.Label>Điểm mỗi câu</Form.Label><Form.Control type="number" min={0.01} max={10} step="0.01"
             value={bulkPoints} onChange={e=>setBulkPoints(e.target.value)}/></Form.Group>
-          <Button type="button" variant="outline-success" disabled={busy||importing} onClick={applyPoints}>Áp dụng điểm hàng loạt</Button>
+          <Button type="button" variant="outline-success" disabled={busy||importing||imageUploading} onClick={applyPoints}>Áp dụng điểm hàng loạt</Button>
         </div>
         {bulkNotice&&<small role="status" className="d-block mt-2">{bulkNotice}</small>}
       </div>
@@ -196,22 +198,22 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
             <Form.Group className="col-md-4"><Form.Label>Thời gian (giây)</Form.Label><Form.Control type="number" disabled={shared} min={5} max={3600} value={q.seconds} onChange={e=>update({seconds:e.target.value})}/></Form.Group>
             <Form.Group className="col-md-4"><Form.Label>Điểm tối đa</Form.Label><Form.Control type="number" min={0.01} max={10} step="0.01" value={q.maxPoints} onChange={e=>update({maxPoints:e.target.value})}/></Form.Group>
           </div>
-          <Editor key={active} label="Nội dung câu hỏi" value={q.prompt} onChange={prompt=>update({prompt})}/>
+          <Editor key={active} essay={q.kind==='essay'} onUploadChange={setImageUploading} label="Nội dung câu hỏi" value={q.prompt} onChange={prompt=>update({prompt})}/>
           {q.kind==='choice'&&q.options.map((option,i)=><div className="live-exam-option mb-2" key={i}>
             <Form.Check type="radio" name="exam-correct" aria-label={'Đáp án đúng '+String.fromCharCode(65+i)} checked={q.correct===i} onChange={()=>update({correct:i})}/>
             <div className="flex-grow-1"><Form.Control aria-label={'Đáp án '+String.fromCharCode(65+i)} value={option} onChange={e=>update({options:q.options.map((o,j)=>j===i?e.target.value:o)})}/>
               <details className="small mt-1"><summary>Định dạng đáp án (công thức, hình ảnh, hình học)</summary>
-                <Editor label={'Soạn đáp án '+String.fromCharCode(65+i)} value={option} maxLength={2000} onChange={value=>update({options:q.options.map((o,j)=>j===i?value:o)})}/>
+                <Editor onUploadChange={setImageUploading} label={'Soạn đáp án '+String.fromCharCode(65+i)} value={option} maxLength={2000} onChange={value=>update({options:q.options.map((o,j)=>j===i?value:o)})}/>
               </details>
               {option&&<div className="small mt-1"><Document>{option}</Document></div>}
             </div>
           </div>)}
         </section>
       </div>
-    </Modal.Body>
+    </fieldset></Modal.Body>
     <Modal.Footer>
-      <Button variant="secondary" onClick={onClose} disabled={busy||importing}>Hủy</Button>
-      <Button disabled={busy||importing||!valid||!validTotal||!title.trim()||!validSchedule||!validDuration} onClick={async()=>{
+      <Button variant="secondary" onClick={onClose} disabled={busy||importing||imageUploading}>Hủy</Button>
+      <Button disabled={busy||importing||imageUploading||!valid||!validTotal||!title.trim()||!validSchedule||!validDuration} onClick={async()=>{
         if(!window.confirm(appendTo?'Bổ sung tự luận vào đề đang mở? Học viên đã hoàn thành sẽ nhận thêm thời gian cho phần mới.':startMode==='later'?'Hẹn giờ mở đề lúc '+vnDateTime(scheduledAt)+'?':shared?'Mở đề chung '+minutes+' phút cho cả lớp?':'Mở đề ngay cho cả lớp? Trắc nghiệm được làm trước, sau đó đến tự luận.'))return;
         setError('');
         try{await onStart({title,requestId,scheduledAt,timing,totalSeconds:shared?Number(minutes)*60:null,questions:questions.map(q=>({...q,seconds:shared?60:Number(q.seconds),maxPoints:Number(q.maxPoints)}))});}
@@ -227,16 +229,17 @@ function Answer({q,examId,classId,studentId,remaining,submit,busy,Document,Edito
     catch{return q.kind==='essay'?'':null;}
   });
   const [saved,setSaved]=useState(true);
+  const [imageUploading,setImageUploading]=useState(false);
   const update=value=>{setAnswer(value);try{localStorage.setItem(key,JSON.stringify(value));setSaved(true);}catch{setSaved(false);}};
   const valid=answer!==null&&(typeof answer!=='string'||answer.trim());
-  return <Form onSubmit={async e=>{e.preventDefault();if(busy||!remaining||!valid)return;try{await submit(answer);try{localStorage.removeItem(key);}catch{/* already submitted */}}catch{/* parent displays error */}}}>
+  return <Form onSubmit={async e=>{e.preventDefault();if(busy||imageUploading||!remaining||!valid)return;try{await submit(answer);try{localStorage.removeItem(key);}catch{/* already submitted */}}catch{/* parent displays error */}}}>
     <fieldset disabled={busy||remaining===0}>
       <div className="live-exam-question-text"><Document>{q.prompt}</Document></div>
       {q.kind==='choice'?q.options.map((option,i)=><label className={'live-exam-answer '+(answer===i?'selected':'')} key={i}>
         <input type="radio" name="exam-answer" checked={answer===i} onChange={()=>update(i)}/>
         <strong>{String.fromCharCode(65+i)}.</strong><div><Document>{option}</Document></div>
-      </label>):<Editor essay label="Bài làm tự luận" value={answer} onChange={update} maxLength={20000}/>}
-      <Button type="submit" disabled={!valid}>Nộp câu và chuyển tiếp</Button>
+      </label>):<Editor essay onUploadChange={setImageUploading} label="Bài làm tự luận" value={answer} onChange={update} maxLength={20000}/>}
+      <Button type="submit" disabled={!valid||imageUploading}>Nộp câu và chuyển tiếp</Button>
       <small className="d-block mt-2">{saved?'Bài đang làm được lưu nháp trên trình duyệt này.':'Không lưu được bản nháp. Hãy giữ trang mở.'}</small>
     </fieldset>
   </Form>;
@@ -244,6 +247,7 @@ function Answer({q,examId,classId,studentId,remaining,submit,busy,Document,Edito
 function SharedExamAnswer({exam,base,classId,userId,remaining,busy,Document,Editor,submitAll}) {
   const storageKey='live-exam-shared:'+userId+':'+classId+':'+exam.id;
   const [index,setIndex]=useState(0);
+  const [imageUploading,setImageUploading]=useState(false);
   const [drafts,setDrafts]=useState(()=>{
     let local={};try{local=JSON.parse(localStorage.getItem(storageKey))||{};}catch{}
     const result={...exam.drafts};
@@ -293,7 +297,7 @@ function SharedExamAnswer({exam,base,classId,userId,remaining,busy,Document,Edit
     }
     if(changed){latest.current=merged;setDrafts(merged);try{localStorage.setItem(storageKey,JSON.stringify(merged));}catch{setLocalError(true);}}
   },[exam.drafts,storageKey]);
-  const move=i=>setIndex(i);
+  const move=i=>{if(!imageUploading)setIndex(i);};
   return <div className="live-exam-taking">
     <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
       <div><Badge bg="primary">Câu {index+1}/{exam.count}</Badge> <Badge bg="success">{answered}/{exam.count} đã trả lời</Badge>
@@ -301,23 +305,23 @@ function SharedExamAnswer({exam,base,classId,userId,remaining,busy,Document,Edit
       <Clock remaining={remaining} seconds={exam.totalSeconds}/>
     </div>
     <div className="live-exam-palette my-3" aria-label="Chuyển câu hỏi">
-      {exam.questions.map((item,i)=><Button size="sm" key={item.id} type="button" variant={i===index?'primary':drafts[item.id]?.answer!=null&&drafts[item.id].answer!==''?'outline-success':'outline-secondary'} onClick={()=>move(i)} aria-current={i===index?'step':undefined}>{i+1}</Button>)}
+      {exam.questions.map((item,i)=><Button size="sm" key={item.id} type="button" disabled={imageUploading} variant={i===index?'primary':drafts[item.id]?.answer!=null&&drafts[item.id].answer!==''?'outline-success':'outline-secondary'} onClick={()=>move(i)} aria-current={i===index?'step':undefined}>{i+1}</Button>)}
     </div>
     <fieldset disabled={busy||!remaining}>
       <Badge bg="secondary">{q.kind==='choice'?'Trắc nghiệm':'Tự luận'} · {q.maxPoints} điểm</Badge>
       <div className="live-exam-question-text"><Document>{q.prompt}</Document></div>
       {q.kind==='choice'?q.options.map((option,i)=><label className={'live-exam-answer '+(current===i?'selected':'')} key={i}>
         <input type="radio" name="shared-answer" checked={current===i} onChange={()=>setAnswer(i)}/><strong>{String.fromCharCode(65+i)}.</strong><div><Document>{option}</Document></div>
-      </label>):<Editor key={q.id} essay label="Bài làm tự luận" value={current} onChange={setAnswer} maxLength={20000}/>}
+      </label>):<Editor key={q.id} essay onUploadChange={setImageUploading} label="Bài làm tự luận" value={current} onChange={setAnswer} maxLength={20000}/>}
       <div className="d-flex flex-wrap gap-2">
-        <Button variant="outline-secondary" disabled={index===0} onClick={()=>move(index-1)}>Câu trước</Button>
-        <Button variant="outline-secondary" disabled={index===exam.count-1} onClick={()=>move(index+1)}>Câu sau / bỏ qua</Button>
-        <Button variant="outline-danger" disabled={current==null||current===''} onClick={()=>setAnswer(q.kind==='essay'?'':null)}>Xóa câu trả lời</Button>
+        <Button variant="outline-secondary" disabled={imageUploading||index===0} onClick={()=>move(index-1)}>Câu trước</Button>
+        <Button variant="outline-secondary" disabled={imageUploading||index===exam.count-1} onClick={()=>move(index+1)}>Câu sau / bỏ qua</Button>
+        <Button variant="outline-danger" disabled={imageUploading||current==null||current===''} onClick={()=>setAnswer(q.kind==='essay'?'':null)}>Xóa câu trả lời</Button>
       </div>
     </fieldset>
     <div role="status" className="small my-2">{syncStatus}{localError&&' · Không lưu được bản trên thiết bị.'}</div>
     {submitError&&<Alert variant="warning">{submitError}</Alert>}
-    <Button disabled={busy||!remaining} variant="success" onClick={async()=>{
+    <Button disabled={busy||imageUploading||!remaining} variant="success" onClick={async()=>{
       if(!window.confirm('Nộp toàn bộ bài? Đã trả lời '+answered+'/'+exam.count+' câu. Sau khi nộp không thể sửa.'))return;
       setSubmitError('');
       try{const result=await submitAll(updates());if(result.exam?.index===exam.count){/* Keep local recovery copy until successful receipt. */ try{localStorage.removeItem(storageKey);}catch{}}}
@@ -375,6 +379,7 @@ function EssayGradingPanel({exam,busy,Document,grade}) {
 }
 function ExamReview({questions,Document,manage}) {
   return <div className="mt-3">
+    <ExamImageExport value={questions.filter(q=>q.kind==='essay').flatMap(q=>[q.prompt,...(!manage?[q.answer]:[])]).join('\n')}/>
     {questions.map((q,i)=><section key={q.id} className="border rounded p-3 mb-2">
       <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
         <strong>Câu {i+1} · {q.kind==='choice'?'Trắc nghiệm':'Tự luận'}</strong>
