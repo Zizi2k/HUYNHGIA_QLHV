@@ -32,15 +32,16 @@ export function GeometryBlock({source}){
 export function ExamImage({id}){
   const classId=useContext(ExamClassContext);
   const [src,setSrc]=useState(''),[error,setError]=useState(false);
+  const mimeExtension=useRef('png');
   useEffect(()=>{
     if(!classId||!/^[-0-9a-f]{36}$/i.test(id)){setError(true);return;}
     const controller=new AbortController();let url;
     api.get('/classes/'+classId+'/live-exam/assets/'+id,{responseType:'blob',signal:controller.signal,skipGlobalLogout:true}).then(({data})=>{
-      if(controller.signal.aborted)return;url=URL.createObjectURL(data);setSrc(url);
+      if(controller.signal.aborted)return;mimeExtension.current=({'image/jpeg':'jpg','image/webp':'webp','image/png':'png'})[data.type]||'png';url=URL.createObjectURL(data);setSrc(url);
     }).catch(()=>{if(!controller.signal.aborted)setError(true);});
     return()=>{controller.abort();if(url)URL.revokeObjectURL(url);};
   },[classId,id]);
-  return error?<small>Không tải được ảnh.</small>:src?<img className="exam-attached-image" src={src} alt="Hình minh họa bài toán"/>:<small>Đang tải ảnh…</small>;
+  return error?<small>Không tải được ảnh.</small>:src?<figure className="exam-image-figure"><img className="exam-attached-image" src={src} alt="Hình minh họa bài toán"/><a className="btn btn-sm btn-outline-secondary" href={src} download={'anh-'+id+'.'+(mimeExtension.current||'png')}><i className="bi bi-download me-1"/>Tải ảnh</a></figure>:<small>Đang tải ảnh…</small>;
 }
 export function GeometryDialog({onClose,onInsert}){
   const [kind,setKind]=useState('triangle'),[shapes,setShapes]=useState([]),[draft,setDraft]=useState(null);
@@ -77,4 +78,25 @@ export async function uploadExamImage(classId,file){
   const form=new FormData();form.append('file',file);
   const {data}=await api.post('/classes/'+classId+'/live-exam/assets',form,{timeout:20000});
   return '\n\n```hg-image\n'+data.id+'\n```\n\n';
+}
+
+export function examImageIds(value){
+  return [...new Set([...String(value||'').matchAll(/```hg-image\s+([-0-9a-f]{36})\s+```/gi)].map(m=>m[1]))];
+}
+export function ExamImageExport({value}){
+  const classId=useContext(ExamClassContext);
+  const ids=examImageIds(value);
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  if(!classId||ids.length<2)return null;
+  async function download(){
+    setBusy(true);setError('');
+    try{
+      for(let i=0;i<ids.length;i+=30){
+        const {data}=await api.post('/classes/'+classId+'/live-exam/assets/export',{ids:ids.slice(i,i+30)},{responseType:'blob',timeout:45000});
+        const url=URL.createObjectURL(data),a=document.createElement('a');a.href=url;a.download='hinh-anh-tu-luan'+(ids.length>30?'-'+(i/30+1):'')+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+      }
+    }catch{setError('Không thể xuất ảnh. Vui lòng thử lại.');}
+    finally{setBusy(false);}
+  }
+  return <div className="my-2"><Button type="button" size="sm" variant="outline-primary" disabled={busy} onClick={download}><i className="bi bi-file-earmark-zip me-1"/>{busy?'Đang xuất…':'Tải tất cả '+ids.length+' ảnh (ZIP)'}</Button>{error&&<div role="alert" className="small text-danger">{error}</div>}</div>;
 }

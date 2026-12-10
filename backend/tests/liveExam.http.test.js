@@ -49,6 +49,16 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   const image=()=>{const f=new FormData();f.append('file',new Blob([png],{type:'image/png'}),'fixture.png');return f;};
   const teacherImage=await json('/assets',teacher,image());
   const studentImage=await json('/assets',a,image());
+  const secondImage=await json('/assets',a,image());
+  const zipResponse=await request('/assets/export',a,{ids:[studentImage.id,secondImage.id,studentImage.id]});
+  const zip=await require('jszip').loadAsync(await zipResponse.arrayBuffer());
+  assert.deepEqual(Object.keys(zip.files),['anh-01.png','anh-02.png']);
+  assert.deepEqual(await zip.file('anh-01.png').async('nodebuffer'),png);
+  await request('/assets/export',b,{ids:[teacherImage.id,studentImage.id]},404);
+  await request('/assets/export',teacher,{ids:[studentImage.id,secondImage.id]});
+  await request('/assets/export',outsider,{ids:[teacherImage.id]},403);
+  await request('/assets/export',a,{ids:[]},400);
+
   await request('/assets/'+teacherImage.id,b);
   await request('/assets/'+studentImage.id,b,undefined,404);
   await request('/assets/'+studentImage.id,teacher);
@@ -64,7 +74,7 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   await request(archive,admin,{},409);
   await request(archive,teacher,{},403);
   await request(archive,a,{},403);
-  const answer='Bước 1\n$\\frac{1}{2}$\n\n```hg-image\n'+studentImage.id+'\n```';
+  const answer='Bước 1\n$\\frac{1}{2}$\n\n```hg-image\n'+studentImage.id+'\n```\n\n```hg-image\n'+secondImage.id+'\n```';
   await Promise.all([
     json(action,a,{action:'saveDraft',updates:[{questionId:q[1].id,answer,version:2}]}),
     json(action,b,{action:'saveDraft',updates:[{questionId:q[0].id,answer:1,version:1}]})

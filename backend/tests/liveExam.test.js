@@ -196,3 +196,18 @@ test('teacher close submits stored drafts, rejects invalid users and updates ato
  assert.equal(exam.attempts[0].answers[0].score,4);
  assert.equal(exam.attempts[1].answers[0].score,0);
 });
+
+test('DOCX essay imports multiple embedded images in order and rejects external relationships',async()=>{
+ const JSZip=require('jszip'), zip=new JSZip();
+ const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XHlsAAAAASUVORK5CYII=','base64');
+ const draw=id=>`<w:r><w:drawing><wp:inline><a:graphic><a:blip r:embed="${id}"/></a:graphic></wp:inline></w:drawing></w:r>`;
+ zip.file('word/document.xml',`<w:document><w:body><w:p><w:r><w:t>Câu 1: [Tự luận] </w:t></w:r>${draw('rId1')}${draw('rId2')}</w:p></w:body></w:document>`);
+ const relationships=target=>`<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" ${target}/></Relationships>`;
+ zip.file('word/_rels/document.xml.rels',relationships('Target="media/image2.png"'));
+ zip.file('word/media/image1.png',image);zip.file('word/media/image2.png',image);
+ const ids=['11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222'];
+ const parsed=await parseLiveDocx(await zip.generateAsync({type:'nodebuffer'}),{storeImages:async buffers=>{assert.equal(buffers.length,2);assert.deepEqual(buffers[1],image);return ids;}});
+ assert.equal(parsed[0].kind,'essay');assert.ok(parsed[0].prompt.indexOf(ids[0])<parsed[0].prompt.indexOf(ids[1]));
+ zip.file('word/_rels/document.xml.rels',relationships('Target="https://example.invalid/image.png" TargetMode="External"'));
+ await assert.rejects(parseLiveDocx(await zip.generateAsync({type:'nodebuffer'}),{storeImages:async()=>assert.fail('must not store')}),/nhúng trực tiếp/);
+});

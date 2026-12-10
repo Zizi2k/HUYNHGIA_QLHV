@@ -52,6 +52,20 @@ router.post('/assets',(req,res,next)=>imageUpload.single('file')(req,res,error=>
   await pool.query('INSERT INTO live_exam_assets(id,class_id,owner_id,shared,mime,content) VALUES(?,?,?,?,?,?)',[id,req.classId,req.user.id,manage,mime,req.file.buffer]);
   res.json({id});
 }));
+router.post('/assets/export',wrap(async(req,res,manage)=>{
+  const ids=req.body?.ids;
+  if(!Array.isArray(ids)||!ids.length||ids.length>30||ids.some(id=>typeof id!=='string'||!/^[-0-9a-f]{36}$/i.test(id)))return res.status(400).json({message:'Chọn từ 1 đến 30 ảnh hợp lệ.'});
+  const zip=new (require('jszip'))();
+  const unique=[...new Set(ids)];
+  for(let i=0;i<unique.length;i++){
+    const [[row]]=await pool.query('SELECT mime,content FROM live_exam_assets WHERE id=? AND class_id=? AND (shared=1 OR owner_id=? OR ?=1)',[unique[i],req.classId,req.user.id,manage?1:0]);
+    if(!row)return res.status(404).json({message:'Không tìm thấy ảnh hoặc không có quyền xem.'});
+    const extension={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[row.mime];
+    if(!extension)return res.status(400).json({message:'Định dạng ảnh không hợp lệ.'});
+    zip.file('anh-'+String(i+1).padStart(2,'0')+'.'+extension,row.content);
+  }
+  res.type('application/zip').attachment('hinh-anh-tu-luan.zip').send(await zip.generateAsync({type:'nodebuffer'}));
+}));
 router.get('/assets/:id',wrap(async(req,res,manage)=>{
   const [[row]]=await pool.query('SELECT mime,content FROM live_exam_assets WHERE id=? AND class_id=? AND (shared=1 OR owner_id=? OR ?=1)',[req.params.id,req.classId,req.user.id,manage?1:0]);
   if(!row)return res.status(404).json({message:'Không tìm thấy ảnh.'});
@@ -67,7 +81,22 @@ router.post('/import',(req,res,next)=>upload.single('file')(req,res,error=>{
 }),wrap(async (req,res,manage)=>{
   teacher(manage);
   if (!req.file?.originalname.toLowerCase().endsWith('.docx')) return res.status(400).json({message:'Chọn file DOCX.'});
-  try { res.json(await parseLiveDocx(req.file.buffer)); }
+  try {
+    res.json(await parseLiveDocx(req.file.buffer,{storeImages:async buffers=>{
+      const images=buffers.map(buffer=>({buffer,mime:imageMime(buffer)}));
+      if(images.some(x=>!x.mime))throw Error('Ảnh Word chỉ hỗ trợ PNG, JPEG hoặc WebP.');
+      const conn=await pool.getConnection();
+      try{
+        await conn.beginTransaction();
+        await conn.query('SELECT id FROM classes WHERE id=? FOR UPDATE',[req.classId]);
+        const [[quota]]=await conn.query('SELECT COUNT(*) AS count FROM live_exam_assets WHERE class_id=? AND owner_id=?',[req.classId,req.user.id]);
+        if(Number(quota.count)+images.length>300)throw Error('Đã đạt giới hạn ảnh của lớp.');
+        const ids=[];
+        for(const {buffer,mime} of images){const id=randomUUID();await conn.query('INSERT INTO live_exam_assets(id,class_id,owner_id,shared,mime,content) VALUES(?,?,?,?,?,?)',[id,req.classId,req.user.id,true,mime,buffer]);ids.push(id);}
+        await conn.commit();return ids;
+      }finally{await conn.rollback();conn.release();}
+    }}));
+  }
   catch(err){ res.status(400).json({message:err.message}); }
 }));
 router.get('/history',wrap(async(req,res,manage)=>{
