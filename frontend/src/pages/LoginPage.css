@@ -57,3 +57,16 @@
 .hg-cinematic-modal .btn-close{filter:invert(1)}
 @media(max-width:1023px){.hg-login--cinematic{grid-template-columns:1fr}.hg-login--cinematic .hg-brand{min-height:0;padding:30px 6vw;gap:12px}.hg-login--cinematic .hg-hero{padding-top:12px}.hg-login--cinematic .hg-login-right{padding:12px 6vw 36px}.hg-login--cinematic .hg-brand-footer{display:none}}
 @media(max-width:480px){.hg-login--cinematic .hg-visual{display:none}.hg-login--cinematic .hg-hero h1{font-size:34px}.hg-login--cinematic .hg-logo-line{padding:8px;gap:9px}.hg-login--cinematic .hg-login-content{border-radius:20px;padding:20px}.hg-login--cinematic .hg-options{flex-wrap:wrap}}
+
+/* Readable form text over both login surfaces. */
+.hg-login:not(.hg-login--cinematic) :is(.hg-intro p,.hg-help,.hg-bottom,.hg-options){color:#475569}
+.hg-login:not(.hg-login--cinematic) .hg-input input::placeholder{color:#526176;opacity:1}
+.hg-login:not(.hg-login--cinematic) .hg-roles button{color:#475569}
+.hg-login:not(.hg-login--cinematic) .hg-roles button[aria-selected=true]{color:#1743a4}
+.hg-login--cinematic :is(.hg-intro p,.hg-help,.hg-bottom,.hg-options){color:#d6e5ef}
+.hg-login--cinematic .hg-input input::placeholder{color:#c2d4e2;opacity:1}
+.hg-login--cinematic .hg-roles button{color:#d9e8f1}
+.hg-login--cinematic .hg-roles button[aria-selected=true]{color:#ffe1af}
+.hg-login--cinematic .hg-field.invalid p{color:#ffc3c7}
+.hg-login--cinematic .hg-hero p{color:#f0f8fb}
+.hg-login :is(.hg-field label,.hg-roles button,.hg-options button){font-weight:700}
