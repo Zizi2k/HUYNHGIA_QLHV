@@ -8,6 +8,8 @@ import Topbar from '../components/layout/Topbar';
 import ScrollRestoration from '../components/common/ScrollRestoration';
 import LoginNotificationModal from '../components/notifications/LoginNotificationModal';
 import './appearance.css';
+import './midnight.css';
+import { useBranding } from '../context/BrandingContext';
 import { accountThemes, isDarkTheme } from './themes';
 
 const themes = accountThemes.map(([id]) => id);
@@ -19,6 +21,8 @@ function readAppearance(key) {
 
 export default function MainLayout() {
   const { user, loading } = useAuth();
+  const { systemAppearance } = useBranding();
+  const midnight = systemAppearance.dashboard === "midnight";
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loginNotifications, setLoginNotifications] = useState([]);
@@ -38,13 +42,15 @@ export default function MainLayout() {
   useEffect(() => {
     if (!key) return;
     const root = document.documentElement;
-    root.dataset.hgTheme = theme;
-    root.dataset.bsTheme = isDarkTheme(theme) ? 'dark' : 'light';
+    root.dataset.hgTheme = midnight ? "dark" : theme;
+    root.dataset.hgDesign = midnight ? "midnight" : "classic";
+    root.dataset.bsTheme = (midnight || isDarkTheme(theme)) ? 'dark' : 'light';
     return () => {
       delete root.dataset.hgTheme;
+      delete root.dataset.hgDesign;
       delete root.dataset.bsTheme;
     };
-  }, [key, theme]);
+  }, [key, theme, midnight]);
 
   useEffect(() => {
     document.body.classList.toggle('app-nav-locked', mobileOpen);

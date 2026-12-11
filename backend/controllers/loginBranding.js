@@ -22,7 +22,7 @@ function imageMime(b) {
 async function requireCurrentAdmin(req,res,next) {
   try {
     const [[admin]] = await pool.query('SELECT role,admin_scope,status FROM users WHERE id=?',[req.user.id]);
-    if (!Number(admin?.status) || !isSuperAdmin(admin)) return res.status(403).json({message:'Chỉ admin tối cao được chỉnh logo đăng nhập.'});
+    if (!Number(admin?.status) || !isSuperAdmin(admin)) return res.status(403).json({message:'Chỉ admin tối cao được chỉnh thiết lập thương hiệu và giao diện.'});
     next();
   } catch { res.status(503).json({message:'Không xác minh được quyền quản trị.'}); }
 }

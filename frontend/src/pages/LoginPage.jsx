@@ -1,4 +1,4 @@
-import { BrandLogo } from '../context/BrandingContext';
+import { BrandLogo, useBranding } from '../context/BrandingContext';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Alert, Button, Form, Modal } from 'react-bootstrap';
@@ -14,6 +14,7 @@ const roles=[
 const REMEMBER_KEY='hg-login-remember';
 function readRemembered(){try{return JSON.parse(localStorage.getItem(REMEMBER_KEY)||'null')||{};}catch{return {};}}
 export default function LoginPage(){
+  const {watermark,systemAppearance}=useBranding();
   const [username,setUsername]=useState(()=>readRemembered().username||'');
   const [role,setRole]=useState(()=>Math.max(0,Math.min(2,Number(readRemembered().role)||0)));
   const [remember,setRemember]=useState(()=>!!readRemembered().username);
@@ -40,7 +41,7 @@ export default function LoginPage(){
       setError(!err.response?'Không kết nối được máy chủ. Vui lòng thử lại sau vài giây.':[502,503,504].includes(status)?'Máy chủ đang bận. Vui lòng thử lại sau 1–2 phút.':err.response?.data?.message||'Đăng nhập thất bại.');
     }finally{setLoading(false);}
   }
-  return <main className="hg-login">
+  return <main className={`hg-login${systemAppearance.login==='cinematic'?' hg-login--cinematic':''}`} style={{'--hg-login-photo':`url(${JSON.stringify(watermark)})`}}>
     <section className="hg-brand">
       <div className="hg-orb one"/><div className="hg-orb two"/>
       <header className="hg-logo-line hg-reveal"><div className="hg-logo-frame"><BrandLogo alt="Logo Trung tâm Huỳnh Gia"/></div><div>TRUNG TÂM ANH NGỮ – TIN HỌC<strong>HUỲNH GIA</strong></div></header>
@@ -76,7 +77,7 @@ export default function LoginPage(){
         <div className="hg-bottom">© {new Date().getFullYear()} <b>Huỳnh Gia Education</b><br/>Hệ thống quản lý học tập</div>
       </div>
     </section>
-    <Modal centered show={recovery!==null} onHide={()=>{if(!recovery?.busy)setRecovery(null);}}>
+    <Modal dialogClassName={systemAppearance.login==='cinematic'?'hg-cinematic-modal':undefined} centered show={recovery!==null} onHide={()=>{if(!recovery?.busy)setRecovery(null);}}>
       <Form onSubmit={recoverCode}><Modal.Header closeButton={!recovery?.busy}><Modal.Title>Khôi phục mã đăng nhập</Modal.Title></Modal.Header><Modal.Body>
         {recovery?.message&&<Alert variant={recovery.sent?'success':'danger'}>{recovery.message}</Alert>}
         {!recovery?.sent&&<><p>Nhập tên đăng nhập để gửi yêu cầu cấp lại mã. Quản trị viên sẽ xác minh danh tính trước khi hỗ trợ.</p><Form.Group controlId="hg-recovery"><Form.Label>Tên đăng nhập</Form.Label><Form.Control required autoFocus autoComplete="username" maxLength={100} disabled={recovery?.busy} value={recovery?.username||''} onChange={e=>setRecovery({...recovery,username:e.target.value})}/></Form.Group></>}

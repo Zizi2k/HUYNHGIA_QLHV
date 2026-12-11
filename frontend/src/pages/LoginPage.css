@@ -19,3 +19,41 @@
 @media(max-width:1023px){.hg-login{grid-template-columns:1fr}.hg-brand{min-height:auto;padding:26px 6vw 30px}.hg-hero{padding:24px 0 6px}.hg-hero h1{font-size:clamp(34px,6vw,54px);margin:14px 0}.hg-visual{min-height:195px;width:100%;margin:10px auto}.hg-orbit{width:170px;height:170px}.hg-orbit:before{width:130px;height:130px}.hg-center-art{width:85px;height:85px}.hg-login-right{padding:36px 22px 48px}}
 @media(max-width:480px){.hg-brand{padding:20px}.hg-logo-frame{width:88px;height:54px}.hg-logo-line{font-size:9px}.hg-logo-line strong{font-size:19px}.hg-hero h1{font-size:34px}.hg-hero p{font-size:12px}.hg-visual{min-height:174px}.hg-float{padding:10px;gap:9px;width:76%}.hg-float b{font-size:11px}.hg-mark{width:38px;height:38px;font-size:17px}.hg-brand-footer b{font-size:12px}.hg-brand-footer span{font-size:9px}.hg-login-right{padding:32px 20px 40px}.hg-options,.hg-options button{font-size:11px}}
 @media(prefers-reduced-motion:reduce){.hg-login *,.hg-login *:before,.hg-login *:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* Horizon: a distinct education-focused photographic login, retaining the real form. */
+.hg-login--cinematic{color-scheme:dark;grid-template-columns:56% 44%;background-color:#0b1825;background-image:linear-gradient(110deg,rgba(6,20,36,.88),rgba(9,29,46,.62) 50%,rgba(7,22,30,.96)),var(--hg-login-photo);background-size:cover;background-position:center;align-items:center;color:#f1f7fa}
+.hg-login--cinematic .hg-brand{background:none;min-height:100vh;justify-content:center;gap:30px;padding:clamp(30px,6vw,100px);overflow:visible}
+.hg-login--cinematic .hg-brand:before,.hg-login--cinematic .hg-orb,.hg-login--cinematic .hg-orbit,.hg-login--cinematic .hg-center-art{display:none}
+.hg-login--cinematic .hg-logo-line{width:fit-content;padding:10px 18px 10px 10px;border:1px solid #b2d8e740;border-radius:18px;background:#10283bd9;backdrop-filter:blur(12px)}
+.hg-login--cinematic .hg-logo-line strong{color:#ffd398}
+.hg-login--cinematic .hg-hero h1{font-size:clamp(36px,4.4vw,70px);letter-spacing:-.055em;text-shadow:0 3px 24px #071521b0}
+.hg-login--cinematic .hg-hero em{color:#fbd29a}
+.hg-login--cinematic .hg-hero p{color:#e0edf6}
+.hg-login--cinematic .hg-visual{display:flex;gap:12px;min-height:0;align-items:stretch;flex-wrap:wrap;max-width:650px;margin:20px 0}
+.hg-login--cinematic .hg-float{position:static;width:auto;flex:1 1 220px;animation:none;background:#0f2739df;border-color:#aac9dc40;transform:none}
+.hg-login--cinematic .hg-mark{background:#1c4553;color:#94e3dd}
+.hg-login--cinematic .hg-brand-footer{max-width:650px}
+.hg-login--cinematic .hg-login-right{background:none;color:#ecf5fa;padding:40px clamp(22px,4vw,65px)}
+.hg-login--cinematic .hg-login-content{max-width:500px;padding:clamp(23px,3vw,44px);border:1px solid #9fc8dc50;border-radius:28px;background:linear-gradient(150deg,#1b3446f2,#102633f5);box-shadow:0 28px 68px #030b1480;backdrop-filter:blur(22px)}
+.hg-login--cinematic .hg-secure{background:#214556;border-color:#527b88;color:#a4eae6}
+.hg-login--cinematic .hg-intro h2,.hg-login--cinematic .hg-field label,.hg-login--cinematic .hg-bottom b{color:#f4f8fb}
+.hg-login--cinematic :is(.hg-intro p,.hg-help,.hg-bottom,.hg-options){color:#bed0dd}
+.hg-login--cinematic .hg-roles{background:#102433;border-color:#385466}
+.hg-login--cinematic .hg-pill{background:#325165;box-shadow:none}
+.hg-login--cinematic .hg-roles button{color:#c0d3df}
+.hg-login--cinematic .hg-roles button[aria-selected=true]{color:#ffe1af}
+.hg-login--cinematic .hg-input{background:#253b4e;border-color:#536a7d;color:#e6f1f7}
+.hg-login--cinematic .hg-input input{color:#f4f8fb;background:transparent}
+.hg-login--cinematic .hg-input input::placeholder{color:#a9becf}
+.hg-login--cinematic .hg-input:focus-within{border-color:#8ee3d5;box-shadow:0 0 0 3px #8ee3d529}
+.hg-login--cinematic .hg-input i,.hg-login--cinematic .hg-options button{color:#9de3de}
+.hg-login--cinematic .hg-options input{accent-color:#82d7cb}
+.hg-login--cinematic .hg-submit{background:linear-gradient(105deg,#ffcb84,#f9dfab 40%,#92e1d8);color:#142a35;box-shadow:0 8px 28px #78c7cd25}
+.hg-login--cinematic .hg-bottom{border-color:#47606f}
+.hg-login--cinematic .hg-field.invalid p{color:#ffb0b0}
+.hg-cinematic-modal .modal-content{background:#172d3d;color:#eaf4fa;border-color:#456273}
+.hg-cinematic-modal :is(.modal-header,.modal-footer){border-color:#456273}
+.hg-cinematic-modal .form-control{background:#253b4e;color:#fff;border-color:#536a7d}
+.hg-cinematic-modal .btn-close{filter:invert(1)}
+@media(max-width:1023px){.hg-login--cinematic{grid-template-columns:1fr}.hg-login--cinematic .hg-brand{min-height:0;padding:30px 6vw;gap:12px}.hg-login--cinematic .hg-hero{padding-top:12px}.hg-login--cinematic .hg-login-right{padding:12px 6vw 36px}.hg-login--cinematic .hg-brand-footer{display:none}}
+@media(max-width:480px){.hg-login--cinematic .hg-visual{display:none}.hg-login--cinematic .hg-hero h1{font-size:34px}.hg-login--cinematic .hg-logo-line{padding:8px;gap:9px}.hg-login--cinematic .hg-login-content{border-radius:20px;padding:20px}.hg-login--cinematic .hg-options{flex-wrap:wrap}}
