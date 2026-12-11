@@ -7,6 +7,9 @@ const { getAvatarPolicy, setAvatarPolicy } = require('../controllers/avatarPolic
 
 const branding = require('../controllers/loginBranding');
 const router = express.Router();
+const appearance = require('../controllers/systemAppearance');
+router.get('/system-appearance', appearance.getAppearance);
+router.put('/system-appearance', authenticate, authorize('admin'), branding.requireCurrentAdmin, appearance.setAppearance);
 
 router.get('/login-branding', branding.getLogo);
 router.put('/login-branding', authenticate, authorize('admin'), branding.requireCurrentAdmin, branding.receiveLogo, branding.setLogo);

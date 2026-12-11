@@ -1,19 +1,23 @@
 import { useState, useEffect } from 'react';
 import { Dropdown, Badge, Modal, Form, Button } from 'react-bootstrap';
 import { useNavigate, Link } from 'react-router-dom';
+import { useBranding } from '../../context/BrandingContext';
 import { useAuth } from '../../context/AuthContext';
 import { auditService } from '../../services';
 import { isSuperAdmin, scopeLabel, getAdminScope } from '../../utils/adminScope';
 import UserAvatar from '../UserAvatar';
 import ProfileModal from '../ProfileModal';
 import LoginBrandingModal from './LoginBrandingModal';
+import SystemAppearanceModal from './SystemAppearanceModal';
 import NotificationBell from '../notifications/NotificationBell';
 import { accountThemes } from '../../layouts/themes';
 
 export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, onAppearanceChange }) {
   const { user, logout } = useAuth();
+  const {systemAppearance}=useBranding();
   const navigate = useNavigate();
   const [showProfile, setShowProfile] = useState(false);
+  const [showSystemAppearance,setShowSystemAppearance]=useState(false);
   const [showBranding,setShowBranding]=useState(false);
   const [appearanceDraft, setAppearanceDraft] = useState(null);
   const [pendingDeletes, setPendingDeletes] = useState(0);
@@ -106,6 +110,7 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
               <Dropdown.Item onClick={() => setAppearanceDraft(appearance)}>
                 <i className="bi bi-palette me-2" />Giao diện
               </Dropdown.Item>
+              {isSuper && <Dropdown.Item onClick={()=>setShowSystemAppearance(true)}><i className="bi bi-palette me-2"/>Giao diện toàn hệ thống</Dropdown.Item>}
               {isSuper && <Dropdown.Item onClick={()=>setShowBranding(true)}><i className="bi bi-image me-2"/>Logo & watermark trung tâm</Dropdown.Item>}
               <Dropdown.Divider />
               <Dropdown.Item onClick={handleLogout} className="text-danger">
@@ -117,6 +122,7 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
         </div>
       </header>
 
+      {isSuper&&<SystemAppearanceModal show={showSystemAppearance} onHide={()=>setShowSystemAppearance(false)}/>}
       {isSuper&&<LoginBrandingModal show={showBranding} onHide={()=>setShowBranding(false)}/>}
       <ProfileModal show={showProfile} onHide={() => setShowProfile(false)} />
       <Modal centered show={appearanceDraft !== null} onHide={() => setAppearanceDraft(null)}>
@@ -137,7 +143,7 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
                 <option value="focused">Tập trung: căn giữa vùng làm việc</option>
               </Form.Select>
             </Form.Group>}
-            <Form.Text>Tùy chọn được lưu riêng cho tài khoản trên trình duyệt này.</Form.Text>
+            <Form.Text>{systemAppearance.dashboard==='midnight'?'Màu cá nhân được giữ lại và áp dụng khi admin chuyển về Classic. Bố cục vẫn có hiệu lực ngay.':'Tùy chọn được lưu riêng cho tài khoản trên trình duyệt này.'}</Form.Text>
           </Modal.Body>
           <Modal.Footer><Button variant="secondary" onClick={() => setAppearanceDraft(null)}>Hủy</Button><Button type="submit">Lưu giao diện</Button></Modal.Footer>
         </Form>
