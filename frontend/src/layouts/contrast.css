@@ -1,0 +1,96 @@
+/* Shared readability layer for every account theme. Keep foreground and surface paired.
+   Only screen UI; printed documents and user-authored rich content are not recolored. */
+@media screen {
+html[data-hg-theme][data-bs-theme="light"] {
+  --hg-ink:#141c2a; --hg-ink-rgb:20,28,42; --hg-muted:#465369;
+  --hg-success:#14623d; --hg-danger:#a51d32; --hg-warning:#85500a; --hg-info:#175879;
+  --hg-success-bg:#e6f6eb; --hg-danger-bg:#fce8eb; --hg-warning-bg:#fff1d4; --hg-info-bg:#e2f1fa;
+}
+html[data-hg-theme][data-bs-theme="dark"] {
+  --hg-ink:#f7faff; --hg-ink-rgb:247,250,255; --hg-muted:#cdd9e7;
+  --hg-success:#a2f1c2; --hg-danger:#ffb5bf; --hg-warning:#ffdc9c; --hg-info:#a9e2ff;
+  --hg-success-bg:#183d2d; --hg-danger-bg:#522733; --hg-warning-bg:#49351d; --hg-info-bg:#173e52;
+}
+html[data-hg-theme][data-hg-design="midnight"][data-bs-theme="dark"] {
+  --hg-ink:#f7fbff; --hg-ink-rgb:247,251,255; --hg-muted:#c8dce8; --hg-accent:#a0eee3; --hg-accent-rgb:160,238,227;
+}
+html[data-hg-theme] {
+  --bs-secondary-color:var(--hg-muted); --bs-tertiary-color:var(--hg-muted);
+  --bs-secondary-color-rgb:var(--hg-ink-rgb); --bs-tertiary-color-rgb:var(--hg-ink-rgb);
+  --bs-success-text-emphasis:var(--hg-success); --bs-danger-text-emphasis:var(--hg-danger);
+  --bs-warning-text-emphasis:var(--hg-warning); --bs-info-text-emphasis:var(--hg-info);
+  --bs-success-bg-subtle:var(--hg-success-bg); --bs-danger-bg-subtle:var(--hg-danger-bg);
+  --bs-warning-bg-subtle:var(--hg-warning-bg); --bs-info-bg-subtle:var(--hg-info-bg);
+}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas,.app-topbar,.app-sidebar) {
+  color:var(--hg-ink);
+}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.form-label,.form-check-label,.col-form-label,.modal-title,.card-title,.module-stat-value,.module-section-title,.pro-student-name,.pro-section-title,.class-card-title,.class-card-badge-text,.schedule-calendar-day-num,.schedule-calendar-month-title,.schedule-slot-row-time) {
+  color:var(--hg-ink);font-weight:600;
+}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.form-text,.text-muted,.text-secondary,.text-body-secondary,.text-body-tertiary,.module-stat-label,.module-stat-hint,.module-hero-subtitle,.pro-table-empty,.class-card-meta,.stat-card-label,.schedule-legend,.pro-toolbar-field label) {
+  color:var(--hg-muted)!important;opacity:1;
+}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.form-control,.form-select,.input-group-text) {
+  background-color:var(--hg-surface);color:var(--hg-ink);border-color:var(--hg-edge);
+}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.form-control,.form-select):is(:disabled,[readonly]) {
+  color:var(--hg-muted);background-color:var(--hg-tint);opacity:1;
+}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.form-control,textarea)::placeholder {
+  color:var(--hg-muted);opacity:1;
+}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.form-control,.form-select):focus {
+  border-color:var(--hg-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--hg-accent) 25%,transparent);
+}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.text-primary,.link-primary) {color:var(--hg-accent)!important}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.text-success,.text-success-emphasis) {color:var(--hg-success)!important}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.text-danger,.text-danger-emphasis,.invalid-feedback) {color:var(--hg-danger)!important}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.text-warning,.text-warning-emphasis) {color:var(--hg-warning)!important}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.text-info,.text-info-emphasis) {color:var(--hg-info)!important}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.alert-success,.pro-stat-chip.present,.pro-status-select.present,.pro-history-badge.success) {background:var(--hg-success-bg);color:var(--hg-success);border-color:var(--hg-success)}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.alert-danger,.pro-stat-chip.absent,.pro-status-select.absent,.pro-history-badge.danger) {background:var(--hg-danger-bg);color:var(--hg-danger);border-color:var(--hg-danger)}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.alert-warning,.pro-stat-chip.late,.pro-status-select.late,.pro-history-badge.warning) {background:var(--hg-warning-bg);color:var(--hg-warning);border-color:var(--hg-warning)}
+html[data-hg-theme] :is(.app-content,.modal-content,.offcanvas) :is(.alert-info,.pro-stat-chip.excused,.pro-status-select.excused,.pro-history-badge.info) {background:var(--hg-info-bg);color:var(--hg-info);border-color:var(--hg-info)}
+/* Filled badges/buttons need their own foreground, not the page text color. */
+html[data-hg-theme] :is(.badge,.btn):is(.bg-warning,.bg-info,.text-bg-warning,.text-bg-info,.btn-warning,.btn-info) {color:#111827!important}
+html[data-hg-theme] :is(.badge,.btn):is(.bg-success,.bg-danger,.text-bg-success,.text-bg-danger,.btn-success,.btn-danger) {color:#fff!important}
+html[data-hg-theme] .badge:is(.bg-primary,.text-bg-primary) {background-color:var(--hg-button-bg)!important;color:var(--hg-button-ink)!important}
+html[data-hg-theme] .badge:is(.bg-light,.text-bg-light,.bg-white) {color:var(--hg-ink)!important;background-color:var(--hg-tint)!important}
+html[data-hg-theme] .btn-outline-success {--bs-btn-color:var(--hg-success);--bs-btn-border-color:var(--hg-success)}
+html[data-hg-theme] .btn-outline-danger {--bs-btn-color:var(--hg-danger);--bs-btn-border-color:var(--hg-danger)}
+html[data-hg-theme] .btn-outline-warning {--bs-btn-color:var(--hg-warning);--bs-btn-border-color:var(--hg-warning)}
+html[data-hg-theme] .btn-outline-info {--bs-btn-color:var(--hg-info);--bs-btn-border-color:var(--hg-info)}
+html[data-hg-theme] .btn-outline-secondary {--bs-btn-color:var(--hg-ink);--bs-btn-border-color:var(--hg-muted)}
+html[data-hg-theme] :is(.btn-outline-success,.btn-outline-danger,.btn-outline-warning,.btn-outline-info,.btn-outline-secondary):is(:hover,:focus-visible,.active,:active){--bs-btn-hover-bg:var(--hg-tint);--bs-btn-hover-color:var(--hg-ink);--bs-btn-active-bg:var(--hg-tint);--bs-btn-active-color:var(--hg-ink)}
+html[data-hg-theme] :is(.dropdown-menu,.offcanvas,.accordion-item) {background:var(--hg-surface);color:var(--hg-ink);border-color:var(--hg-edge)}
+html[data-hg-theme] :is(.dropdown-item,.nav-tabs .nav-link,.nav-pills .nav-link,.accordion-button) {color:var(--hg-ink)}
+html[data-hg-theme] :is(.dropdown-item:hover,.dropdown-item:focus,.dropdown-item.active,.nav-tabs .nav-link.active,.module-tabs .nav-link.active,.accordion-button:not(.collapsed)) {background:var(--hg-tint)!important;color:var(--hg-accent)!important}
+html[data-hg-theme] .nav-pills .nav-link.active {background:var(--hg-button-bg);color:var(--hg-button-ink)}
+html[data-hg-theme] :is(.app-sidebar-link,.app-topbar-user-name,.app-sidebar-brand-text){color:var(--hg-ink)}
+html[data-hg-theme] :is(.app-sidebar-section-label,.app-topbar-user-role){color:var(--hg-muted)}
+html[data-hg-theme] .app-sidebar-link.active{font-weight:750}
+html[data-hg-theme] .app-sidebar-link.active span{color:var(--hg-ink)}
+html[data-hg-theme] :is(.table,.pro-table,.analytics-table) thead th{color:var(--hg-ink);font-weight:700}
+html[data-hg-theme] :is(.table,.pro-table,.analytics-table) tbody td{color:var(--hg-ink)}
+/* Classic's dark variants must theme the same legacy white containers as Midnight. */
+html[data-hg-theme][data-bs-theme="dark"] .app-content :is(.module-stat-card,.module-filter-panel,.module-tabs-card,.module-tabs,.module-section,.module-info-banner,.pro-table-card,.pro-table-wrap,.pro-toolbar,.class-card,.class-card-right,.class-card-badge,.course-card,.stat-card,.schedule-calendar-card,.schedule-day-panel,.schedule-calendar-cell,.schedule-slot-student,.honor-board,.honor-rank-list,.attachment-manager-item,.profile-class-chip,.promo-mkt-panel-card,.promo-mkt-stat-card,.promo-mkt-category-card,.promo-mkt-course-card) {
+  background:var(--hg-surface);color:var(--hg-ink);border-color:var(--hg-edge);
+}
+html[data-hg-theme][data-bs-theme="dark"] .app-content :is(.module-section-header,.module-filter-panel-header,.module-chip,.schedule-calendar-head,.schedule-calendar-toolbar,.schedule-day-panel-head,.schedule-calendar-cell.empty,.pro-badge-code,.pro-row-num,.pro-count-badge,.class-card-action-btn) {
+  background:var(--hg-tint);color:var(--hg-ink);border-color:var(--hg-edge);
+}
+html[data-hg-theme][data-bs-theme="dark"] .app-content .pro-table thead th {background:var(--hg-tint);color:var(--hg-ink);border-color:var(--hg-edge)}
+html[data-hg-theme][data-bs-theme="dark"] .app-content .pro-table tbody tr {background:var(--hg-surface)}
+html[data-hg-theme][data-bs-theme="dark"] .app-content .pro-table tbody tr:nth-child(even) {background:var(--hg-tint)}
+html[data-hg-theme][data-bs-theme="dark"] .app-content .pro-table tbody td{background:transparent;color:var(--hg-ink);border-color:var(--hg-edge)}
+html[data-hg-theme][data-bs-theme="dark"] .app-content .pro-table tbody tr:hover{background:color-mix(in srgb,var(--hg-tint) 85%,var(--hg-accent))}
+html[data-hg-theme] .app-content :is(.module-tabs .nav-link.active,.module-chip.active,.schedule-calendar-cell.selected){color:var(--hg-ink)!important;background:var(--hg-tint)!important;border-color:var(--hg-accent)}
+html[data-hg-theme][data-bs-theme="dark"] .app-content .module-tabs .nav-link{color:var(--hg-muted)}
+html[data-hg-theme] .app-content .class-card-badge-text{color:inherit}
+html[data-hg-theme][data-bs-theme="dark"] .app-content .class-card-action-btn--danger{color:var(--hg-danger)}
+html[data-hg-theme][data-bs-theme="dark"] .app-content .class-card-action-btn:hover{background:var(--hg-tint);color:var(--hg-accent)}
+html[data-hg-theme][data-bs-theme="dark"] .app-content .class-card-action-btn--danger:hover{background:var(--hg-danger-bg);color:var(--hg-danger)}
+html[data-hg-theme][data-bs-theme="dark"] .app-content :is(.profile-name-link,.schedule-booking-dropdown summary){color:var(--hg-accent)}
+html[data-hg-theme][data-bs-theme="dark"] .app-content :is(.module-section-icon,.module-filter-panel-header .bi,.module-info-banner .bi,.module-tabs .nav-link.active){color:var(--hg-accent)!important}
+}

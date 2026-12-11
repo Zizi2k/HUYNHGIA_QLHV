@@ -9,6 +9,7 @@ import ScrollRestoration from '../components/common/ScrollRestoration';
 import LoginNotificationModal from '../components/notifications/LoginNotificationModal';
 import './appearance.css';
 import './midnight.css';
+import './contrast.css';
 import { useBranding } from '../context/BrandingContext';
 import { accountThemes, isDarkTheme } from './themes';
 
