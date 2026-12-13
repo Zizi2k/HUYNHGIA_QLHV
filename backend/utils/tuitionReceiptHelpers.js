@@ -7,7 +7,7 @@ const ORG_BY_PREFIX = {
     unitAddress: '47A Đường số 7, Hẻm 10 An Dương Vương, Kp. Long Mỹ, P. Long Hoa, Tây Ninh',
   },
   HG: {
-    unitName: 'Trung tâm ngoại ngữ tin học Huỳnh Gia',
+    unitName: 'Trung tâm Ngoại ngữ - Tin học Huỳnh Gia',
     unitAddress: 'Ấp 5, An Viễn, Thành phố Đồng Nai',
   },
 };

@@ -15,7 +15,7 @@ pdfmake.setFonts({ Roboto: {
 const vnd = (value) => new Intl.NumberFormat('vi-VN').format(Number(value)) + ' ₫';
 const methodName = { cash: 'Tiền mặt', transfer: 'Chuyển khoản', other: 'Khác' };
 const kindName = { advance: 'Ứng lương', payment: 'Trả lương' };
-const org = 'TRUNG TÂM NGOẠI NGỮ – TIN HỌC HUỲNH GIA';
+const org = 'Trung tâm Ngoại ngữ - Tin học Huỳnh Gia';
 const term = (period) => period.length === 4 ? `NĂM ${period}` : `THÁNG ${period.slice(5)}/${period.slice(0, 4)}`;
 const reportTitle = (period) => `BẢNG LƯƠNG GIÁO VIÊN ${term(period)}`;
 function pdfBrand(title) {

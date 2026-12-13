@@ -191,7 +191,7 @@ function buildDetailPdf(detail, statusLabels) {
       absolutePosition: { x: 0, y: 0 },
     },
     header: () => [
-      centered('TRUNG TÂM ANH NGỮ – TIN HỌC HUỲNH GIA', 168, 27, 260, 8, '#ffffff', true),
+      centered('Trung tâm Ngoại ngữ - Tin học Huỳnh Gia', 168, 27, 260, 8, '#ffffff', true),
       centered('CHI TIẾT ĐIỂM DANH', 107, 79, 387, 27, '#082356', true),
       centered(short(detail.class_name, 26), 218, 153, 181, 11, '#ffffff', true),
       centered('NGÀY ' + formatDateVi(detail.session_date), 213, 204, 184, 13, '#082356', true),

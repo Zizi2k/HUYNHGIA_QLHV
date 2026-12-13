@@ -92,7 +92,7 @@ export default function TeachingPayrollReport({ admin, month, onOpenPayslip }) {
           <div className="d-flex align-items-center justify-content-center gap-3 mt-4 mb-3">
             <BrandLogo alt="Logo Huỳnh Gia" width="72" style={{ objectFit: 'contain' }} />
             <div className="text-center">
-              <div className="fw-semibold">TRUNG TÂM NGOẠI NGỮ – TIN HỌC HUỲNH GIA</div>
+              <div className="fw-semibold">Trung tâm Ngoại ngữ - Tin học Huỳnh Gia</div>
               <h3 className="h5 mb-1">BẢNG LƯƠNG GIÁO VIÊN {data.period.length === 4 ? 'NĂM ' + data.period : 'THÁNG ' + data.period.slice(5) + '/' + data.period.slice(0, 4)}</h3>
               <span className="text-body-secondary">{data.department}{data.debtOnly ? ' · Chỉ kỳ còn công nợ' : ''}</span>
             </div>
