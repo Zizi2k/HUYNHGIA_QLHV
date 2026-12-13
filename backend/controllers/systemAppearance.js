@@ -1,6 +1,6 @@
 const pool = require('../config/db');
 const defaults = { login: 'classic', dashboard: 'classic' };
-const valid = (v) => v && ['classic','cinematic'].includes(v.login) && ['classic','midnight'].includes(v.dashboard);
+const valid = (v) => v && ['classic','cinematic'].includes(v.login) && ['classic','midnight','studio'].includes(v.dashboard);
 let schema;
 function ensureSchema() {
   if (!schema) schema = pool.query(`CREATE TABLE IF NOT EXISTS system_appearance (

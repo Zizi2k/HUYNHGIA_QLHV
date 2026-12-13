@@ -1,3 +1,4 @@
+import { useBranding } from '../context/BrandingContext';
 import { useEffect, useState } from 'react';
 import {
   Row, Col, Form, Button, Spinner, Badge,
@@ -24,6 +25,8 @@ const emptySummary = { total: 0, active: 0, expiring: 0, expired: 0 };
 
 export default function StudentsPage() {
   const { user } = useAuth();
+  const studio = useBranding().systemAppearance.dashboard === 'studio';
+  const [page, setPage] = useState(1);
   const [students, setStudents] = useState([]);
   const [summary, setSummary] = useState(emptySummary);
   const [classes, setClasses] = useState([]);
@@ -36,6 +39,11 @@ export default function StudentsPage() {
   const [enrollmentFilter, setEnrollmentFilter] = useState('');
   const [codePrefixFilter, setCodePrefixFilter] = useState('');
   const [search, setSearch] = useState('');
+
+  useEffect(() => setPage(1), [subjectFilter, classFilter, enrollmentFilter, codePrefixFilter, search]);
+  const pages = Math.max(1, Math.ceil(students.length / 10));
+  const currentPage = Math.min(page, pages);
+  const offset = (currentPage - 1) * 10;
 
   const [showAdd, setShowAdd] = useState(false);
   const [showCourses, setShowCourses] = useState(false);
@@ -129,7 +137,7 @@ export default function StudentsPage() {
     <div className="page-container module-page">
       <PageHeader
         icon="bi-people"
-        title="Quản lý học viên"
+        title={studio ? 'Danh sách học viên' : 'Quản lý học viên'}
         subtitle="Tổng quan học viên theo môn, khóa học, lớp và học phí."
         actions={(
           <div className="d-flex gap-2 flex-wrap">
@@ -236,10 +244,20 @@ export default function StudentsPage() {
       <LoadingOverlay loading={showInitialSpinner} minHeight={320}>
         <LoadingOverlay loading={showOverlay}>
           <EnrollmentOverviewTable
-            students={students}
+            students={studio ? students.slice(offset, offset + 10) : students}
+            rowOffset={studio ? offset : 0}
+            totalCount={students.length}
             onEdit={handleEdit}
             onTransfer={handleTransfer}
           />
+          {studio && students.length > 0 && <nav className="studio-pagination" aria-label="Phân trang học viên">
+            <span>Hiển thị {offset + 1}–{Math.min(offset + 10, students.length)} / {students.length} học viên</span>
+            <div className="d-flex align-items-center gap-2">
+              <Button size="sm" variant="outline-secondary" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Trước</Button>
+              <span>Trang {currentPage}/{pages}</span>
+              <Button size="sm" variant="outline-secondary" disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>Sau</Button>
+            </div>
+          </nav>}
         </LoadingOverlay>
       </LoadingOverlay>
 

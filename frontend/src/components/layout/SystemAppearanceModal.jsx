@@ -4,7 +4,7 @@ import { useBranding } from '../../context/BrandingContext';
 import api from '../../services/api';
 const groups=[
   {key:'login',title:'Trang đăng nhập',options:[['classic','Huỳnh Gia Classic','Giao diện xanh sáng hiện tại'],['cinematic','Huỳnh Gia Horizon','Ảnh nền giáo dục, kính tối và nút vàng – ngọc']]},
-  {key:'dashboard',title:'Toàn bộ khu vực quản lý',options:[['classic','Huỳnh Gia Classic','Giữ giao diện và màu cá nhân hiện tại'],['midnight','Huỳnh Gia Midnight','Navy – teal, bảng biểu tối và điểm nhấn hổ phách']]}
+  {key:'dashboard',title:'Toàn bộ khu vực quản lý',options:[['classic','Huỳnh Gia Classic','Giữ giao diện và màu cá nhân hiện tại'],['midnight','Huỳnh Gia Midnight','Navy – teal, bảng biểu tối và điểm nhấn hổ phách'],['studio','Huỳnh Gia Studio','Bố cục quản trị gọn, có chế độ sáng và tối']]}
 ];
 export default function SystemAppearanceModal({show,onHide}){
   const {systemAppearance,setSystemAppearance}=useBranding();

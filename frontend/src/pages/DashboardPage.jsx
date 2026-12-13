@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { dashboardService, classService } from '../services';
+import { useBranding } from '../context/BrandingContext';
 import { useAuth } from '../context/AuthContext';
 import '../styles/dashboard-analytics.css';
 
@@ -28,8 +29,34 @@ function Panel({ title, subtitle, children, className = '' }) {
   );
 }
 
+function ClassSizeChart({ classes, maximum }) {
+  const points = classes.map((item, index) => ({
+    x: classes.length === 1 ? 300 : 32 + index * 536 / (classes.length - 1),
+    y: 144 - 118 * (Number(item.member_count) || 0) / maximum,
+    item,
+  }));
+  const coordinates = points.map(({ x, y }) => `${x},${y}`).join(' ');
+  return (
+    <figure className="studio-class-chart">
+      <svg viewBox="0 0 600 160" role="img" aria-label="Số thành viên từng lớp gần đây">
+        {[26, 65, 105, 144].map((y) => <line key={y} x1="24" x2="576" y1={y} y2={y} className="studio-chart-grid" />)}
+        <polygon points={`${points[0].x},144 ${coordinates} ${points.at(-1).x},144`} className="studio-chart-area" />
+        <polyline points={coordinates} className="studio-chart-line" />
+        {points.map(({ x, y, item }) => <g key={item.id}><title>{item.name} · {item.member_count ?? 0} thành viên</title>
+          <circle cx={x} cy={y} r="5" className="studio-chart-point" />
+          <text x={x} y={y - 9} textAnchor="middle">{item.member_count ?? 0}</text>
+        </g>)}
+      </svg>
+      <figcaption style={{ gridTemplateColumns: `repeat(${points.length}, minmax(0, 1fr))` }}>
+        {classes.map((item) => <Link key={item.id} to={`/classes/${item.id}`} title={item.name}>{item.name}</Link>)}
+      </figcaption>
+    </figure>
+  );
+}
+
 export default function DashboardPage() {
   const { user } = useAuth();
+  const studio = useBranding().systemAppearance.dashboard === 'studio';
   const [stats, setStats] = useState(null);
   const [classes, setClasses] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -64,7 +91,8 @@ export default function DashboardPage() {
       <header className="analytics-titlebar">
         <div>
           <span className="analytics-eyebrow">HUỲNH GIA • DASHBOARD</span>
-          <h1>Tổng quan hoạt động</h1>
+          <h1>{studio ? 'Tổng quan hệ thống' : 'Tổng quan hoạt động'}</h1>
+          {studio && <p>{new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())}</p>}
           <p>Xin chào <strong>{user?.fullname}</strong> · {roleName[user?.role] || user?.role}</p>
         </div>
         <Link to="/classes" className="analytics-primary-action"><i className="bi bi-grid" /> Xem lớp học</Link>
@@ -74,7 +102,7 @@ export default function DashboardPage() {
 
       <div className="analytics-grid analytics-grid-top">
         <Panel title="Quy mô lớp học" subtitle="Số thành viên của các lớp gần đây" className="analytics-span-2">
-          {classes.length === 0 ? <div className="analytics-empty">Chưa có dữ liệu lớp học.</div> : (
+          {classes.length === 0 ? <div className="analytics-empty">Chưa có dữ liệu lớp học.</div> : studio ? <ClassSizeChart classes={classes} maximum={maxMembers} /> : (
             <div className="analytics-bars">
               {classes.slice(0, 6).map((cls) => {
                 const count = Number(cls.member_count) || 0;

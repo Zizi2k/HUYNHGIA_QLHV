@@ -10,6 +10,7 @@ import LoginNotificationModal from '../components/notifications/LoginNotificatio
 import './appearance.css';
 import './midnight.css';
 import './contrast.css';
+import './studio.css';
 import { useBranding } from '../context/BrandingContext';
 import { accountThemes, isDarkTheme } from './themes';
 
@@ -23,7 +24,9 @@ function readAppearance(key) {
 export default function MainLayout() {
   const { user, loading } = useAuth();
   const { systemAppearance } = useBranding();
-  const midnight = systemAppearance.dashboard === "midnight";
+  const design = systemAppearance.dashboard;
+  const midnight = design === "midnight";
+  const studio = design === "studio";
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loginNotifications, setLoginNotifications] = useState([]);
@@ -33,9 +36,10 @@ export default function MainLayout() {
   const saved = key ? (preference?.key === key ? preference.value : readAppearance(key)) : {};
   const theme = themes.includes(saved.theme) ? saved.theme : 'blue';
   const layout = user?.role === 'admin' && layouts.includes(saved.layout) ? saved.layout : 'standard';
+  const studioDark = saved.studioDark === true;
   function setAppearance(next) {
     if (!key) return;
-    const value = { theme: themes.includes(next.theme) ? next.theme : theme,
+    const value = { studioDark: next.studioDark ?? studioDark, theme: themes.includes(next.theme) ? next.theme : theme,
       layout: user.role === 'admin' && layouts.includes(next.layout) ? next.layout : 'standard' };
     setPreference({ key, value });
     try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* keep changes for this session */ }
@@ -43,15 +47,15 @@ export default function MainLayout() {
   useEffect(() => {
     if (!key) return;
     const root = document.documentElement;
-    root.dataset.hgTheme = midnight ? "dark" : theme;
-    root.dataset.hgDesign = midnight ? "midnight" : "classic";
-    root.dataset.bsTheme = (midnight || isDarkTheme(theme)) ? 'dark' : 'light';
+    root.dataset.hgTheme = midnight || (studio && studioDark) ? "dark" : studio ? "blue" : theme;
+    root.dataset.hgDesign = design;
+    root.dataset.bsTheme = (midnight || (studio ? studioDark : isDarkTheme(theme))) ? 'dark' : 'light';
     return () => {
       delete root.dataset.hgTheme;
       delete root.dataset.hgDesign;
       delete root.dataset.bsTheme;
     };
-  }, [key, theme, midnight]);
+  }, [key, theme, midnight, studio, studioDark, design]);
 
   useEffect(() => {
     document.body.classList.toggle('app-nav-locked', mobileOpen);
@@ -98,7 +102,7 @@ export default function MainLayout() {
       />
       <div className="app-main">
         <Topbar
-          appearance={{ theme, layout }}
+          appearance={{ theme, layout, studioDark }}
           onAppearanceChange={setAppearance}
           onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
           onToggleMobile={() => setMobileOpen((v) => !v)}

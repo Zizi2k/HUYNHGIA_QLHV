@@ -22,7 +22,8 @@ function NavItem({ to, icon, label, end = false }) {
 
 export default function Sidebar({ collapsed, mobileOpen, onNavigate }) {
   const { user } = useAuth();
-  const {watermark}=useBranding();
+  const {watermark, systemAppearance}=useBranding();
+  const studio = systemAppearance.dashboard === 'studio';
   const isAdmin = user?.role === 'admin';
   const isSuper = isSuperAdmin(user);
   const isTeacherOrAdmin = user?.role === 'admin' || user?.role === 'teacher';
@@ -38,7 +39,7 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }) {
     >
       <div className="app-sidebar-brand">
         <BrandLogo alt="LHG" className="app-sidebar-logo" />
-        {!collapsed && <span className="app-sidebar-brand-text">LHG</span>}
+        {!collapsed && <span className="app-sidebar-brand-text">{studio ? <>HUỲNH GIA<small>Ngoại ngữ · Tin học</small></> : 'LHG'}</span>}
       </div>
 
       <nav className="app-sidebar-nav" onClick={handleClick}>
@@ -79,7 +80,7 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }) {
       </nav>
 
       <div className="app-sidebar-footer">
-        {!collapsed && (
+        {!collapsed && !studio && (
           <div className="app-sidebar-promo" aria-hidden="true">
             <p className="app-sidebar-promo-tagline">
               Learn to develop
