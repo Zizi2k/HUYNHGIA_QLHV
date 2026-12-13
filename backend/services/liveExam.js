@@ -20,11 +20,54 @@ function ensureTenPoints(questions) {
   const total = questions.reduce((sum, q) => sum + Math.round(q.maxPoints * 100), 0);
   if (total !== 1000) fail('Tổng điểm đề phải bằng 10. Hiện tại: ' + (total / 100) + '/10 điểm.');
 }
+function selectStudents(students, ids) {
+  if (ids === undefined) return students;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 300 || ids.some((id) => !Number.isSafeInteger(id))) {
+    fail('Chọn từ 1 đến 300 học viên hợp lệ.');
+  }
+  const selected = new Set(ids);
+  const allowed = students.filter((student) => selected.has(Number(student.id)));
+  if (allowed.length !== selected.size) fail('Có học viên không còn thuộc lớp hoặc tài khoản đã khóa.');
+  return allowed;
+}
+
+function makeAttempt(exam, student, now) {
+  const waitForEntry = exam.entryRequired && exam.timing !== 'shared';
+  return {
+    student, index: 0, answers: [],
+    deadline: exam.phase === 'scheduled' || waitForEntry ? null
+      : exam.timing === 'shared' ? exam.startedAt + exam.totalSeconds * 1000
+        : now + exam.questions[0].seconds * 1000,
+    ...(waitForEntry ? { waitingToStart: true } : {}),
+    ...(exam.timing === 'shared' ? { drafts: {} } : {}),
+  };
+}
+
+function grantStudents(exam, students, now = Date.now()) {
+  refresh(exam, now);
+  if (!['scheduled', 'open'].includes(exam.phase)) fail('Chỉ cấp quyền khi đề đang mở hoặc đã hẹn giờ.', 409);
+  const existing = new Set(exam.attempts.map(({ student }) => Number(student.id)));
+  const added = students.filter((student) => !existing.has(Number(student.id)));
+  if (exam.attempts.length + added.length > 300) fail('Đề kiểm tra có tối đa 300 học viên.');
+  exam.attempts.push(...added.map((student) => makeAttempt(exam, student, now)));
+}
+
+function startAttempt(exam, userId, now = Date.now()) {
+  refresh(exam, now);
+  if (exam.phase !== 'open') fail('Đề chưa mở hoặc đã kết thúc.', 409);
+  const attempt = exam.attempts.find((item) => Number(item.student.id) === Number(userId));
+  if (!attempt) fail('Bạn không được giao đề.', 403);
+  if (!attempt.waitingToStart) return;
+  attempt.waitingToStart = false;
+  attempt.deadline = now + exam.questions[0].seconds * 1000;
+}
+
 function createExam(input, students, now = Date.now()) {
   if (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 150) fail('Tên đề không hợp lệ.');
   const validated = validateQuestions(input.questions);
   ensureTenPoints(validated);
   const questions = [...validated.filter(q => q.kind === 'choice'), ...validated.filter(q => q.kind === 'essay')];
+  students = selectStudents(students, input.studentIds);
   if (!students.length || students.length > 300) fail('Đề kiểm tra cần từ 1 đến 300 học viên trong lớp.');
   const scheduled = input.scheduledAt != null;
   const startedAt = scheduled ? validateSchedule(input.scheduledAt, now) : now;
@@ -32,8 +75,10 @@ function createExam(input, students, now = Date.now()) {
   if (!['perQuestion','shared'].includes(timing)) fail('Chế độ thời gian không hợp lệ.');
   const totalSeconds = timing === 'shared' ? input.totalSeconds : null;
   if (timing === 'shared' && (!Number.isInteger(totalSeconds) || totalSeconds < 60 || totalSeconds > 14400)) fail('Thời gian chung từ 1 đến 240 phút.');
-  return { id: randomUUID(), title: input.title.trim(), questions, startedAt, timing, totalSeconds, phase: scheduled ? 'scheduled' : 'open',
-    attempts: students.map(s => ({ student: s, index: 0, deadline: scheduled ? null : now + (totalSeconds ?? questions[0].seconds) * 1000, answers: [], ...(timing==='shared'?{ drafts:{} }: {}) })) };
+  const exam = { id: randomUUID(), title: input.title.trim(), questions, startedAt, timing, totalSeconds,
+    entryRequired: input.entryRequired === true, phase: scheduled ? 'scheduled' : 'open' };
+  exam.attempts = students.map((student) => makeAttempt(exam, student, now));
+  return exam;
 }
 function validateSchedule(value, now) {
   if (!Number.isSafeInteger(value) || value <= now || value > now + 366 * 86400000) fail('Chọn giờ mở đề trong tương lai, tối đa 366 ngày.');
@@ -42,7 +87,7 @@ function validateSchedule(value, now) {
 function activate(exam, now = Date.now()) {
   if (exam.phase !== 'scheduled' || now < exam.startedAt) return;
   exam.phase = 'open';
-  for (const attempt of exam.attempts) attempt.deadline = exam.startedAt + (exam.totalSeconds ?? exam.questions[0].seconds) * 1000;
+  for (const attempt of exam.attempts) if (!attempt.waitingToStart) attempt.deadline = exam.startedAt + (exam.totalSeconds ?? exam.questions[0].seconds) * 1000;
 }
 function reschedule(exam, value, now = Date.now()) {
   activate(exam, now);
@@ -147,6 +192,7 @@ function submit(exam, userId, questionId, answer, now = Date.now()) {
   if (exam.phase !== 'open') fail(exam.phase === 'scheduled' ? 'Đề chưa đến giờ mở.' : 'Đề đã kết thúc.', 409);
   const a = exam.attempts.find(a => a.student.id === userId);
   if (!a) fail('Bạn không được giao đề.', 403);
+  if (a.waitingToStart) fail('Hãy bắt đầu lượt làm bài trước.', 409);
   const index = exam.questions.findIndex(q => q.id === questionId);
   if (index >= 0 && a.answers[index]?.answer != null) return;
   expire(exam, a, now);
@@ -212,13 +258,14 @@ function view(exam, user, manage, now = Date.now()) {
   }) : null;
   const shared = exam.timing === 'shared';
   const publicQuestion = q => ({id:q.id,kind:q.kind,prompt:q.prompt,options:q.options,maxPoints:q.maxPoints,seconds:q.seconds});
-  const question = exam.phase === 'open' && q ? { id:q.id, kind:q.kind, prompt:q.prompt, options:q.options, maxPoints:q.maxPoints, seconds:q.seconds } : null;
+  const waitingToStart = exam.phase === 'open' && a.waitingToStart === true;
+  const question = exam.phase === 'open' && !waitingToStart && q ? { id:q.id, kind:q.kind, prompt:q.prompt, options:q.options, maxPoints:q.maxPoints, seconds:q.seconds } : null;
   return { id:exam.id, title:exam.title, phase:exam.phase, startedAt:exam.startedAt, index:a.index, count:exam.questions.length,
-    deadline:a.deadline, question, timing:exam.timing ?? 'perQuestion', totalSeconds:exam.totalSeconds ?? null,
+    deadline:a.deadline, waitingToStart, question, timing:exam.timing ?? 'perQuestion', totalSeconds:exam.totalSeconds ?? null,
     ...(shared && exam.phase==='open' && a.deadline!=null ? { questions:exam.questions.map(publicQuestion), drafts:a.drafts || {} } : {}),
     choiceCount:exam.questions.filter(q=>q.kind==='choice').length,
     essayCount:exam.questions.filter(q=>q.kind==='essay').length,
     completed:a.answers.map((r,i)=>({id:exam.questions[i].id, submitted:r.answer!=null})),
     review, ranking:exam.phase==='published'?exam.ranking:null };
 }
-module.exports = { createExam, submit, saveDraft, submitAll, refresh, close, grade, publish, view, expire, appendEssays, activate, reschedule, cancelSchedule };
+module.exports = { selectStudents, grantStudents, startAttempt, createExam, submit, saveDraft, submitAll, refresh, close, grade, publish, view, expire, appendEssays, activate, reschedule, cancelSchedule };

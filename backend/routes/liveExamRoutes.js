@@ -129,8 +129,41 @@ router.post('/history/:examId/archive',wrap(async(req,res,manage)=>{
     res.json({id:data.id,archived:true});
   }finally{await conn.rollback();conn.release();}
 }));
+async function classStudents(db, classId) {
+  const [rows] = await db.query(
+    `SELECT DISTINCT u.id,u.fullname FROM class_members cm JOIN users u ON u.id=cm.user_id
+     WHERE cm.class_id=? AND u.role='student' AND u.status=1 ORDER BY u.fullname,u.id`, [classId],
+  );
+  return rows;
+}
+
+router.get('/students', wrap(async (req, res, manage) => {
+  teacher(manage);
+  res.json(await classStudents(pool, req.classId));
+}));
+
+async function availableExams(classId, user, manage) {
+  if (!manage && user.role !== 'student') return [];
+  const permission = manage
+    ? "JSON_EXTRACT(data,'$.reviewArchivedAt') IS NULL"
+    : "JSON_CONTAINS(JSON_EXTRACT(data,'$.attempts[*].student.id'), ?) AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.phase')) <> 'cancelled'";
+  const [rows] = await pool.query(
+    `SELECT id, JSON_UNQUOTE(JSON_EXTRACT(data,'$.title')) AS title,
+       JSON_UNQUOTE(JSON_EXTRACT(data,'$.phase')) AS phase
+     FROM live_exam_sessions WHERE class_id=? AND ${permission}
+     ORDER BY (JSON_UNQUOTE(JSON_EXTRACT(data,'$.phase')) IN ('scheduled','open','grading')) DESC, started_at DESC, id DESC LIMIT 100`,
+    manage ? [classId] : [classId, JSON.stringify(Number(user.id))],
+  );
+  return rows;
+}
+
 router.get('/',wrap(async(req,res,manage)=>{
-  const [rows]=await pool.query('SELECT id,data FROM live_exam_sessions WHERE class_id=? ORDER BY started_at DESC LIMIT 1',[req.classId]);
+  const exams = await availableExams(req.classId, req.user, manage);
+  const requested = req.query.examId;
+  const selected = exams.find((item) => item.id === requested) || exams[0];
+  const [rows] = selected ? await pool.query(
+    'SELECT id,data FROM live_exam_sessions WHERE id=? AND class_id=?', [selected.id, req.classId],
+  ) : [[]];
   let data=rows.length?parse(rows[0].data):null;
   const now=Date.now();
   if(data?.timing==='shared'&&['scheduled','open'].includes(data.phase)&&now>=data.startedAt+data.totalSeconds*1000){
@@ -144,7 +177,8 @@ router.get('/',wrap(async(req,res,manage)=>{
       await conn.commit();
     }finally{await conn.rollback();conn.release();}
   }
-  res.json({manage,exam:exam.view(data,req.user,manage,now),serverNow:now});
+  const current = exam.view(data, req.user, manage, now);
+  res.json({ manage, exam: current, exams: exams.map(item => current?.id === item.id ? { ...item, phase: current.phase } : item), serverNow: now });
 }));
 router.post('/start',wrap(async(req,res,manage)=>{
   teacher(manage);
@@ -152,10 +186,19 @@ router.post('/start',wrap(async(req,res,manage)=>{
   try{
     await conn.beginTransaction();
     await conn.query('SELECT id FROM classes WHERE id=? FOR UPDATE',[req.classId]);
-    const [rows]=await conn.query('SELECT data FROM live_exam_sessions WHERE class_id=? ORDER BY started_at DESC LIMIT 1 FOR UPDATE',[req.classId]);
-    if(rows.length && !['published','cancelled'].includes(parse(rows[0].data).phase)) return res.status(409).json({message:'Hãy kết thúc và công bố đề trước.'});
-    const [students]=await conn.query("SELECT u.id,u.fullname FROM class_members cm JOIN users u ON u.id=cm.user_id WHERE cm.class_id=? AND u.role='student' AND u.status=1",[req.classId]);
-    const data=exam.createExam(req.body,students);
+    const requestId = req.body?.requestId;
+    if (typeof requestId === 'string' && /^[0-9a-f-]{36}$/i.test(requestId)) {
+      const [[previous]] = await conn.query(
+        `SELECT data FROM live_exam_sessions WHERE class_id=?
+         AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.createRequestId'))=?
+         AND JSON_EXTRACT(data,'$.createdBy')=? LIMIT 1`, [req.classId, requestId, req.user.id],
+      );
+      if (previous) return res.json({ manage, exam: exam.view(parse(previous.data), req.user, true), serverNow: Date.now() });
+    }
+    const students = await classStudents(conn, req.classId);
+    const data = exam.createExam({ ...req.body, entryRequired: true }, students);
+    data.createdBy = Number(req.user.id);
+    if (typeof requestId === 'string' && /^[0-9a-f-]{36}$/i.test(requestId)) data.createRequestId = requestId;
     await conn.query('INSERT INTO live_exam_sessions (id,class_id,started_at,data) VALUES (?,?,?,?)',[data.id,req.classId,Date.now(),JSON.stringify(data)]);
     await conn.commit();
     res.json({manage,exam:data,serverNow:Date.now()});
@@ -168,15 +211,20 @@ router.post('/:examId/action',wrap(async(req,res,manage)=>{
     const [[row]]=await conn.query('SELECT data FROM live_exam_sessions WHERE id=? AND class_id=? FOR UPDATE',[req.params.examId,req.classId]);
     if(!row)return res.status(404).json({message:'Không tìm thấy đề.'});
     const data=parse(row.data), body=req.body;
-    if(!['submit','saveDraft','submitAll'].includes(body.action))exam.refresh(data);
-    if(['submit','saveDraft','submitAll'].includes(body.action)){
+    if(!['submit','saveDraft','submitAll','startAttempt'].includes(body.action))exam.refresh(data);
+    if(['submit','saveDraft','submitAll','startAttempt'].includes(body.action)){
       if(req.user.role!=='student')return res.status(403).json({message:'Chỉ học viên được nộp.'});
-      if(body.action==='saveDraft')exam.saveDraft(data,req.user.id,body.updates);
+      if(body.action==='startAttempt')exam.startAttempt(data,req.user.id);
+      else if(body.action==='saveDraft')exam.saveDraft(data,req.user.id,body.updates);
       else if(body.action==='submitAll')exam.submitAll(data,req.user.id,body.updates);
       else exam.submit(data,req.user.id,body.questionId,body.answer);
     }else{
       teacher(manage);
-      if(body.action==='reschedule')exam.reschedule(data,body.scheduledAt);
+      if(body.action==='grantStudents'){
+        if (!Array.isArray(body.studentIds)) return res.status(400).json({message:'Danh sách học viên không hợp lệ.'});
+        exam.grantStudents(data,exam.selectStudents(await classStudents(conn,req.classId),body.studentIds));
+      }
+      else if(body.action==='reschedule')exam.reschedule(data,body.scheduledAt);
       else if(body.action==='cancelSchedule')exam.cancelSchedule(data);
       else if(body.action==='appendEssays')exam.appendEssays(data,body);
       else if(body.action==='close')exam.close(data);

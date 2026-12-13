@@ -8,6 +8,7 @@ const {
   createUser,
   updateUser,
   deleteUser,
+  deleteUsersBulk,
   uploadUserAvatar,
 } = require('../controllers/userController');
 const { authenticate, authorize, requireSuperAdmin } = require('../middleware/auth');
@@ -42,6 +43,7 @@ router.use(authorize('admin'));
 router.get('/', getUsers);
 router.post('/', createUser);
 router.put('/:id', updateUser);
+router.post('/bulk-delete', deleteUsersBulk);
 router.delete('/:id', deleteUser);
 
 module.exports = router;

@@ -3,6 +3,7 @@ import { Button, ButtonGroup, Modal, Form, Spinner, Badge, Alert, Row, Col } fro
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { userService, classService } from '../services';
+import BulkUserDeleteModal from '../components/BulkUserDeleteModal';
 import PageHeader from '../components/layout/PageHeader';
 import FilterPanel from '../components/layout/FilterPanel';
 import ModuleSection from '../components/layout/ModuleSection';
@@ -111,6 +112,7 @@ export default function UsersPage() {
   const [loadingClasses, setLoadingClasses] = useState(true);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [assigningId, setAssigningId] = useState(null);
+  const [showBulkDelete, setShowBulkDelete] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editingUser, setEditingUser] = useState(null);
@@ -328,12 +330,19 @@ export default function UsersPage() {
             : 'Tạo tài khoản và phân công giáo viên vào lớp học.'
         }
         actions={
-          <Button variant="primary" size="sm" onClick={openCreateModal}>
-            <i className="bi bi-person-plus me-1" />Tạo tài khoản
-          </Button>
+          <div className="d-flex flex-wrap gap-2">
+            <Button variant="outline-danger" size="sm" onClick={() => setShowBulkDelete(true)}>
+              Xóa tài khoản hàng loạt
+            </Button>
+            <Button variant="primary" size="sm" onClick={openCreateModal}>
+              <i className="bi bi-person-plus me-1" />Tạo tài khoản
+            </Button>
+          </div>
         }
       />
 
+      {showBulkDelete && <BulkUserDeleteModal currentUserId={user.id} onClose={() => setShowBulkDelete(false)}
+        onDeleted={() => { setShowBulkDelete(false); refreshCurrentView(); }} />}
       {isSuperAdmin(user) && <StudentAvatarPolicy />}
       <div className="mb-3">
         <ButtonGroup>
