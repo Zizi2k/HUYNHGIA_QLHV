@@ -7,12 +7,12 @@ html[data-hg-theme][data-bs-theme="light"] {
   --hg-success-bg:#e6f6eb; --hg-danger-bg:#fce8eb; --hg-warning-bg:#fff1d4; --hg-info-bg:#e2f1fa;
 }
 html[data-hg-theme][data-bs-theme="dark"] {
-  --hg-ink:#f7faff; --hg-ink-rgb:247,250,255; --hg-muted:#cdd9e7;
+  --hg-ink:#ffffff; --hg-ink-rgb:255,255,255; --hg-muted:#cdd9e7;
   --hg-success:#a2f1c2; --hg-danger:#ffb5bf; --hg-warning:#ffdc9c; --hg-info:#a9e2ff;
   --hg-success-bg:#183d2d; --hg-danger-bg:#522733; --hg-warning-bg:#49351d; --hg-info-bg:#173e52;
 }
 html[data-hg-theme][data-hg-design="midnight"][data-bs-theme="dark"] {
-  --hg-ink:#f7fbff; --hg-ink-rgb:247,251,255; --hg-muted:#c8dce8; --hg-accent:#a0eee3; --hg-accent-rgb:160,238,227;
+  --hg-ink:#ffffff; --hg-ink-rgb:255,255,255; --hg-muted:#c8dce8; --hg-accent:#a0eee3; --hg-accent-rgb:160,238,227;
 }
 html[data-hg-theme] {
   --bs-secondary-color:var(--hg-muted); --bs-tertiary-color:var(--hg-muted);
@@ -93,4 +93,92 @@ html[data-hg-theme][data-bs-theme="dark"] .app-content .class-card-action-btn:ho
 html[data-hg-theme][data-bs-theme="dark"] .app-content .class-card-action-btn--danger:hover{background:var(--hg-danger-bg);color:var(--hg-danger)}
 html[data-hg-theme][data-bs-theme="dark"] .app-content :is(.profile-name-link,.schedule-booking-dropdown summary){color:var(--hg-accent)}
 html[data-hg-theme][data-bs-theme="dark"] .app-content :is(.module-section-icon,.module-filter-panel-header .bi,.module-info-banner .bi,.module-tabs .nav-link.active){color:var(--hg-accent)!important}
+}
+
+/* Legacy components with fixed foregrounds must switch both sides of the color pair. */
+@media screen {
+  html[data-hg-theme][data-bs-theme="dark"] :is(
+    .promo-mkt-category-card,
+    .promo-mkt-course-card,
+    .promo-mkt-value-card,
+    .promo-mkt-panel-card,
+    .promo-mkt-stat-card
+  ) {
+    --promo-ink: var(--hg-ink);
+    --promo-muted: var(--hg-muted);
+    background: var(--hg-surface) !important;
+    border-color: var(--hg-edge) !important;
+    color: var(--hg-ink);
+  }
+
+  html[data-hg-theme][data-bs-theme="dark"] .promo-mkt-category-card:is(.is-active, :hover, :focus-visible) {
+    background: var(--hg-tint) !important;
+    border-color: var(--hg-accent) !important;
+  }
+
+  html[data-hg-theme][data-bs-theme="dark"] :is(
+    .promo-mkt-category-label,
+    .promo-mkt-card-title,
+    .promo-mkt-value-card h3,
+    .promo-mkt-panel-card-head h6,
+    .promo-mkt-stat-card strong
+  ) {
+    color: var(--hg-ink) !important;
+  }
+
+  html[data-hg-theme][data-bs-theme="dark"] :is(
+    .promo-mkt-category-count,
+    .promo-mkt-card-instructor,
+    .promo-mkt-card-instructor-name,
+    .promo-mkt-card-stats,
+    .promo-mkt-card-meta,
+    .promo-mkt-card-price-original,
+    .promo-mkt-card-code,
+    .promo-mkt-value-card p,
+    .promo-mkt-stat-card span
+  ) {
+    color: var(--hg-muted) !important;
+  }
+
+  html[data-hg-theme][data-bs-theme="dark"] :is(
+    .promo-mkt-card-price-sale,
+    .promo-mkt-card-code i,
+    .promo-mkt-card-stats i.bi-people-fill,
+    .promo-mkt-card-meta i,
+    .promo-mkt-stat-card i
+  ) {
+    color: var(--hg-accent) !important;
+  }
+
+  html[data-hg-theme][data-bs-theme="dark"] :is(.promo-mkt-card-body, .promo-mkt-card-foot) {
+    background: var(--hg-surface);
+    border-color: var(--hg-edge);
+  }
+
+  html[data-hg-theme][data-bs-theme="dark"] :is(
+    .attendance-detail-modal .attendance-detail-meta,
+    .attendance-detail-modal .attendance-detail-note,
+    .attendance-detail-modal .attendance-detail-table tbody td,
+    .attendance-detail-modal .attendance-detail-footer
+  ) {
+    color: var(--hg-ink);
+    background: var(--hg-surface);
+    border-color: var(--hg-edge);
+  }
+
+  html[data-hg-theme][data-bs-theme="dark"] :is(
+    .attendance-detail-modal .attendance-detail-table tbody tr:nth-child(even) td,
+    .attendance-detail-modal .attendance-detail-stt
+  ) {
+    background: var(--hg-tint);
+    color: var(--hg-ink);
+  }
+
+  html[data-hg-theme][data-bs-theme="dark"] .attendance-detail-modal .attendance-detail-meta-value {
+    color: var(--hg-ink);
+  }
+
+  html[data-hg-theme][data-bs-theme="dark"] .attendance-detail-modal .attendance-detail-meta-label {
+    color: var(--hg-muted);
+  }
 }
