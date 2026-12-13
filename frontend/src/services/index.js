@@ -130,7 +130,8 @@ export const quizService = {
 
 export const feeDebtService = {
   getAll: () => api.get('/fee-debts'),
-  delete: (id, data) => api.delete(`/fee-debts/${id}`, { data }),
+  settle: (id) => api.patch(`/fee-debts/${id}/settle`, { confirm_paid: true }),
+  exportExcel: () => api.get('/fee-debts/export', { responseType: 'blob' }),
 };
 
 export const discussionService = {
@@ -203,6 +204,7 @@ export const tuitionService = {
   updateProfile: (id, data) => api.put(`/tuition/profiles/${id}`, data),
   deleteProfile: (id) => api.delete(`/tuition/profiles/${id}`),
   archiveProfiles: (ids) => api.post('/tuition/profiles/archive', { ids }),
+  exportArchivedProfiles: () => api.get('/tuition/profiles/archived/export', { responseType: 'blob' }),
   getArchivedProfiles: (before) => api.get('/tuition/profiles/archived', { params: { before } }),
   importProfiles: (formData) => api.post('/tuition/profiles/import', formData),
   downloadImportTemplate: () => api.get('/tuition/profiles/import-template', { responseType: 'blob' }),

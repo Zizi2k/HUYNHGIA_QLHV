@@ -15,7 +15,7 @@ const {
   importPayments, downloadPaymentImportTemplate,
 } = require('../controllers/tuitionPaymentImportController');
 
-const { archiveSingle, archiveBulk, listArchived } = require('../controllers/tuitionArchiveController');
+const { archiveSingle, archiveBulk, listArchived, exportArchived } = require('../controllers/tuitionArchiveController');
 const router = express.Router();
 
 router.use(authenticate);
@@ -38,6 +38,7 @@ router.get('/profiles', getProfiles);
 router.get('/profiles/import-template', downloadImportTemplate);
 router.post('/profiles/import', excelUpload.single('file'), importProfiles);
 router.get('/profiles/archived', listArchived);
+router.get('/profiles/archived/export', exportArchived);
 router.post('/profiles/archive', archiveBulk);
 router.get('/profiles/:id', getProfileById);
 router.post('/profiles', createProfile);

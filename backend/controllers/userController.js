@@ -329,6 +329,7 @@ async function deleteUsers(req, res, ids) {
   }
   let conn;
   try {
+    await require('../services/sessionTuition').ensureSessionTuition();
     conn = await pool.getConnection();
     await conn.beginTransaction();
     const [users] = await conn.query(

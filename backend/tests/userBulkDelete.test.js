@@ -4,6 +4,7 @@ const pool = require('../config/db');
 const { deleteUsersBulk } = require('../controllers/userController');
 
 test('bulk account deletion checks the full selection before making changes', async (t) => {
+  t.mock.method(pool, 'query', async () => [[]]);
   const events = [];
   const accounts = [
     { id: 2, role: 'teacher', code: 'HG02', admin_scope: 'HG' },
