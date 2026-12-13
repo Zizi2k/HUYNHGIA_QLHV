@@ -1,7 +1,7 @@
 import { useBranding } from '../context/BrandingContext';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Tab, Row, Col, Form, Button, Spinner, Alert, Badge,
+  Tab, Row, Col, Form, Button, Spinner, Alert, Badge, Modal,
 } from 'react-bootstrap';
 import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -12,6 +12,7 @@ import ModuleSection from '../components/layout/ModuleSection';
 import { StatCard, StatCardGrid } from '../components/layout/StatCard';
 import api from '../services/api';
 import { tuitionService, classService } from '../services';
+import ArchivedTuitionProfiles from '../components/tuition/ArchivedTuitionProfiles';
 import SessionBilling from '../components/tuition/SessionBilling';
 import TuitionProfileTable from '../components/tuition/TuitionProfileTable';
 import DiscountManager from '../components/tuition/DiscountManager';
@@ -46,6 +47,43 @@ export default function TuitionPage() {
   const [codePrefixFilter, setCodePrefixFilter] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+
+  const [selected, setSelected] = useState(() => new Set());
+  const [confirmIds, setConfirmIds] = useState([]);
+  const [archiving, setArchiving] = useState(false);
+  const [archiveError, setArchiveError] = useState('');
+  useEffect(() => setSelected(new Set()), [subjectFilter, classFilter, codePrefixFilter, search, statusFilter]);
+
+  function toggleProfile(id) {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else if (next.size < 200) next.add(id);
+      return next;
+    });
+  }
+
+  function confirmArchive(ids) {
+    setArchiveError('');
+    setConfirmIds(ids);
+  }
+
+  async function archiveSelected() {
+    setArchiving(true);
+    setArchiveError('');
+    try {
+      await tuitionService.archiveProfiles(confirmIds);
+      setProfiles((previous) => previous.filter((item) => !confirmIds.includes(item.id)));
+      setSelected(new Set());
+      setConfirmIds([]);
+      setReport(null);
+      loadProfiles();
+    } catch (error) {
+      setArchiveError(error.response?.data?.message || 'Không thể xóa hồ sơ đã chọn.');
+    } finally {
+      setArchiving(false);
+    }
+  }
 
   const scopedPrefix = lockedCodePrefix(user);
   const scopeLocked = isScopedUser(user);
@@ -183,12 +221,6 @@ export default function TuitionPage() {
     }
   };
 
-  const handleDeleteProfile = async (id) => {
-    if (!window.confirm('Xóa hồ sơ học phí này?')) return;
-    await tuitionService.deleteProfile(id);
-    loadProfiles();
-  };
-
   const handleViewReceipts = (profile) => {
     setReceiptProfile(profile);
     setReceiptPayments(profile.payments || []);
@@ -275,6 +307,7 @@ export default function TuitionPage() {
         onSelect={(k) => setActiveTab(k || 'list')}
         tabs={[
           { key: 'list', label: 'Danh sách học phí', icon: 'bi-list-ul' },
+          { key: 'archived', label: 'Học viên đã xóa', icon: 'bi-archive' },
           { key: 'discounts', label: 'Mức giảm giá', icon: 'bi-percent' },
           { key: 'report', label: 'Báo cáo tháng', icon: 'bi-bar-chart-line' },
           { key: 'session-billing', label: 'Học phí theo buổi', icon: 'bi-calendar-check' },
@@ -379,19 +412,45 @@ export default function TuitionPage() {
             />
           </StatCardGrid>}
 
+          <div className="d-flex flex-wrap align-items-center gap-2 my-3">
+            <Button variant="outline-danger" disabled={!selected.size || loading}
+              onClick={() => confirmArchive([...selected].filter((id) => profiles.some((p) => p.id === id)))}>
+              Xóa hồ sơ đã chọn ({selected.size})
+            </Button>
+            <small className="text-muted">Tối đa 200 hồ sơ mỗi lần.</small>
+          </div>
+          <Modal show={confirmIds.length > 0} onHide={() => { if (!archiving) setConfirmIds([]); }}>
+            <Modal.Header closeButton={!archiving}><Modal.Title>Xác nhận xóa hồ sơ học phí</Modal.Title></Modal.Header>
+            <Modal.Body>
+              {archiveError && <Alert variant="danger">{archiveError}</Alert>}
+              Chuyển {confirmIds.length} hồ sơ sang danh sách Học viên đã xóa để rà soát?
+              Các hồ sơ và phiếu thu tương ứng sẽ rời khỏi số liệu học phí hiện tại. Tài khoản và lớp học của học viên vẫn được giữ.
+            </Modal.Body>
+            <Modal.Footer>
+              <Button variant="secondary" disabled={archiving} onClick={() => setConfirmIds([])}>Hủy</Button>
+              <Button variant="danger" disabled={archiving} onClick={archiveSelected}>{archiving ? 'Đang lưu…' : 'Xác nhận xóa'}</Button>
+            </Modal.Footer>
+          </Modal>
           <LoadingOverlay loading={showInitialSpinner} minHeight={320}>
             <LoadingOverlay loading={showOverlay}>
               <TuitionProfileTable
                 profiles={profiles}
                 onEdit={(p) => { setSelectedProfile(p); setShowEdit(true); }}
                 onPay={(p) => { setSelectedProfile(p); setEditingPayment(null); setShowPay(true); }}
-                onDelete={handleDeleteProfile}
+                selected={selected}
+                onToggle={toggleProfile}
+                onToggleAll={() => setSelected(profiles.slice(0, 200).every((p) => selected.has(p.id))
+                  ? new Set() : new Set(profiles.slice(0, 200).map((p) => p.id)))}
+                onDelete={(id) => confirmArchive([id])}
                 onViewReceipts={handleViewReceipts}
               />
             </LoadingOverlay>
           </LoadingOverlay>
         </Tab.Pane>
 
+          <Tab.Pane eventKey="archived">
+            {activeTab === 'archived' && <ArchivedTuitionProfiles />}
+          </Tab.Pane>
           <Tab.Pane eventKey="discounts">
             <DiscountManager />
           </Tab.Pane>

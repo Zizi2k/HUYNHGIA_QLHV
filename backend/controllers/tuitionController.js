@@ -406,34 +406,6 @@ const updateProfile = async (req, res) => {
   }
 };
 
-const deleteProfile = async (req, res) => {
-  try {
-    const [profiles] = await pool.query(
-      `SELECT id,fullname,student_code FROM tuition_profiles tp WHERE tp.id=?${CENTER_TUITION}`,
-      [req.params.id]
-    );
-    if (profiles.length === 0) {
-      return res.status(404).json({ message: 'Không tìm thấy hồ sơ' });
-    }
-    try {
-      assertStudentCodeInScope(req.user, profiles[0].student_code);
-    } catch (scopeErr) {
-      return res.status(scopeErr.status || 403).json({ message: scopeErr.message });
-    }
-    await pool.query('DELETE FROM tuition_profiles WHERE id = ?', [req.params.id]);
-    await logAction({
-      actorId: req.user.id,
-      action: 'delete',
-      resourceType: 'tuition_profile',
-      resourceId: profiles[0].id,
-      resourceLabel: `${profiles[0].fullname} (${profiles[0].student_code})`,
-    });
-    res.json({ message: 'Xóa hồ sơ thành công' });
-  } catch (err) {
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
-  }
-};
-
 const createPayment = async (req, res) => {
   const conn = await pool.getConnection();
   try {
@@ -796,7 +768,7 @@ const getStudentReceipts = async (req, res) => {
 };
 
 module.exports = {
-  getProfiles, getProfileById, createProfile, updateProfile, deleteProfile,
+  getProfiles, getProfileById, createProfile, updateProfile,
   createPayment, updatePayment, deletePayment, getPeriods, createPeriod,
   getMonthlyReport, exportMonthlyPdf, exportMonthlyExcel,
   getPaymentReceiptPdf, getStudentReceipts,

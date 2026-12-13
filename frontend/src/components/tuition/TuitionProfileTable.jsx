@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom';
-import { Badge, Button } from 'react-bootstrap';
+import { Badge, Button, Form } from 'react-bootstrap';
 import DataTable, { DataTableEmpty } from '../common/DataTable';
 import { formatMoney, STATUS_LABELS, subjectLabel } from './tuitionConstants';
 
 export default function TuitionProfileTable({
-  profiles, onEdit, onPay, onDelete, onViewReceipts,
+  profiles, onEdit, onPay, onDelete, onViewReceipts, selected, onToggle, onToggleAll,
 }) {
   if (profiles.length === 0) {
     return (
@@ -24,6 +24,8 @@ export default function TuitionProfileTable({
     >
       <thead>
         <tr>
+          <th><Form.Check type="checkbox" aria-label="Chọn hồ sơ trong kết quả lọc"
+            checked={profiles.slice(0, 200).every((p) => selected.has(p.id))} onChange={onToggleAll} /></th>
           <th>Mã HV</th>
           <th>Họ tên</th>
           <th>Môn</th>
@@ -47,6 +49,8 @@ export default function TuitionProfileTable({
           const hasReceipts = p.payments?.length > 0;
           return (
             <tr key={p.id}>
+              <td><Form.Check type="checkbox" aria-label={`Chọn ${p.fullname} (${p.student_code})`}
+                checked={selected.has(p.id)} onChange={() => onToggle(p.id)} /></td>
               <td><span className="pro-badge-code">{p.student_code}</span></td>
               <td className="fw-semibold">{p.fullname}</td>
               <td><Badge bg="info" className="bg-opacity-10 text-info">{subjectLabel(p.subject)}</Badge></td>

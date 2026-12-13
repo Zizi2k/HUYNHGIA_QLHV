@@ -10,7 +10,7 @@ const router=require('../routes/liveExamRoutes');
 
 test('HTTP shared exam: independent concurrent submissions, image permissions, history',async t=>{
   process.env.JWT_SECRET='fixture-only-shared-exam';
-  let session=null;const assets=new Map();
+  const sessions=new Map(), assets=new Map();
   const rows=a=>[a];
   const query=async(sql,p=[])=>{
     if(sql.startsWith('ALTER TABLE classes ADD COLUMN archived_at'))return rows([]);
@@ -19,10 +19,23 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
     if(sql.startsWith('SELECT id FROM class_members'))return rows(p[0]==='7'&&[1,2,3].includes(p[1])?[{id:p[1]}]:[]);
     if(sql.startsWith('SELECT cm.id FROM class_members'))return rows(p[0]==='7'&&p[1]===1?[{id:1}]:[]);
     if(sql.startsWith('SELECT id FROM classes'))return rows([{id:7}]);
-    if(sql.startsWith('SELECT u.id,u.fullname'))return rows([{id:2,fullname:'An'},{id:3,fullname:'Bình'}]);
-    if(sql.startsWith('INSERT INTO live_exam_sessions')){session={id:p[0],started_at:p[2],data:p[3]};return rows([]);}
-    if(sql.startsWith('UPDATE live_exam_sessions')){session.data=p[0];return rows([]);}
-    if(sql.startsWith('SELECT')&&sql.includes('FROM live_exam_sessions'))return rows(session&&(!sql.includes('WHERE id=')||session.id===p[0])&&(!sql.includes('reviewArchivedAt')||!JSON.parse(session.data).reviewArchivedAt)?[{...session}]:[]);
+    if(sql.startsWith('SELECT DISTINCT u.id,u.fullname'))return rows([{id:2,fullname:'An'},{id:3,fullname:'Bình'}]);
+    if(sql.startsWith('INSERT INTO live_exam_sessions')){sessions.set(p[0],{id:p[0],started_at:p[2],data:p[3]});return rows([]);}
+    if(sql.startsWith('UPDATE live_exam_sessions')){sessions.get(p[1]).data=p[0];return rows([]);}
+    if(sql.startsWith('SELECT')&&sql.includes('FROM live_exam_sessions')){
+      if(sql.includes('WHERE id='))return rows(sessions.has(p[0])?[{...sessions.get(p[0])}]:[]);
+      const items=[...sessions.values()].reverse().filter(row=>{
+        const data=JSON.parse(row.data);
+        if(sql.includes('createRequestId'))return data.createRequestId===p[1]&&data.createdBy===p[2];
+        if(sql.includes('reviewArchivedAt')&&data.reviewArchivedAt)return false;
+        if(sql.includes('JSON_CONTAINS'))return data.phase!=='cancelled'&&data.attempts.some(a=>a.student.id===Number(p[1]));
+        return true;
+      });
+      return rows(sql.includes(' AS title')?items.map(row=>{
+        const {title,phase}=JSON.parse(row.data);
+        return {id:row.id,title,phase};
+      }):items);
+    }
     if(sql.startsWith('SELECT COUNT(*) AS count FROM live_exam_assets'))return rows([{count:[...assets.values()].filter(a=>a.owner===p[1]).length}]);
     if(sql.startsWith('INSERT INTO live_exam_assets')){assets.set(p[0],{owner:p[2],shared:p[3],mime:p[4],content:p[5]});return rows([]);}
     if(sql.startsWith('SELECT mime,content FROM live_exam_assets')){const a=assets.get(p[0]);return rows(a&&(a.shared||a.owner===p[2]||p[3]===1)?[a]:[]);}
@@ -104,10 +117,36 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   await json(archive,admin,{});
   assert.equal((await json('/history',teacher)).length,0);
   await request('/history/'+exam.id,admin,undefined,404);
-  assert.ok((await json('/',admin)).exam.reviewArchivedAt);
+  assert.equal((await json('/',admin)).exam,null);
   const student=(await json('/',a)).exam;
   assert.equal(student.review[1].answer,answer);
   assert.equal(student.review[1].score,5);
   assert.equal(student.ranking.length,2);
+
+  const input={title:'Đề riêng',studentIds:[a.id],questions:[
+    {kind:'choice',prompt:'3+3',options:['5','6'],correct:1,maxPoints:10,seconds:60}
+  ]};
+  const first=(await json('/start',teacher,input)).exam;
+  const requestId=require('node:crypto').randomUUID();
+  const second=(await json('/start',teacher,{...input,requestId,title:'Đề song song',studentIds:[b.id]})).exam;
+  assert.equal((await json('/start',teacher,{...input,requestId,title:'Đề song song',studentIds:[b.id]})).exam.id,second.id);
+  assert.notEqual(first.id,second.id);
+  assert.ok(!(await json('/',a)).exams.some(item=>item.id===second.id));
+  const denied=await json('/?examId='+second.id,a);
+  assert.notEqual(denied.exam?.id,second.id);
+  await request('/'+second.id+'/action',a,{action:'startAttempt'},403);
+  await request('/'+second.id+'/action',teacher,{action:'grantStudents',studentIds:[outsider.id]},400);
+  await json('/'+second.id+'/action',teacher,{action:'grantStudents',studentIds:[a.id]});
+  await json('/'+second.id+'/action',teacher,{action:'grantStudents',studentIds:[a.id]});
+  const menu=await json('/?examId='+second.id,a);
+  assert.equal(menu.exam.id,second.id);
+  assert.ok(menu.exams.some(item=>item.id===first.id));
+  assert.equal(menu.exam.waitingToStart,true);
+  assert.equal(menu.exam.question,null);
+  const started=(await json('/'+second.id+'/action',a,{action:'startAttempt'})).exam;
+  assert.equal(started.question.prompt,'3+3');
+  assert.equal(started.question.correct,undefined);
+  assert.equal((await json('/'+second.id+'/action',a,{action:'startAttempt'})).exam.deadline,started.deadline);
+  assert.equal((await json('/?examId='+first.id,a)).exam.waitingToStart,true);
 
 });

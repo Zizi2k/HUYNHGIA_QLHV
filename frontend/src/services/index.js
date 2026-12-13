@@ -10,6 +10,7 @@ export const authService = {
 export const userService = {
   getAll: (classId) => api.get('/users', { params: classId ? { class_id: classId } : {} }),
   getProfile: (id) => api.get(`/users/${id}/profile`),
+  deleteBulk: (ids) => api.post('/users/bulk-delete', { ids }),
   updateManagedProfile: (id, formData) => api.put(`/users/${id}/profile`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   }),
@@ -201,6 +202,8 @@ export const tuitionService = {
   createProfile: (data) => api.post('/tuition/profiles', data),
   updateProfile: (id, data) => api.put(`/tuition/profiles/${id}`, data),
   deleteProfile: (id) => api.delete(`/tuition/profiles/${id}`),
+  archiveProfiles: (ids) => api.post('/tuition/profiles/archive', { ids }),
+  getArchivedProfiles: (before) => api.get('/tuition/profiles/archived', { params: { before } }),
   importProfiles: (formData) => api.post('/tuition/profiles/import', formData),
   downloadImportTemplate: () => api.get('/tuition/profiles/import-template', { responseType: 'blob' }),
   importPayments: (formData) => api.post('/tuition/payments/import', formData),

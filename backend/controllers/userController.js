@@ -318,52 +318,55 @@ const updateUser = async (req, res) => {
   }
 };
 
-const deleteUser = async (req, res) => {
-  const conn = await pool.getConnection();
-  try {
-    const [users] = await conn.query(
-      'SELECT id, fullname, role, code, admin_scope FROM users WHERE id = ?',
-      [req.params.id]
-    );
-    if (users.length === 0) {
-      return res.status(404).json({ message: 'Không tìm thấy người dùng' });
-    }
-    if (users[0].role === 'admin' && !isSuperAdmin(req.user)) {
-      return res.status(403).json({ message: 'Chỉ admin tối cao mới được xóa tài khoản quản trị' });
-    }
-
-    const scopeError = validateScopedUserManagement(req, { targetUser: users[0] });
-    if (scopeError) {
-      return res.status(403).json({ message: scopeError });
-    }
-
-    if (Number(req.params.id) === Number(req.user.id)) {
-      return res.status(400).json({ message: 'Không thể xóa tài khoản của chính bạn' });
-    }
-
-    await conn.beginTransaction();
-    const { snapshotFeeDebtBeforeUserDelete } = require('../utils/feeDebt');
-    if (users[0].role === 'student') {
-      await snapshotFeeDebtBeforeUserDelete(conn, users[0].id, req.user.id);
-    }
-    await conn.query('DELETE FROM users WHERE id = ?', [req.params.id]);
-    await conn.commit();
-
-    await logAction({
-      actorId: req.user.id,
-      action: 'delete',
-      resourceType: 'user',
-      resourceId: users[0].id,
-      resourceLabel: users[0].fullname,
-    });
-    res.json({ message: 'Xóa thành công' });
-  } catch (err) {
-    await conn.rollback();
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
-  } finally {
-    conn.release();
+async function deleteUsers(req, res, ids) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
+      ids.some((id) => !Number.isSafeInteger(id) || id < 1)) {
+    return res.status(400).json({ message: 'Chọn từ 1 đến 100 tài khoản hợp lệ.' });
   }
-};
+  const selected = [...new Set(ids)].sort((a, b) => a - b);
+  if (selected.includes(Number(req.user.id))) {
+    return res.status(400).json({ message: 'Không thể xóa tài khoản của chính bạn.' });
+  }
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
+    const [users] = await conn.query(
+      'SELECT id, fullname, role, code, admin_scope FROM users WHERE id IN (?) ORDER BY id FOR UPDATE', [selected],
+    );
+    if (users.length !== selected.length) {
+      return res.status(404).json({ message: 'Có tài khoản không còn tồn tại. Vui lòng tải lại danh sách.' });
+    }
+    for (const target of users) {
+      if (target.role === 'admin' && !isSuperAdmin(req.user)) {
+        return res.status(403).json({ message: 'Chỉ admin tối cao mới được xóa tài khoản quản trị.' });
+      }
+      const scopeError = validateScopedUserManagement(req, { targetUser: target });
+      if (scopeError) return res.status(403).json({ message: scopeError });
+    }
+    const { snapshotFeeDebtBeforeUserDelete } = require('../utils/feeDebt');
+    for (const target of users) {
+      if (target.role === 'student') await snapshotFeeDebtBeforeUserDelete(conn, target.id, req.user.id);
+      await logAction({
+        conn, actorId: req.user.id, action: 'delete', resourceType: 'user',
+        resourceId: target.id, resourceLabel: target.fullname,
+      });
+    }
+    await conn.query('DELETE FROM users WHERE id IN (?)', [selected]);
+    await conn.commit();
+    return res.json({ count: users.length, message: `Đã xóa ${users.length} tài khoản.` });
+  } catch (err) {
+    console.error('Delete users:', err.message);
+    return res.status(500).json({ message: 'Không thể xóa tài khoản đã chọn. Không có thay đổi nào được lưu.' });
+  } finally {
+    if (conn) {
+      try { await conn.rollback(); } finally { conn.release(); }
+    }
+  }
+}
+
+const deleteUser = (req, res) => deleteUsers(req, res, [Number(req.params.id)]);
+const deleteUsersBulk = (req, res) => deleteUsers(req, res, req.body?.ids);
 
 const uploadUserAvatar = async (req, res) => {
   try {
@@ -597,5 +600,6 @@ module.exports = {
   createUser,
   updateUser,
   deleteUser,
+  deleteUsersBulk,
   uploadUserAvatar,
 };

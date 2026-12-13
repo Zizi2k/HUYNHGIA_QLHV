@@ -23,6 +23,58 @@ function Clock({remaining,seconds}) {
   </div>;
 }
 
+const examPhaseLabel = {
+  scheduled: 'Hẹn giờ', open: 'Đang mở', grading: 'Đang chấm',
+  published: 'Đã công bố', cancelled: 'Đã hủy',
+};
+
+function StudentExamPicker({ base, selected, onChange, excluded = [], disabled }) {
+  const [students, setStudents] = useState(null);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError('');
+    api.get(base + '/students', { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setStudents(data); })
+      .catch((err) => { if (!controller.signal.aborted) setError(errorText(err)); });
+    return () => controller.abort();
+  }, [base, retry]);
+  if (error) return <Alert variant="warning">{error} <Button variant="link" onClick={() => setRetry(retry + 1)}>Thử lại</Button></Alert>;
+  if (!students) return <p role="status">Đang tải học viên…</p>;
+  const available = students.filter(({ id }) => !excluded.includes(Number(id)));
+  return <fieldset disabled={disabled} className="border rounded p-2">
+    <legend className="float-none w-auto px-1 fs-6">Học viên được làm bài ({selected.length})</legend>
+    {!available.length && <p className="text-muted mb-0">Không còn học viên để chọn.</p>}
+    <div style={{ maxHeight: 210, overflowY: 'auto' }}>
+      {available.map(({ id, fullname }) => {
+        const key = Number(id);
+        return <label className="d-flex gap-2 align-items-center py-1" key={key}>
+          <input className="form-check-input mt-0" type="checkbox" checked={selected.includes(key)}
+            onChange={(event) => onChange(event.target.checked ? [...selected, key] : selected.filter((item) => item !== key))} />
+          {fullname}
+        </label>;
+      })}
+    </div>
+  </fieldset>;
+}
+
+function GrantExamStudents({ base, exam, busy, onClose, onGrant }) {
+  const [selected, setSelected] = useState([]);
+  return <Modal show onHide={busy ? undefined : onClose}>
+    <Modal.Header closeButton={!busy}><Modal.Title>Cấp quyền làm bài</Modal.Title></Modal.Header>
+    <Modal.Body>
+      <p>Đề: <strong>{exam.title}</strong></p>
+      <StudentExamPicker base={base} selected={selected} onChange={setSelected} disabled={busy}
+        excluded={exam.attempts.map(({ student }) => Number(student.id))} />
+    </Modal.Body>
+    <Modal.Footer>
+      <Button variant="secondary" disabled={busy} onClick={onClose}>Hủy</Button>
+      <Button disabled={busy || !selected.length} onClick={() => onGrant(selected)}>Cấp quyền</Button>
+    </Modal.Footer>
+  </Modal>;
+}
+
 function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) {
   const [title,setTitle]=useState(appendTo?.title || 'Kiểm tra trực tuyến');
   const [questions,setQuestions]=useState([question(appendTo?'essay':'choice')]);
@@ -33,6 +85,8 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
   const [imageUploading,setImageUploading]=useState(false);
   const [active,setActive]=useState(0);
   const [startMode,setStartMode]=useState('now');
+  const [audience, setAudience] = useState('class');
+  const [studentIds, setStudentIds] = useState([]);
   const [timing,setTiming]=useState('perQuestion');
   const [minutes,setMinutes]=useState('45');
   const shared=timing==='shared';
@@ -114,6 +168,14 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
       {error&&<Alert variant="danger">{error}</Alert>}
       <Form.Label>Tên đề kiểm tra</Form.Label>
       <Form.Control className="mb-3" readOnly={Boolean(appendTo)} maxLength={150} value={title} onChange={e=>setTitle(e.target.value)}/>
+      {!appendTo && <div className="border rounded p-3 mb-3">
+        <Form.Label htmlFor="exam-audience">Đối tượng làm bài</Form.Label>
+        <Form.Select id="exam-audience" className="mb-2" value={audience} onChange={(event) => setAudience(event.target.value)}>
+          <option value="class">Tất cả học viên trong lớp</option>
+          <option value="selected">Chỉ học viên được chọn</option>
+        </Form.Select>
+        {audience === 'selected' && <StudentExamPicker base={base} selected={studentIds} onChange={setStudentIds} disabled={busy} />}
+      </div>}
       {!appendTo&&<div className="border rounded p-3 mb-3">
         <Form.Label className="fw-semibold">Thời gian mở đề</Form.Label>
         <Form.Select value={startMode} onChange={e=>setStartMode(e.target.value)} aria-label="Thời gian mở đề">
@@ -213,12 +275,12 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
     </fieldset></Modal.Body>
     <Modal.Footer>
       <Button variant="secondary" onClick={onClose} disabled={busy||importing||imageUploading}>Hủy</Button>
-      <Button disabled={busy||importing||imageUploading||!valid||!validTotal||!title.trim()||!validSchedule||!validDuration} onClick={async()=>{
-        if(!window.confirm(appendTo?'Bổ sung tự luận vào đề đang mở? Học viên đã hoàn thành sẽ nhận thêm thời gian cho phần mới.':startMode==='later'?'Hẹn giờ mở đề lúc '+vnDateTime(scheduledAt)+'?':shared?'Mở đề chung '+minutes+' phút cho cả lớp?':'Mở đề ngay cho cả lớp? Trắc nghiệm được làm trước, sau đó đến tự luận.'))return;
+      <Button disabled={busy||importing||imageUploading||!valid||!validTotal||!title.trim()||!validSchedule||!validDuration||(!appendTo&&audience==='selected'&&!studentIds.length)} onClick={async()=>{
+        if(!window.confirm(appendTo?'Bổ sung tự luận vào đề đang mở? Học viên đã hoàn thành sẽ nhận thêm thời gian cho phần mới.':startMode==='later'?'Hẹn giờ mở đề lúc '+vnDateTime(scheduledAt)+'?':'Mở đề ngay cho '+(audience==='class'?'cả lớp':studentIds.length+' học viên đã chọn')+'?'))return;
         setError('');
-        try{await onStart({title,requestId,scheduledAt,timing,totalSeconds:shared?Number(minutes)*60:null,questions:questions.map(q=>({...q,seconds:shared?60:Number(q.seconds),maxPoints:Number(q.maxPoints)}))});}
+        try{await onStart({title,requestId,scheduledAt,timing,...(!appendTo&&audience==='selected'?{studentIds}:{}),totalSeconds:shared?Number(minutes)*60:null,questions:questions.map(q=>({...q,seconds:shared?60:Number(q.seconds),maxPoints:Number(q.maxPoints)}))});}
         catch(err){setError(errorText(err));}
-      }}>{appendTo?'Lưu và giao phần tự luận':startMode==='later'?'Lưu lịch mở đề':'Mở đề cho cả lớp'}</Button>
+      }}>{appendTo?'Lưu và giao phần tự luận':startMode==='later'?'Lưu lịch mở đề':'Mở đề'}</Button>
     </Modal.Footer>
   </Modal>;
 }
@@ -438,23 +500,28 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
   const {user}=useAuth();
   const [state,setState]=useState(null),[builder,setBuilder]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[clock,setClock]=useState(Date.now()),[history,setHistory]=useState(null),[connectionError,setConnectionError]=useState('');
   const [newSchedule,setNewSchedule]=useState('');
+  const [selectedExamId, setSelectedExamId] = useState('');
+  const [granting, setGranting] = useState(false);
   const [past,setPast]=useState(null),[pastId,setPastId]=useState('');
   const [historyBusy,setHistoryBusy]=useState(false);
   const [archivedIds,setArchivedIds]=useState([]);
   const historyRequest=useRef(0);
   const locked=useRef(false),generation=useRef(0);
-  const exam=state?.exam, q=exam?.question;
-  function receive(data){const now=Date.now();setClock(now);setState({...data,offset:data.serverNow-now});setConnectionError('');}
+  const exam=selectedExamId && state?.exam?.id !== selectedExamId ? null : state?.exam;
+  const q=exam?.question;
+  const exams=state?.exams || [];
+  const availableExamIds = exams.map((item) => item.id);
+  function receive(data){const now=Date.now();setClock(now);setState(previous=>({...data,exams:data.exams ?? previous?.exams ?? [],offset:data.serverNow-now}));setConnectionError('');}
   useEffect(()=>{
     let timer;const controller=new AbortController();
     async function poll(){
       const rev=generation.current;
-      try{if(!locked.current){const {data}=await api.get(base,{signal:controller.signal,timeout:10000});if(!controller.signal.aborted&&rev===generation.current&&!locked.current){receive(data);}}}
+      try{if(!locked.current){const {data}=await api.get(base,{params:selectedExamId?{examId:selectedExamId}:{},signal:controller.signal,timeout:10000});if(!controller.signal.aborted&&rev===generation.current&&!locked.current){receive(data);if(data.exam?.id!==selectedExamId)setSelectedExamId(data.exam?.id||'');}}}
       catch(err){if(!controller.signal.aborted)setConnectionError(errorText(err));}
       finally{if(!controller.signal.aborted)timer=setTimeout(poll,active?2500:8000);}
     }
     void poll();return()=>{controller.abort();clearTimeout(timer);};
-  },[base,active]);
+  },[base,active,selectedExamId]);
   useEffect(()=>{if(!active||!['open','scheduled'].includes(exam?.phase))return;const timer=setInterval(()=>setClock(Date.now()),250);return()=>clearInterval(timer);},[active,exam?.phase]);
   async function post(path,payload){
     if(locked.current)throw Error('Đang xử lý');
@@ -484,25 +551,48 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
     if(state?.manage||!exam?.completed)return;
     for(const item of exam.completed)if(item.submitted){try{localStorage.removeItem('live-exam-draft:'+userId+':'+classId+':'+exam.id+':'+item.id);}catch{/* unavailable */}}
   },[exam,userId,classId,state?.manage]);
-  if(!active)return state?.exam&&!state.manage&&(state.exam.question||state.exam.questions?.length||['scheduled','grading','published'].includes(state.exam.phase))?<Alert variant="info" className="d-flex align-items-center justify-content-between gap-2">
+  if(!active)return state?.exam&&!state.manage&&(state.exam.waitingToStart||state.exam.question||state.exam.questions?.length||['scheduled','grading','published'].includes(state.exam.phase))?<Alert variant="info" className="d-flex align-items-center justify-content-between gap-2">
     <span>{state.exam.phase==='scheduled'?'Đề hẹn giờ: ':['grading','published'].includes(state.exam.phase)?'Đề đã kết thúc: ':'Đề kiểm tra trực tuyến đang mở: '}<strong>{state.exam.title}</strong>{state.exam.phase==='scheduled'&&' · '+vnDateTime(state.exam.startedAt)}</span>
     <Button size="sm" onClick={onOpen}>{state.exam.phase==='scheduled'?'Xem lịch thi':['grading','published'].includes(state.exam.phase)?'Xem đáp án':'Vào làm bài'}</Button>
   </Alert>:null;
   if(!state)return <p className="small text-body-secondary">{connectionError||error||'Đang tải đề kiểm tra…'}</p>;
-  if(!state.manage&&!exam)return null;
+  if(!state.manage&&!exam&&!exams.length)return null;
   return <Card className="live-exam-card mb-3">
     <Card.Body>
       <div className="live-exam-header"><div><h2 className="h4 mb-1">Kiểm tra trực tuyến</h2><p className="mb-0">{exam?.title||'Trắc nghiệm và tự luận'}</p></div>
-        {state.manage&&(!exam||['published','cancelled'].includes(exam.phase))&&<Button onClick={()=>setBuilder('new')}><i className="bi bi-plus-circle me-2"/>Tạo đề kiểm tra trực tuyến</Button>}
+        {state.manage&&<Button disabled={busy} onClick={()=>setBuilder('new')}><i className="bi bi-plus-circle me-2"/>Tạo đề kiểm tra trực tuyến</Button>}
         {state.manage&&['open','scheduled'].includes(exam?.phase)&&exam.timing!=='shared'&&exam.questions.length<100&&exam.questions.reduce((sum,q)=>sum+Math.round(q.maxPoints*100),0)<1000&&<Button onClick={()=>setBuilder(exam.id)} disabled={busy}>
           <i className="bi bi-plus-circle me-2"/>Bổ sung phần tự luận
         </Button>}
       </div>
+      {(exams.length > 0 || exam) && <Form.Group className="my-3" controlId="live-exam-selection">
+        <Form.Label>{state.manage ? 'Chọn đề để quản lý' : 'Chọn bài kiểm tra được giao'}</Form.Label>
+        <Form.Select disabled={busy || Boolean(builder) || granting} value={selectedExamId || exam?.id || ''}
+          onChange={(event) => {
+            setSelectedExamId(event.target.value);
+            setNewSchedule('');
+            setError('');
+          }}>
+          {!exam && !selectedExamId && <option value="" disabled>Chọn đề</option>}
+          {selectedExamId && !exam && !availableExamIds.includes(selectedExamId) && <option value={selectedExamId}>Đang tải đề…</option>}
+          {exam && !exams.some((item) => item.id === exam.id) && <option value={exam.id}>{exam.title}</option>}
+          {exams.map((item) => <option key={item.id} value={item.id}>{item.title} · {examPhaseLabel[item.phase] || item.phase}</option>)}
+        </Form.Select>
+        {!exam && selectedExamId && <small className="text-muted">Đang tải đề đã chọn…</small>}
+      </Form.Group>}
+      {state.manage && ['scheduled', 'open'].includes(exam?.phase) &&
+        <Button size="sm" variant="outline-primary" disabled={busy} onClick={() => setGranting(true)}>Cấp quyền cho học viên</Button>}
+      {granting && exam && <GrantExamStudents base={base} exam={exam} busy={busy}
+        onClose={() => setGranting(false)}
+        onGrant={async (studentIds) => {
+          try { await act('grantStudents', { studentIds }); setGranting(false); }
+          catch { setGranting(false); }
+        }} />}
       {connectionError&&<Alert variant="warning">{connectionError} Đang kết nối lại…</Alert>}
       {error&&<Alert variant="warning" dismissible onClose={()=>setError('')}>{error}</Alert>}
       {builder&&<ExamBuilder base={base} Document={Document} Editor={Editor} busy={busy}
         appendTo={builder==='new'?null:exam} onClose={()=>setBuilder(false)}
-        onStart={async payload=>{if(builder!=='new')await post('/'+builder+'/action',{action:'appendEssays',...payload});else await post('/start',payload);setBuilder(false);}}/>}
+        onStart={async payload=>{if(builder!=='new')await post('/'+builder+'/action',{action:'appendEssays',...payload});else {const data=await post('/start',payload);setSelectedExamId(data.exam.id);}setBuilder(false);}}/>}
       {exam?.phase==='scheduled'&&<Alert variant="info" className="mt-3">
         <h3 className="h6">Đã hẹn giờ mở đề</h3>
         <p className="mb-2">Bắt đầu: <strong>{vnDateTime(exam.startedAt)}</strong> (giờ Việt Nam). Đề tự mở khi đến giờ.</p>
@@ -520,13 +610,13 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
           <Badge bg="success">{exam.attempts.filter(a=>a.index===exam.questions.length).length}/{exam.attempts.length} hoàn thành</Badge>
           <Badge bg="secondary">{exam.phase==='scheduled'?'Chờ đến giờ':exam.phase==='open'?'Đang làm bài':'Đang chấm điểm'}</Badge>
         </div>
-        <Table responsive size="sm"><thead><tr><th>Học viên</th><th>Tiến độ</th><th>Phần đang làm</th><th>Còn lại</th><th>Trắc nghiệm</th><th>Chờ chấm</th></tr></thead><tbody>{exam.attempts.map(a=><tr key={a.student.id}><td>{a.student.fullname}</td><td>{exam.timing==='shared'&&a.deadline!=null?Object.values(a.drafts||{}).filter(x=>x.answer!=null&&x.answer!=='').length:a.index}/{exam.questions.length}</td><td>{exam.timing==='shared'&&a.deadline!=null?'Tự do chuyển câu':exam.questions[a.index]?.kind==='essay'?'Tự luận':exam.questions[a.index]?'Trắc nghiệm':'Hoàn thành'}</td><td>{a.deadline==null?'—':Math.max(0,Math.ceil((a.deadline-clock-(state.offset||0))/1000))+' giây'}</td><td>{number(a.answers.reduce((s,r,i)=>s+(exam.questions[i].kind==='choice'?(r.score||0):0),0))}</td><td>{a.answers.filter(r=>r.score==null).length}</td></tr>)}</tbody></Table>
+        <Table responsive size="sm"><thead><tr><th>Học viên</th><th>Tiến độ</th><th>Phần đang làm</th><th>Còn lại</th><th>Trắc nghiệm</th><th>Chờ chấm</th></tr></thead><tbody>{exam.attempts.map(a=><tr key={a.student.id}><td>{a.student.fullname}</td><td>{exam.timing==='shared'&&a.deadline!=null?Object.values(a.drafts||{}).filter(x=>x.answer!=null&&x.answer!=='').length:a.index}/{exam.questions.length}</td><td>{exam.timing==='shared'&&a.deadline!=null?'Tự do chuyển câu':a.waitingToStart&&a.index===0?'Chưa bắt đầu':exam.questions[a.index]?.kind==='essay'?'Tự luận':exam.questions[a.index]?'Trắc nghiệm':'Hoàn thành'}</td><td>{a.deadline==null?'—':Math.max(0,Math.ceil((a.deadline-clock-(state.offset||0))/1000))+' giây'}</td><td>{number(a.answers.reduce((s,r,i)=>s+(exam.questions[i].kind==='choice'?(r.score||0):0),0))}</td><td>{a.answers.filter(r=>r.score==null).length}</td></tr>)}</tbody></Table>
         {exam.phase==='open'&&<Button variant="outline-danger" disabled={busy} onClick={()=>{if(window.confirm('Kết thúc đề cho tất cả học viên? Bản nháp đã lưu của đề thời gian chung sẽ được tự nộp; câu trống tính 0 điểm.'))void safeAct('close');}}>Kết thúc đề</Button>}
         {exam.questions.some(q=>q.kind==='essay')&&<EssayGradingPanel key={exam.id}
           exam={exam} busy={busy} Document={Document} grade={(studentId,questionId,score)=>safeAct('grade',{studentId,questionId,score})}/>}
         {exam.phase==='grading'&&<Button disabled={busy||exam.attempts.some(a=>a.answers.some(r=>r.score==null))} onClick={()=>void safeAct('publish')}>Công bố điểm tổng và xếp hạng</Button>}
       </>}
-      {!state.manage&&exam&&['open','grading'].includes(exam.phase)&&(exam.timing==='shared'&&exam.questions?.length?<SharedExamAnswer key={exam.id} exam={exam} base={base} classId={classId} userId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submitAll={updates=>act('submitAll',{updates})}/>:q?<div className="live-exam-taking">
+      {!state.manage&&exam&&['open','grading'].includes(exam.phase)&&(exam.waitingToStart ? <Alert variant="info" className="mt-3"><p>Thời gian từng câu bắt đầu khi bạn vào làm bài.</p><Button disabled={busy} onClick={()=>void safeAct('startAttempt')}>Bắt đầu làm bài</Button></Alert> : exam.timing==='shared'&&exam.questions?.length?<SharedExamAnswer key={exam.id} exam={exam} base={base} classId={classId} userId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submitAll={updates=>act('submitAll',{updates})}/>:q?<div className="live-exam-taking">
         <div className="d-flex flex-wrap align-items-center justify-content-between gap-3"><div><Badge bg="primary">Câu {exam.index+1}/{exam.count}</Badge> <Badge bg="secondary">{q.kind==='choice'?'Phần I · Trắc nghiệm':'Phần II · Tự luận'} · {q.maxPoints} điểm</Badge></div><Clock remaining={remaining} seconds={q.seconds}/></div>
         <Answer key={exam.id+q.id} q={q} examId={exam.id} classId={classId} studentId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submit={answer=>act('submit',{questionId:q.id,answer})}/>
       </div>:<Alert variant="success" className="mt-3">Đã kết thúc lượt làm bài. Vui lòng chờ giáo viên công bố điểm.</Alert>)}
