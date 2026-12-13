@@ -2360,6 +2360,20 @@ a {
   display: none;
 }
 
+.attendance-pdf-preview {
+  display: block;
+  width: 100%;
+  height: min(66dvh, 780px);
+  min-height: 280px;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.attendance-detail-modal.is-expanded .attendance-pdf-preview {
+  height: 100%;
+}
+
 .attendance-detail-body {
   padding: 0.25rem 1.4rem 0.5rem;
 }

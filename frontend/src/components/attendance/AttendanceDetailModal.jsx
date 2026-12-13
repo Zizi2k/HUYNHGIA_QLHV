@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Modal, Button, Alert } from 'react-bootstrap';
+import { Modal, Button, Alert, Spinner } from 'react-bootstrap';
 import { useAuth } from '../../context/AuthContext';
 import { attendanceService } from '../../services';
 import { getAttendanceStatusLabel } from '../../constants/attendanceStatus';
@@ -54,33 +54,50 @@ function exportDetailList(detail) {
 export default function AttendanceDetailModal({ show, onHide, detail }) {
   const { user } = useAuth();
   const canExportPdf = ['admin', 'teacher'].includes(user?.role);
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState('');
-  async function downloadPdf() {
-    setExporting(true);
-    setExportError('');
-    try {
-      const { data } = await attendanceService.exportDetailPdf(detail.id);
-      const url = URL.createObjectURL(data);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `chi-tiet-diem-danh-${formatSessionDate(detail.session_date).replace(/\//g, '-')}.pdf`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      setExportError('Không thể xuất PDF chi tiết điểm danh.');
-    } finally {
-      setExporting(false);
-    }
-  }
   const [expanded, setExpanded] = useState(false);
+  const [view, setView] = useState('pdf');
+  const [preview, setPreview] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const sessionId = detail?.id;
+  const activePreview = preview?.sessionId === sessionId ? preview : null;
+  const showPdf = canExportPdf && view === 'pdf' && !!sessionId;
 
   useEffect(() => {
     if (!show) {
       setExpanded(false);
-      setExportError('');
+      setView('pdf');
     }
   }, [show]);
+
+  useEffect(() => {
+    if (!show || !canExportPdf || !sessionId) return;
+    const controller = new AbortController();
+    let objectUrl;
+    setPreview(null);
+
+    attendanceService.exportDetailPdf(sessionId, controller.signal)
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(data);
+        setPreview({ sessionId, url: objectUrl });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPreview({ sessionId, failed: true });
+      });
+
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [show, canExportPdf, sessionId, attempt]);
+
+  function downloadPdf() {
+    if (!activePreview?.url) return;
+    const link = document.createElement('a');
+    link.href = activePreview.url;
+    link.download = `chi-tiet-diem-danh-${formatSessionDate(detail.session_date).replace(/\//g, '-')}.pdf`;
+    link.click();
+  }
 
   return (
     <Modal
@@ -121,8 +138,27 @@ export default function AttendanceDetailModal({ show, onHide, detail }) {
       </Modal.Header>
 
       <Modal.Body className="attendance-detail-body">
-        {exportError && <Alert variant="danger">{exportError}</Alert>}
-        {detail && (
+        {showPdf && (
+          activePreview?.url ? (
+            <iframe
+              title="Bản xem trước PDF chi tiết điểm danh"
+              src={activePreview.url}
+              className="attendance-pdf-preview"
+            />
+          ) : activePreview?.failed ? (
+            <Alert variant="warning" className="m-3">
+              Không tải được bản xem trước PDF.
+              <Button variant="link" size="sm" onClick={() => setAttempt((value) => value + 1)}>
+                Thử lại
+              </Button>
+            </Alert>
+          ) : (
+            <div className="d-flex align-items-center justify-content-center gap-2 p-5" role="status">
+              <Spinner animation="border" size="sm" aria-hidden="true" /> Đang tải bản xem trước…
+            </div>
+          )
+        )}
+        {detail && !showPdf && (
           <>
             <div className="attendance-detail-meta">
               <div className="attendance-detail-meta-card">
@@ -208,9 +244,14 @@ export default function AttendanceDetailModal({ show, onHide, detail }) {
       {detail && (
         <Modal.Footer className="attendance-detail-footer">
           {canExportPdf && (
-            <Button onClick={downloadPdf} disabled={exporting || !detail.records?.length}>
-              {exporting ? 'Đang xuất PDF…' : 'Xuất PDF theo mẫu'}
-            </Button>
+            <>
+              <Button variant="outline-primary" onClick={() => setView(showPdf ? 'table' : 'pdf')}>
+                {showPdf ? 'Xem dạng bảng' : 'Xem trước PDF'}
+              </Button>
+              <Button onClick={downloadPdf} disabled={!activePreview?.url}>
+                Tải PDF theo mẫu
+              </Button>
+            </>
           )}
           <Button
             variant="outline-primary"
