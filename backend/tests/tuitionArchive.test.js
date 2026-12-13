@@ -7,8 +7,8 @@ test('archive snapshots scoped tuition profiles and their receipts atomically', 
   const saved = [];
   const queries = [];
   let failInsert = false;
-  const profile = { id: 1, student_code: 'HG001', fullname: 'An', subject: 'computer', class_label: 'Tin học' };
-  const payment = { id: 10, profile_id: 1, amount: 150000 };
+  const profile = { id: 1, student_code: 'HG001', fullname: 'An', subject: 'computer', class_label: 'Tin học', fee_after_discount: 300000 };
+  const payment = { id: 10, profile_id: 1, amount: 150000, payment_type: 'tuition' };
   t.mock.method(pool, 'query', async (sql, params) => {
     if (sql.startsWith('CREATE TABLE')) return [[]];
     assert.match(sql, /UPPER\(a.student_code\) LIKE/);
@@ -28,6 +28,11 @@ test('archive snapshots scoped tuition profiles and their receipts atomically', 
         return [[profile]];
       }
       if (sql.startsWith('SELECT * FROM tuition_payments')) return [[payment]];
+      if (sql.startsWith('SELECT') && !sql.includes('tuition_deleted_profiles')) return [[]];
+      if (sql.startsWith('INSERT INTO fee_debt_records')) {
+        assert.deepEqual(params.slice(9, 13), [150000, 0, 150000, 'tuition_archived']);
+        queries.push('create-debt');
+      }
       if (sql.startsWith('SELECT *')) return [[]];
       if (sql.startsWith('INSERT INTO tuition_deleted_profiles')) {
         if (failInsert) throw new Error('snapshot unavailable');
@@ -59,7 +64,9 @@ test('archive snapshots scoped tuition profiles and their receipts atomically', 
   const success = response();
   await archiveBulk({ user, body: { ids: [1, 1] } }, success);
   assert.equal(success.data.count, 1);
-  assert.deepEqual(saved[0], { profile, payments: [payment], plans: [], cycles: [] });
+  assert.equal(saved[0].debt.total_debt, 150000);
+  assert.deepEqual(saved[0].payments, [payment]);
+  assert.ok(queries.indexOf('create-debt') < queries.indexOf('delete'));
   assert.ok(queries.indexOf('delete') < queries.indexOf('commit'));
   const list = response();
   await listArchived({ user, query: {} }, list);

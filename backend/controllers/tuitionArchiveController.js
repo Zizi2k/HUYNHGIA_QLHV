@@ -1,6 +1,8 @@
 const pool = require('../config/db');
 const { CENTER_TUITION } = require('../utils/tuitionProfileDb');
 const { appendStudentCodeScopeSql } = require('../utils/adminScope');
+const { computeDeletionDebt, upsertFeeDebtRecord, SUBJECT_LABELS } = require('../utils/feeDebt');
+const { sendListExcel, excelDate } = require('../utils/listExcel');
 const { logAction } = require('../utils/auditLog');
 const { ensureSessionTuition } = require('../services/sessionTuition');
 
@@ -50,12 +52,19 @@ async function archive(req, res, ids) {
       const [payments] = await conn.query('SELECT * FROM tuition_payments WHERE profile_id=? FOR UPDATE', [profile.id]);
       const [plans] = await conn.query('SELECT * FROM tuition_session_plans WHERE profile_id=? FOR UPDATE', [profile.id]);
       const [cycles] = await conn.query('SELECT * FROM tuition_cycle_history WHERE profile_id=? FOR UPDATE', [profile.id]);
+      const debt = await computeDeletionDebt(conn, profile, payments);
+      if (debt.total_debt > 0) {
+        await upsertFeeDebtRecord(conn, {
+          userId: profile.user_id, profile, debt, actorId: req.user.id,
+          source: 'tuition_archived', note: 'Xóa hồ sơ học phí khi còn nợ',
+        });
+      }
       await conn.query(
         `INSERT INTO tuition_deleted_profiles
          (profile_id,student_code,fullname,subject,class_label,snapshot,deleted_by)
          VALUES (?,?,?,?,?,?,?)`,
         [profile.id, profile.student_code, profile.fullname, profile.subject, profile.class_label,
-          JSON.stringify({ profile, payments, plans, cycles }), req.user.id],
+          JSON.stringify({ profile, payments, plans, cycles, debt }), req.user.id],
       );
       await logAction({
         conn, actorId: req.user.id, action: 'delete', resourceType: 'tuition_profile',
@@ -97,4 +106,31 @@ async function listArchived(req, res) {
   }
 }
 
-module.exports = { archiveSingle, archiveBulk, listArchived };
+async function exportArchived(req, res) {
+  try {
+    await ensureArchive();
+    const scope = appendStudentCodeScopeSql(req.user, 'a.student_code');
+    const [rows] = await pool.query(
+      `SELECT a.student_code,a.fullname,a.subject,a.class_label,a.deleted_at,u.fullname AS deleted_by_name,
+         JSON_EXTRACT(a.snapshot,'$.debt.total_paid') AS amount_paid,
+         JSON_EXTRACT(a.snapshot,'$.debt.total_debt') AS amount_due
+       FROM tuition_deleted_profiles a LEFT JOIN users u ON u.id=a.deleted_by
+       WHERE 1=1${scope.sql} ORDER BY a.id DESC`, scope.params,
+    );
+    await sendListExcel(res, 'hoc-vien-da-xoa', 'Học viên đã xóa', [
+      ['Mã học viên', 18], ['Họ và tên', 30], ['Môn', 16], ['Lớp', 24],
+      ['Đã đóng lúc xóa (đ)', 21, '#,##0.##'], ['Còn nợ lúc xóa (đ)', 21, '#,##0.##'],
+      ['Ngày xóa', 23], ['Người xóa', 26],
+    ], rows.map((row) => [
+      row.student_code, row.fullname, SUBJECT_LABELS[row.subject] || row.subject, row.class_label,
+      row.amount_paid == null ? null : Number(row.amount_paid),
+      row.amount_due == null ? null : Number(row.amount_due),
+      excelDate(row.deleted_at), row.deleted_by_name,
+    ]));
+  } catch (error) {
+    console.error('Export archived tuition:', error.message);
+    res.status(500).json({ message: 'Không thể xuất danh sách học viên đã xóa.' });
+  }
+}
+
+module.exports = { archiveSingle, archiveBulk, listArchived, exportArchived };

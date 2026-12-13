@@ -1,5 +1,6 @@
 const pool = require('../config/db');
 const { computeDebt } = require('./tuitionHelpers');
+const { applySessionFees, vnMonth } = require('../services/sessionTuition');
 const { PROFILE_SELECT, CENTER_TUITION } = require('./tuitionProfileDb');
 
 const SUBJECT_LABELS = {
@@ -134,35 +135,43 @@ async function syncFeeDebtForDroppedStudents(conn, {
   return created;
 }
 
-async function snapshotFeeDebtBeforeUserDelete(conn, userId, actorId) {
-  const [userRows] = await conn.query(
-    'SELECT id, fullname, code, phone, zalo FROM users WHERE id = ?',
-    [userId],
+async function computeDeletionDebt(conn, profile, payments) {
+  const currentMonth = vnMonth();
+  const [current] = await applySessionFees(conn, [profile], currentMonth);
+  const debt = computeDebt(current, payments);
+  if (!current.session_billing) return debt;
+  const [months] = await conn.query(
+    `SELECT DISTINCT DATE_FORMAT(s.session_date, '%Y-%m') AS month
+     FROM attendance_records r JOIN attendance_sessions s ON s.id=r.session_id
+     WHERE r.student_id=? AND r.status IN ('present','late')
+       AND s.session_date>=CONCAT(?, '-01') AND s.session_date<CONCAT(?, '-01')`,
+    [profile.user_id, current.session_billing.first_month, currentMonth],
   );
-  if (!userRows.length || userRows[0].role !== 'student') return [];
-
-  const user = userRows[0];
-  let items = await getProfilesWithDebtForUser(conn, userId);
-
-  if (!items.length && user.code) {
-    const [profiles] = await conn.query(
-      `${PROFILE_SELECT} WHERE tp.student_code = ?${CENTER_TUITION}`,
-      [user.code],
-    );
-    for (const profile of profiles) {
-      const [payments] = await conn.query(
-        'SELECT * FROM tuition_payments WHERE profile_id = ?',
-        [profile.id],
-      );
-      const debt = computeDebt(profile, payments);
-      if (debt.total_debt > 0) {
-        items.push({ profile, debt });
-      }
-    }
+  for (const { month } of months) {
+    const [period] = await applySessionFees(conn, [profile], month);
+    const historical = computeDebt(period, payments);
+    debt.tuition_debt += historical.tuition_debt;
+    debt.tuition_paid += historical.tuition_paid;
   }
+  debt.total_debt = debt.tuition_debt + debt.book_debt;
+  debt.total_paid = debt.tuition_paid + debt.book_paid;
+  return debt;
+}
 
+async function snapshotFeeDebtBeforeUserDelete(conn, userId, actorId) {
+  const [[user]] = await conn.query('SELECT id, role, code FROM users WHERE id = ?', [userId]);
+  if (user?.role !== 'student') return [];
+  const [profiles] = await conn.query(
+    `${PROFILE_SELECT} WHERE (tp.user_id=? OR (tp.user_id IS NULL AND tp.student_code=?))${CENTER_TUITION}
+     ORDER BY tp.id FOR UPDATE`, [userId, user.code || null],
+  );
   const ids = [];
-  for (const { profile, debt } of items) {
+  for (const profile of profiles) {
+    const [payments] = await conn.query(
+      'SELECT * FROM tuition_payments WHERE profile_id=? FOR UPDATE', [profile.id],
+    );
+    const debt = await computeDeletionDebt(conn, profile, payments);
+    if (debt.total_debt <= 0) continue;
     const id = await upsertFeeDebtRecord(conn, {
       userId,
       profile,
@@ -178,31 +187,11 @@ async function snapshotFeeDebtBeforeUserDelete(conn, userId, actorId) {
   return ids;
 }
 
-async function purgeStudentDataByDebtRecord(conn, record) {
-  const studentCode = record.student_code;
-  const userId = record.user_id;
-
-  const [profiles] = await conn.query(
-    'SELECT id FROM tuition_profiles WHERE student_code = ?',
-    [studentCode],
-  );
-  for (const p of profiles) {
-    await conn.query('DELETE FROM tuition_payments WHERE profile_id = ?', [p.id]);
-    await conn.query('DELETE FROM tuition_profiles WHERE id = ?', [p.id]);
-  }
-
-  await conn.query('DELETE FROM fee_debt_records WHERE student_code = ?', [studentCode]);
-
-  if (userId) {
-    await conn.query('DELETE FROM users WHERE id = ?', [userId]);
-  }
-}
-
 module.exports = {
   SUBJECT_LABELS,
   getProfilesWithDebtForUser,
   upsertFeeDebtRecord,
   syncFeeDebtForDroppedStudents,
   snapshotFeeDebtBeforeUserDelete,
-  purgeStudentDataByDebtRecord,
+  computeDeletionDebt,
 };

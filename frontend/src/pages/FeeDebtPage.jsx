@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Badge, Spinner, Alert } from 'react-bootstrap';
+import { downloadExcel } from '../utils/downloadExcel';
 import { feeDebtService } from '../services';
 import PageHeader from '../components/layout/PageHeader';
 import DataTable, { DataTableEmpty } from '../components/common/DataTable';
@@ -8,11 +9,17 @@ function formatMoney(value) {
   return Number(value || 0).toLocaleString('vi-VN');
 }
 
+const sources = {
+  attendance_dropped: 'Nghỉ luôn',
+  tuition_archived: 'Xóa hồ sơ học phí',
+  user_deleted: 'Xóa tài khoản',
+};
+
 export default function FeeDebtPage() {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [deletingId, setDeletingId] = useState(null);
+  const [settlingId, setSettlingId] = useState(null);
 
   const load = () => {
     setLoading(true);
@@ -27,18 +34,31 @@ export default function FeeDebtPage() {
 
   useEffect(() => { load(); }, []);
 
-  const handleDelete = async (record) => {
-    const msg = `Xóa hồ sơ nợ phí của "${record.fullname}"?\n\nToàn bộ dữ liệu học viên (tài khoản, học phí, thanh toán) sẽ bị xóa vĩnh viễn.`;
+  const [exporting, setExporting] = useState(false);
+  const exportRows = async () => {
+    setExporting(true);
+    setError('');
+    try {
+      await downloadExcel(feeDebtService.exportExcel, 'danh-sach-no-phi.xlsx');
+    } catch {
+      setError('Không thể xuất danh sách nợ phí.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleSettle = async (record) => {
+    const msg = `Xác nhận "${record.fullname}" đã đóng đủ ${formatMoney(record.total_debt)} đ và bỏ khoản này khỏi danh sách nợ phí?`;
     if (!window.confirm(msg)) return;
 
-    setDeletingId(record.id);
+    setSettlingId(record.id);
     try {
-      await feeDebtService.delete(record.id, { confirm_purge: true });
+      await feeDebtService.settle(record.id);
       load();
     } catch (err) {
-      alert(err.response?.data?.message || 'Không thể xóa hồ sơ nợ phí');
+      setError(err.response?.data?.message || 'Không thể cập nhật khoản nợ phí.');
     } finally {
-      setDeletingId(null);
+      setSettlingId(null);
     }
   };
 
@@ -47,7 +67,7 @@ export default function FeeDebtPage() {
       <PageHeader
         icon="bi-exclamation-triangle"
         title="Nợ phí"
-        subtitle="Học viên nghỉ luôn hoặc bị xóa tài khoản nhưng còn nợ học phí / sách"
+        subtitle="Học viên nghỉ luôn hoặc đã xóa hồ sơ mà còn nợ học phí hoặc tiền sách"
       />
 
       {error && <Alert variant="danger">{error}</Alert>}
@@ -56,9 +76,13 @@ export default function FeeDebtPage() {
         <i className="bi bi-info-circle-fill" />
         <div>
           Hồ sơ được tạo tự động khi điểm danh <strong>Nghỉ luôn</strong> và còn nợ, hoặc khi admin xóa học viên còn nợ.
-          Xóa tại đây sẽ xóa toàn bộ dữ liệu học viên liên quan.
+          Chọn <strong>Đã đóng đủ</strong> sau khi đối chiếu khoản thu thực tế. Thao tác chỉ bỏ khoản khỏi danh sách nợ.
         </div>
       </div>
+
+      <Button className="mb-3" variant="outline-primary" disabled={exporting} onClick={exportRows}>
+        {exporting ? 'Đang xuất…' : 'Xuất Excel'}
+      </Button>
 
       <DataTable
         title="Danh sách nợ phí"
@@ -102,7 +126,7 @@ export default function FeeDebtPage() {
               <td className="fw-bold text-danger">{formatMoney(r.total_debt)}</td>
               <td>
                 <Badge bg={r.source === 'attendance_dropped' ? 'warning' : 'secondary'} text="dark">
-                  {r.source === 'attendance_dropped' ? 'Nghỉ luôn' : 'Xóa tài khoản'}
+                  {sources[r.source] || r.source || '—'}
                 </Badge>
               </td>
               <td>
@@ -112,12 +136,12 @@ export default function FeeDebtPage() {
               </td>
               <td>
                 <Button
-                  variant="outline-danger"
+                  variant="outline-success"
                   size="sm"
-                  disabled={deletingId === r.id}
-                  onClick={() => handleDelete(r)}
+                  disabled={settlingId === r.id}
+                  onClick={() => handleSettle(r)}
                 >
-                  {deletingId === r.id ? <Spinner size="sm" /> : 'Xóa hồ sơ'}
+                  {settlingId === r.id ? <Spinner size="sm" /> : 'Đã đóng đủ'}
                 </Button>
               </td>
             </tr>
