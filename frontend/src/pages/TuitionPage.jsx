@@ -1,3 +1,4 @@
+import { useBranding } from '../context/BrandingContext';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Tab, Row, Col, Form, Button, Spinner, Alert, Badge,
@@ -30,6 +31,7 @@ import { CODE_PREFIX_OPTIONS } from '../components/students/studentConstants';
 import { isScopedUser, lockedCodePrefix, scopeLabel } from '../utils/adminScope';
 
 export default function TuitionPage() {
+  const studio = useBranding().systemAppearance.dashboard === 'studio';
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('list');
 
@@ -252,11 +254,22 @@ export default function TuitionPage() {
     <div className="page-container module-page">
       <PageHeader
         icon="bi-cash-coin"
-        title="Quản lý học phí"
+        title={studio ? 'Thu chi & học phí' : 'Quản lý học phí'}
         subtitle="Theo dõi học phí, mức giảm giá và báo cáo thu theo tháng."
       />
 
-      <Link className="btn btn-outline-primary mb-3" to="/tuition-receipts">Phiếu thu học phí</Link>
+      <Link className={`btn ${studio ? 'btn-primary' : 'btn-outline-primary'} mb-3`} to="/tuition-receipts">Phiếu thu học phí</Link>
+      {studio && <section className="module-stat-grid" aria-label="Tổng quan học phí">
+        {[
+          ['Hồ sơ học phí', tuitionStats.totalStudents, 'people'],
+          ['Đã thu', formatMoney(tuitionStats.totalCollected) + ' đ', 'cash-coin'],
+          ['Tổng giảm giá', formatMoney(tuitionStats.totalDiscount) + ' đ', 'tag'],
+          ['Tỷ lệ đã thu', tuitionStats.collectionRate, 'pie-chart'],
+        ].map(([label, value, icon]) => <article className="module-stat-card" key={label}>
+          <span className="module-stat-icon tone-blue"><i className={`bi bi-${icon}`} /></span>
+          <div><div className="module-stat-label">{label}</div><strong className="module-stat-value">{value}</strong></div>
+        </article>)}
+      </section>}
       <ModuleTabs
         activeKey={activeTab}
         onSelect={(k) => setActiveTab(k || 'list')}
@@ -335,7 +348,7 @@ export default function TuitionPage() {
             </Row>
           </FilterPanel>
 
-          <StatCardGrid>
+          {!studio && <StatCardGrid>
             <StatCard
               icon="people"
               tone="blue"
@@ -364,7 +377,7 @@ export default function TuitionPage() {
               value={tuitionStats.collectionRate}
               hint="So với tổng phí"
             />
-          </StatCardGrid>
+          </StatCardGrid>}
 
           <LoadingOverlay loading={showInitialSpinner} minHeight={320}>
             <LoadingOverlay loading={showOverlay}>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Dropdown, Badge, Modal, Form, Button } from 'react-bootstrap';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useBranding } from '../../context/BrandingContext';
 import { useAuth } from '../../context/AuthContext';
 import { auditService } from '../../services';
@@ -16,6 +16,9 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
   const { user, logout } = useAuth();
   const {systemAppearance}=useBranding();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [query, setQuery] = useState('');
+  const studio = systemAppearance.dashboard === 'studio';
   const [showProfile, setShowProfile] = useState(false);
   const [showSystemAppearance,setShowSystemAppearance]=useState(false);
   const [showBranding,setShowBranding]=useState(false);
@@ -24,6 +27,22 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
   const isAdmin = user?.role === 'admin';
   const isSuper = isSuperAdmin(user);
   const adminScope = getAdminScope(user);
+  const modules = [
+    ['Tổng quan', '/'], ['Lớp học', '/classes'], ['Lịch học và tiến độ', '/course-study-plans'],
+    ['Khóa học', '/promo'], ['Bảng vinh danh', '/honor'],
+    ...(isAdmin ? [['Học viên', '/students'], ['Học phí', '/tuition'], ['Phiếu thu', '/tuition-receipts'],
+      ['Nợ phí', '/fee-debts'], ['Người dùng', '/users']] : []),
+    ...(isAdmin || user?.role === 'teacher' ? [['Điểm danh', '/attendance'],
+      ['Chấm công giáo viên', '/staff-clock'], ['Lương giáo viên', '/teaching-payroll']] : []),
+    ...(user?.role === 'student' ? [['Phiếu thu của tôi', '/my-receipts']] : []),
+  ];
+  const normalize = (value) => value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/g, 'd');
+  const matches = query.trim() ? modules.filter(([name]) => normalize(name).includes(normalize(query.trim()))) : [];
+  const currentModule = modules.find(([, route]) => route === '/' ? pathname === route : pathname.startsWith(route + '/') || pathname === route);
+  const goToModule = (route) => {
+    setQuery('');
+    navigate(route);
+  };
 
   useEffect(() => {
     if (!isSuper) return undefined;
@@ -62,9 +81,28 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
           >
             <i className="bi bi-layout-sidebar" />
           </button>
+          {studio && <form className="studio-search" onSubmit={(event) => {
+            event.preventDefault();
+            if (matches.length) goToModule(matches[0][1]);
+          }} onKeyDown={(event) => { if (event.key === 'Escape') setQuery(''); }}>
+            <i className="bi bi-search" aria-hidden="true" />
+            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+              aria-label="Tìm nhanh phân hệ" placeholder="Tìm nhanh phân hệ…" />
+            {query.trim() && <div className="studio-search-results">
+              {matches.length ? matches.map(([name, route]) => (
+                <button key={route} type="button" onClick={() => goToModule(route)}>{name}</button>
+              )) : <span>Không tìm thấy phân hệ</span>}
+            </div>}
+          </form>}
         </div>
 
         <div className="app-topbar-right">
+          {studio && <button type="button" className="app-topbar-btn"
+            onClick={() => onAppearanceChange({ ...appearance, studioDark: !appearance.studioDark })}
+            aria-label={appearance.studioDark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+            title={appearance.studioDark ? 'Giao diện sáng' : 'Giao diện tối'}>
+            <i className={appearance.studioDark ? 'bi bi-sun' : 'bi bi-moon-stars'} aria-hidden="true" />
+          </button>}
           {adminScope && (
             <Badge bg={adminScope === 'HG' ? 'primary' : 'success'} className="me-2">
               {scopeLabel(adminScope)}
@@ -121,6 +159,9 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
           </Dropdown>
         </div>
       </header>
+      {studio && currentModule && pathname !== '/' && <nav className="studio-breadcrumb" aria-label="Đường dẫn">
+        <Link to="/">Tổng quan</Link><span aria-hidden="true">/</span><strong>{currentModule[0]}</strong>
+      </nav>}
 
       {isSuper&&<SystemAppearanceModal show={showSystemAppearance} onHide={()=>setShowSystemAppearance(false)}/>}
       {isSuper&&<LoginBrandingModal show={showBranding} onHide={()=>setShowBranding(false)}/>}

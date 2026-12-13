@@ -5,7 +5,7 @@ import {
   ENROLLMENT_STATUS_LABELS, STATUS_LABELS, formatMoney, formatDateVi, subjectLabel,
 } from './studentConstants';
 
-export default function EnrollmentOverviewTable({ students, onEdit, onTransfer }) {
+export default function EnrollmentOverviewTable({ students, onEdit, onTransfer, rowOffset = 0, totalCount = students.length }) {
   if (!students.length) {
     return (
       <DataTable title="Danh sách học viên" icon="bi-people" count={0}>
@@ -21,7 +21,7 @@ export default function EnrollmentOverviewTable({ students, onEdit, onTransfer }
   }
 
   return (
-    <DataTable title="Danh sách học viên" icon="bi-people" count={students.length}>
+    <DataTable title="Danh sách học viên" icon="bi-people" count={totalCount}>
       <thead>
         <tr>
           <th style={{ width: 48 }}>#</th>
@@ -44,7 +44,7 @@ export default function EnrollmentOverviewTable({ students, onEdit, onTransfer }
           const paySt = STATUS_LABELS[s.status] || STATUS_LABELS.unpaid;
           return (
             <tr key={s.id}>
-              <td><span className="pro-row-num">{idx + 1}</span></td>
+              <td><span className="pro-row-num">{rowOffset + idx + 1}</span></td>
               <td><span className="pro-badge-code">{s.student_code}</span></td>
               <td className="fw-semibold">{s.fullname}</td>
               <td>{s.subject_label || subjectLabel(s.subject)}</td>
