@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { dashboardService, classService } from '../services';
-import { useBranding } from '../context/BrandingContext';
+import { BrandLogo, useBranding } from '../context/BrandingContext';
 import { useAuth } from '../context/AuthContext';
 import '../styles/dashboard-analytics.css';
 
@@ -88,17 +88,35 @@ export default function DashboardPage() {
 
   return (
     <div className="analytics-dashboard">
+      <section className="hg-mobile-context">
+        <BrandLogo alt="" className="hg-mobile-context-logo" />
+        <div><small>{roleName[user?.role] || 'Tài khoản Huỳnh Gia'}</small>
+          <strong>Trung tâm Ngoại ngữ - Tin học Huỳnh Gia</strong>
+        </div>
+      </section>
       <header className="analytics-titlebar">
         <div>
           <span className="analytics-eyebrow">HUỲNH GIA • DASHBOARD</span>
-          <h1>{studio ? 'Tổng quan hệ thống' : 'Tổng quan hoạt động'}</h1>
+          <h1><span className="hg-desktop-dashboard-title">{studio ? 'Tổng quan hệ thống' : 'Tổng quan hoạt động'}</span>
+            <span className="hg-mobile-greeting">Xin chào, {user?.fullname}</span></h1>
           {studio && <p>{new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())}</p>}
-          <p>Xin chào <strong>{user?.fullname}</strong> · {roleName[user?.role] || user?.role}</p>
+          <p className="hg-desktop-dashboard-title">Xin chào <strong>{user?.fullname}</strong> · {roleName[user?.role] || user?.role}</p>
         </div>
         <Link to="/classes" className="analytics-primary-action"><i className="bi bi-grid" /> Xem lớp học</Link>
       </header>
 
       <div className="analytics-kpi-grid">{kpis.map((item) => <KpiCard key={item.label} {...item} />)}</div>
+
+      <section className="hg-mobile-classes">
+        <div className="hg-mobile-class-heading">
+          <span className="hg-mobile-context-icon"><i className="bi bi-collection" aria-hidden="true" /></span>
+          <div><h2>Lớp học gần đây</h2><small>{stats?.classCount ?? classes.length} lớp</small></div>
+          <Link to="/classes">Xem tất cả</Link>
+        </div>
+        {classes.length ? <ul>{classes.slice(0, 3).map((item) => (
+          <li key={item.id}><Link to={`/classes/${item.id}`}>{item.name}<i className="bi bi-chevron-right" aria-hidden="true" /></Link></li>
+        ))}</ul> : <p className="mb-0 mt-2">Chưa có lớp học.</p>}
+      </section>
 
       <div className="analytics-grid analytics-grid-top">
         <Panel title="Quy mô lớp học" subtitle="Số thành viên của các lớp gần đây" className="analytics-span-2">

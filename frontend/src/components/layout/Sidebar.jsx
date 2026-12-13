@@ -20,7 +20,7 @@ function NavItem({ to, icon, label, end = false }) {
   );
 }
 
-export default function Sidebar({ collapsed, mobileOpen, onNavigate }) {
+export default function Sidebar({ collapsed, inMobileMenu, onNavigate }) {
   const { user } = useAuth();
   const {watermark, systemAppearance}=useBranding();
   const studio = systemAppearance.dashboard === 'studio';
@@ -35,7 +35,7 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }) {
   return (
     <aside
       style={{'--hg-sidebar-watermark':`url(${JSON.stringify(watermark)})`}}
-      className={`app-sidebar hg-watermarked${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`}
+      className={`app-sidebar hg-watermarked${collapsed ? ' collapsed' : ''}`}
     >
       <div className="app-sidebar-brand">
         <BrandLogo alt="LHG" className="app-sidebar-logo" />
@@ -74,6 +74,7 @@ export default function Sidebar({ collapsed, mobileOpen, onNavigate }) {
             <NavItem to="/students" icon="person-lines-fill" label="Quản lý học viên" />
             {isSuper && <NavItem to="/audit" icon="journal-text" label="Nhật ký & duyệt" />}
             <NavItem to="/tuition" icon="cash-coin" label="Học phí" />
+            {inMobileMenu && <NavItem to="/tuition-receipts" icon="receipt" label="Phiếu thu" />}
             <NavItem to="/fee-debts" icon="wallet2" label="Nợ phí" />
           </div>
         )}

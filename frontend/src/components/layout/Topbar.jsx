@@ -12,7 +12,7 @@ import SystemAppearanceModal from './SystemAppearanceModal';
 import NotificationBell from '../notifications/NotificationBell';
 import { accountThemes } from '../../layouts/themes';
 
-export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, onAppearanceChange }) {
+export default function Topbar({ onToggleSidebar, appearance, onAppearanceChange }) {
   const { user, logout } = useAuth();
   const {systemAppearance}=useBranding();
   const navigate = useNavigate();
@@ -33,12 +33,15 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
     ...(isAdmin ? [['Học viên', '/students'], ['Học phí', '/tuition'], ['Phiếu thu', '/tuition-receipts'],
       ['Nợ phí', '/fee-debts'], ['Người dùng', '/users']] : []),
     ...(isAdmin || user?.role === 'teacher' ? [['Điểm danh', '/attendance'],
-      ['Chấm công giáo viên', '/staff-clock'], ['Lương giáo viên', '/teaching-payroll']] : []),
+      ['Chấm công giáo viên', '/staff-clock'], ['Lương giáo viên', '/teaching-payroll'], ['Lịch làm theo tuần', '/staff-rota']] : []),
+    ...(isSuper ? [['Phân quyền admin', '/admin-staff'], ['Phòng ban giảng dạy', '/staff-departments'], ['Nhật ký & duyệt', '/audit']] : []),
     ...(user?.role === 'student' ? [['Phiếu thu của tôi', '/my-receipts']] : []),
   ];
   const normalize = (value) => value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/g, 'd');
   const matches = query.trim() ? modules.filter(([name]) => normalize(name).includes(normalize(query.trim()))) : [];
   const currentModule = modules.find(([, route]) => route === '/' ? pathname === route : pathname.startsWith(route + '/') || pathname === route);
+  const pageLabel = currentModule?.[0] || (/^\/profile\//.test(pathname) ? 'Trang cá nhân' :
+    /^\/quizzes\//.test(pathname) ? 'Bài kiểm tra' : 'Huỳnh Gia');
   const goToModule = (route) => {
     setQuery('');
     navigate(route);
@@ -65,17 +68,10 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
     <>
       <header className="app-topbar">
         <div className="app-topbar-left">
+          <span className="hg-mobile-page-label">{pageLabel}</span>
           <button
             type="button"
-            className="app-topbar-btn d-lg-none"
-            onClick={onToggleMobile}
-            aria-label="Mở menu"
-          >
-            <i className="bi bi-list" />
-          </button>
-          <button
-            type="button"
-            className="app-topbar-btn d-none d-lg-inline-flex"
+            className="app-topbar-btn hg-desktop-topbar"
             onClick={onToggleSidebar}
             aria-label="Thu gọn menu"
           >
@@ -97,21 +93,24 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
         </div>
 
         <div className="app-topbar-right">
-          {studio && <button type="button" className="app-topbar-btn"
+          <button type="button" className="hg-mobile-appearance" onClick={() => setAppearanceDraft(appearance)}>
+            <i className="bi bi-palette" aria-hidden="true" /> <span>Giao diện</span>
+          </button>
+          {studio && <button type="button" className="app-topbar-btn hg-desktop-topbar"
             onClick={() => onAppearanceChange({ ...appearance, studioDark: !appearance.studioDark })}
             aria-label={appearance.studioDark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
             title={appearance.studioDark ? 'Giao diện sáng' : 'Giao diện tối'}>
             <i className={appearance.studioDark ? 'bi bi-sun' : 'bi bi-moon-stars'} aria-hidden="true" />
           </button>}
           {adminScope && (
-            <Badge bg={adminScope === 'HG' ? 'primary' : 'success'} className="me-2">
+            <Badge bg={adminScope === 'HG' ? 'primary' : 'success'} className="me-2 hg-desktop-topbar">
               {scopeLabel(adminScope)}
             </Badge>
           )}
           {isSuper && (
             <Link
               to="/audit"
-              className="app-topbar-btn position-relative text-decoration-none"
+              className="app-topbar-btn hg-desktop-topbar position-relative text-decoration-none"
               title="Yêu cầu xóa chờ duyệt"
             >
               <i className="bi bi-shield-check" />
@@ -176,6 +175,9 @@ export default function Topbar({ onToggleSidebar, onToggleMobile, appearance, on
                 {accountThemes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </Form.Select>
             </Form.Group>
+            {studio && <Form.Check className="mb-3" type="switch" id="account-studio-dark"
+              label="Giao diện tối" checked={appearanceDraft?.studioDark ?? false}
+              onChange={(event) => setAppearanceDraft({ ...appearanceDraft, studioDark: event.target.checked })}/>}
             {isAdmin && <Form.Group controlId="account-layout">
               <Form.Label>Bố cục quản trị</Form.Label>
               <Form.Select value={appearanceDraft?.layout || 'standard'} onChange={(e) => setAppearanceDraft({ ...appearanceDraft, layout: e.target.value })}>

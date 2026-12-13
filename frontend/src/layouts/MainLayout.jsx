@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
-import { Spinner } from 'react-bootstrap';
+import { Offcanvas, Spinner } from 'react-bootstrap';
 import { useAuth } from '../context/AuthContext';
 import { notificationService } from '../services';
 import Sidebar from '../components/layout/Sidebar';
+import MobileNavigation from '../components/layout/MobileNavigation';
 import Topbar from '../components/layout/Topbar';
 import ScrollRestoration from '../components/common/ScrollRestoration';
 import LoginNotificationModal from '../components/notifications/LoginNotificationModal';
@@ -11,6 +12,7 @@ import './appearance.css';
 import './midnight.css';
 import './contrast.css';
 import './studio.css';
+import './mobile-layout.css';
 import { useBranding } from '../context/BrandingContext';
 import { accountThemes, isDarkTheme } from './themes';
 
@@ -58,9 +60,11 @@ export default function MainLayout() {
   }, [key, theme, midnight, studio, studioDark, design]);
 
   useEffect(() => {
-    document.body.classList.toggle('app-nav-locked', mobileOpen);
-    return () => document.body.classList.remove('app-nav-locked');
-  }, [mobileOpen]);
+    const breakpoint = window.matchMedia('(max-width: 1199.98px), (max-width: 1366px) and (pointer: coarse)');
+    const closeOnDesktop = (event) => { if (!event.matches) setMobileOpen(false); };
+    breakpoint.addEventListener('change', closeOnDesktop);
+    return () => breakpoint.removeEventListener('change', closeOnDesktop);
+  }, []);
 
   useEffect(() => {
     if (!user || user.role !== 'student') return;
@@ -88,30 +92,33 @@ export default function MainLayout() {
   return (
     <div
       data-hg-layout={layout}
-      className={`app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${mobileOpen ? ' mobile-nav-open' : ''}`}
+      className={`app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}
     >
-      <div
-        className="app-sidebar-backdrop d-lg-none"
-        onClick={() => setMobileOpen(false)}
-        aria-hidden="true"
-      />
-      <Sidebar
-        collapsed={sidebarCollapsed}
-        mobileOpen={mobileOpen}
-        onNavigate={() => setMobileOpen(false)}
-      />
+      <div className="hg-desktop-sidebar">
+        <Sidebar collapsed={sidebarCollapsed} />
+      </div>
       <div className="app-main">
         <Topbar
           appearance={{ theme, layout, studioDark }}
           onAppearanceChange={setAppearance}
           onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
-          onToggleMobile={() => setMobileOpen((v) => !v)}
         />
         <div className="app-content">
           <ScrollRestoration />
           <Outlet />
         </div>
       </div>
+
+      <MobileNavigation staff={user.role !== 'student'} open={mobileOpen} onMore={() => setMobileOpen(true)} />
+      <Offcanvas id="hg-mobile-more" className="hg-mobile-more" placement="bottom" show={mobileOpen}
+        onHide={() => setMobileOpen(false)} aria-labelledby="hg-mobile-more-title">
+        <Offcanvas.Header closeButton>
+          <Offcanvas.Title id="hg-mobile-more-title">Thêm</Offcanvas.Title>
+        </Offcanvas.Header>
+        <Offcanvas.Body>
+          <Sidebar inMobileMenu onNavigate={() => setMobileOpen(false)} />
+        </Offcanvas.Body>
+      </Offcanvas>
 
       <LoginNotificationModal
         show={showLoginNotifications}
