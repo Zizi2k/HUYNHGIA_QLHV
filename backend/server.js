@@ -49,6 +49,15 @@ app.use('/api/classes', classRoutes);
 app.use('/api/teaching-payroll', require('./routes/teachingPayrollRoutes'));
 app.use('/api/staff-departments', require('./routes/staffDepartmentRoutes'));
 app.use('/api/staff-rota', require('./routes/staffRotaRoutes'));
+const { submitExpiredAttempts } = require('./routes/liveExamRoutes');
+let examTickRunning = false;
+setInterval(async () => {
+  if (examTickRunning) return;
+  examTickRunning = true;
+  try { await submitExpiredAttempts(); }
+  catch (err) { console.error('Live exam deadline worker:', err.code || err.message); }
+  finally { examTickRunning = false; }
+}, 15000).unref();
 const { tickStaffEmail } = require('./services/staffEmail');
 let emailTickRunning = false;
 setInterval(async () => {

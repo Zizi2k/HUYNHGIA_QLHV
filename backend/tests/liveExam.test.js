@@ -211,3 +211,49 @@ test('DOCX essay imports multiple embedded images in order and rejects external 
  zip.file('word/_rels/document.xml.rels',relationships('Target="https://example.invalid/image.png" TargetMode="External"'));
  await assert.rejects(parseLiveDocx(await zip.generateAsync({type:'nodebuffer'}),{storeImages:async()=>assert.fail('must not store')}),/nhúng trực tiếp/);
 });
+
+test('XLSX templates preserve tabs and formulas, and deadline submits saved grid edits independently', async () => {
+  const { Workbook } = require('exceljs');
+  const { importWorkbook } = require('../utils/liveExamWorkbook');
+  const { saveDraft, expire, startAttempt } = require('../services/liveExam');
+  const file = new Workbook();
+  const sheet = file.addWorksheet('Bảng giá');
+  sheet.getCell('A1').value = 'Số lượng';
+  sheet.getCell('A2').value = 3;
+  sheet.getCell('B2').value = { formula: 'A2*2', result: 6 };
+  file.addWorksheet('Tổng hợp');
+  const workbook = await importWorkbook(await file.xlsx.writeBuffer());
+  assert.deepEqual(workbook.map(s => s.name), ['Bảng giá', 'Tổng hợp']);
+  assert.equal(workbook[0].cells.B2, '=A2*2');
+  const exam = createExam({ title: 'Excel', entryRequired:true, questions:[
+    { kind: 'essay', prompt: 'Điền công thức', workbook, maxPoints: 10, seconds: 5 },
+  ] }, students, 1000);
+  const [question] = exam.questions;
+  startAttempt(exam, 1, 1000);
+  startAttempt(exam, 2, 1000);
+  const updates = [{ questionId: question.id, answer: [{ B2: '=SUM(A2,2)' }, {}], version: 1 }];
+  assert.throws(()=>saveDraft(exam,1,[{...updates[0],answer:[{ZZ999:'invalid'},{}]}],1500),/không hợp lệ/);
+  saveDraft(exam, 1, updates, 2000);
+  const restored = JSON.parse(JSON.stringify(exam));
+  expire(restored, restored.attempts[0], 6000);
+  expire(restored, restored.attempts[1], 6000);
+  assert.deepEqual(restored.attempts[0].answers[0].answer, updates[0].answer);
+  assert.equal(restored.attempts[0].submitMethod,'timeout');
+  assert.equal(restored.attempts[1].answers[0].answer,null);
+  assert.equal(restored.attempts[1].submittedAt,6000);
+  assert.throws(()=>saveDraft(restored,1,updates,6200), /hết thời gian/);
+  grade(restored,1,question.id,7);
+  assert.equal(restored.attempts[0].answers[0].score,7);
+});
+
+test('shared completed submission can be safely retried after grading begins', () => {
+  const { submitAll, refresh } = require('../services/liveExam');
+  const exam = sharedExam();
+  const updates = [{questionId:exam.questions[0].id,answer:1,version:1}];
+  submitAll(exam,1,updates,2000);
+  refresh(exam,121001);
+  assert.doesNotThrow(()=>submitAll(exam,1,updates,121002));
+  assert.equal(exam.attempts[0].submitMethod,'manual');
+  assert.equal(exam.attempts[1].submitMethod,'timeout');
+  assert.equal(exam.attempts.length,students.length);
+});
