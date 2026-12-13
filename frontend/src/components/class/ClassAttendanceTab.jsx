@@ -35,6 +35,10 @@ export default function ClassAttendanceTab({
 }) {
   const [sessionDate, setSessionDate] = useState(new Date().toISOString().split('T')[0]);
   const [note, setNote] = useState('');
+  const [remarks, setRemarks] = useState({});
+  const [dateLoading, setDateLoading] = useState(false);
+  const [dateReady, setDateReady] = useState(false);
+  const dateRequest = useRef(0);
   const [records, setRecords] = useState({});
   const [history, setHistory] = useState([]);
   const [editingExisting, setEditingExisting] = useState(false);
@@ -79,8 +83,17 @@ export default function ClassAttendanceTab({
 
   const loadDateRecords = async (date) => {
     if (!isTeacher) return;
+    const request = ++dateRequest.current;
+    setDateLoading(true);
+    setDateReady(false);
+    setError('');
     try {
       const res = await attendanceService.getByDate(classId, date);
+      if (request !== dateRequest.current) return;
+      setRemarks(Object.fromEntries((res.data?.records || []).map((record) => [
+        record.student_id, record.remark || '',
+      ])));
+      setDateReady(true);
       if (res.data?.records) {
         const map = {};
         res.data.records.forEach((r) => { map[r.student_id] = r.status; });
@@ -95,18 +108,27 @@ export default function ClassAttendanceTab({
         setEditingExisting(false);
       }
     } catch {
-      const map = {};
-      students.forEach((s) => { map[s.id] = 'present'; });
-      setRecords(map);
+      if (request !== dateRequest.current) return;
+      setRemarks({});
+      setRecords({});
+      setNote('');
       setEditingExisting(false);
+      setError('Không thể tải điểm danh ngày này. Vui lòng chọn lại ngày.');
+    } finally {
+      if (request === dateRequest.current) setDateLoading(false);
     }
   };
 
   useEffect(() => { loadHistory(); }, [classId]);
 
   useEffect(() => {
-    if (students.length > 0 && isTeacher) loadDateRecords(sessionDate);
-  }, [sessionDate, students, isTeacher]);
+    if (sessionDate && students.length > 0 && isTeacher) loadDateRecords(sessionDate);
+    else {
+      setDateReady(false);
+      setDateLoading(false);
+    }
+    return () => { dateRequest.current += 1; };
+  }, [classId, sessionDate, students, isTeacher]);
 
   const setAllStatus = (status) => {
     const map = {};
@@ -134,6 +156,7 @@ export default function ClassAttendanceTab({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving || dateLoading || !dateReady) return;
     if (students.length === 0) {
       setError('Lớp chưa có học viên. Hãy thêm học viên trước khi điểm danh.');
       return;
@@ -150,6 +173,7 @@ export default function ClassAttendanceTab({
         records: students.map((s) => ({
           student_id: s.id,
           status: records[s.id] || 'present',
+          remark: remarks[s.id] || '',
         })),
       };
       const res = await attendanceService.submit(payload);
@@ -216,6 +240,7 @@ export default function ClassAttendanceTab({
                       value={sessionDate}
                       onChange={(e) => setSessionDate(e.target.value)}
                       required
+                      disabled={saving}
                       style={{ maxWidth: 180 }}
                     />
                   </div>
@@ -274,6 +299,7 @@ export default function ClassAttendanceTab({
                       <th>Học viên</th>
                       <th style={{ width: 120 }}>Mã HV</th>
                       <th style={{ width: 180 }}>Trạng thái</th>
+                      <th>Nhận xét</th>
                       <th>Nhắc thu học phí</th>
                     </tr>
                   </thead>
@@ -308,6 +334,23 @@ export default function ClassAttendanceTab({
                             </Form.Select>
                           </td>
                           <td>
+                            <Form.Control
+                              as="textarea"
+                              rows={2}
+                              size="sm"
+                              maxLength={500}
+                              disabled={dateLoading || !dateReady || saving}
+                              style={{ minWidth: 180 }}
+                              aria-label={`Nhận xét học viên ${s.fullname}`}
+                              placeholder="Nhập nhận xét"
+                              value={remarks[s.id] || ''}
+                              onChange={(e) => {
+                                const { value } = e.target;
+                                setRemarks((previous) => ({ ...previous, [s.id]: value }));
+                              }}
+                            />
+                          </td>
+                          <td>
                             {s.needs_fee_renewal && <div className="small fw-semibold text-warning-emphasis">Nhắc thu khóa mới</div>}
                             {s.needs_fee_renewal && s.fee_renewal_note && <div className="small text-break">{s.fee_renewal_note}</div>}
                             {s.tuition_profile_id && (
@@ -323,7 +366,7 @@ export default function ClassAttendanceTab({
                 </DataTable>
 
                 <div className="p-3 border-top bg-light">
-                  <Button type="submit" variant="primary" disabled={saving} className="px-4">
+                  <Button type="submit" variant="primary" disabled={saving || dateLoading || !dateReady} className="px-4">
                     {saving ? (
                       <><Spinner size="sm" className="me-2" />Đang lưu...</>
                     ) : (

@@ -392,6 +392,12 @@ async function ensureSchema() {
     }
   }
 
+  try {
+    await pool.query('ALTER TABLE attendance_records ADD COLUMN remark VARCHAR(500) NULL');
+  } catch (err) {
+    if (!['ER_DUP_FIELDNAME', 'ER_NO_SUCH_TABLE'].includes(err.code)) throw err;
+  }
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS fee_debt_records (
       id INT PRIMARY KEY AUTO_INCREMENT,

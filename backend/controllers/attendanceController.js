@@ -1,7 +1,7 @@
 const pool = require('../config/db');
 const { mapPublicStudentRecords } = require('../utils/userProjection');
 const { assertClassAccess } = require('../middleware/classAccess');
-const { buildMonthlyPdf } = require('../utils/attendancePdf');
+const { buildMonthlyPdf, buildDetailPdf } = require('../utils/attendancePdf');
 const { handleDeletion } = require('../utils/deletionPolicy');
 const { logAction } = require('../utils/auditLog');
 const { isSuperAdmin } = require('../utils/adminScope');
@@ -111,34 +111,59 @@ const getAllReports = async (req, res) => {
   }
 };
 
+async function readSessionDetail(req, res) {
+  const [sessions] = await pool.query(
+    `SELECT s.*, c.name AS class_name, u.fullname AS teacher_name
+     FROM attendance_sessions s
+     JOIN classes c ON s.class_id = c.id
+     JOIN users u ON s.created_by = u.id
+     WHERE s.id = ?`,
+    [req.params.sessionId]
+  );
+  if (sessions.length === 0) {
+    res.status(404).json({ message: 'Không tìm thấy buổi điểm danh' });
+    return;
+  }
+
+  if (!(await assertClassAccess(req.user, sessions[0].class_id, res))) return;
+
+  const [records] = await pool.query(
+    `SELECT r.*, u.fullname, u.username, u.code
+     FROM attendance_records r
+     JOIN users u ON r.student_id = u.id
+     WHERE r.session_id = ?
+     ORDER BY u.fullname`,
+    [req.params.sessionId]
+  );
+
+  const visibleRecords = mapPublicStudentRecords(records, req.user).map((record) => {
+    if (req.user.role !== 'student' || Number(record.student_id) === Number(req.user.id)) return record;
+    const { remark, ...visible } = record;
+    return visible;
+  });
+  return { ...sessions[0], records: visibleRecords };
+}
+
 const getSessionDetail = async (req, res) => {
   try {
-    const [sessions] = await pool.query(
-      `SELECT s.*, c.name AS class_name, u.fullname AS teacher_name
-       FROM attendance_sessions s
-       JOIN classes c ON s.class_id = c.id
-       JOIN users u ON s.created_by = u.id
-       WHERE s.id = ?`,
-      [req.params.sessionId]
-    );
-    if (sessions.length === 0) {
-      return res.status(404).json({ message: 'Không tìm thấy buổi điểm danh' });
-    }
-
-    if (!(await assertClassAccess(req.user, sessions[0].class_id, res))) return;
-
-    const [records] = await pool.query(
-      `SELECT r.*, u.fullname, u.username, u.code
-       FROM attendance_records r
-       JOIN users u ON r.student_id = u.id
-       WHERE r.session_id = ?
-       ORDER BY u.fullname`,
-      [req.params.sessionId]
-    );
-
-    res.json({ ...sessions[0], records: mapPublicStudentRecords(records, req.user) });
+    const detail = await readSessionDetail(req, res);
+    if (detail) res.json(detail);
   } catch (err) {
     res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+  }
+};
+
+const exportDetailPdf = async (req, res) => {
+  try {
+    const detail = await readSessionDetail(req, res);
+    if (!detail) return;
+    const pdf = await buildDetailPdf({ ...detail, session_date: toDateKey(detail.session_date) }, STATUS_LABELS);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="chi-tiet-diem-danh.pdf"');
+    res.send(pdf);
+  } catch (err) {
+    console.error('exportDetailPdf error:', err);
+    res.status(500).json({ message: 'Không thể xuất PDF chi tiết điểm danh' });
   }
 };
 
@@ -172,20 +197,25 @@ const submitAttendance = async (req, res) => {
   try {
     const { class_id, session_date, note, records } = req.body;
 
-    if (!class_id || !session_date || !records?.length) {
+    if (!class_id || !session_date || !Array.isArray(records) || !records.length) {
       return res.status(400).json({ message: 'Thiếu thông tin điểm danh' });
     }
     if (!(await assertClassAccess(req.user, class_id, res, { manage: true }))) return;
 
-    const students = records.filter((r) => r.student_id);
+    const students = records.filter((r) => r?.student_id);
     if (students.length === 0) {
       return res.status(400).json({ message: 'Lớp chưa có học viên để điểm danh' });
     }
 
+    if (students.some(({ remark }) => remark != null && (typeof remark !== 'string' || remark.length > 500))) {
+      return res.status(400).json({ message: 'Nhận xét phải là văn bản tối đa 500 ký tự' });
+    }
+
     await conn.beginTransaction();
+    const savedRemarks = new Map();
 
     const [existing] = await conn.query(
-      'SELECT id FROM attendance_sessions WHERE class_id = ? AND session_date = ?',
+      'SELECT id FROM attendance_sessions WHERE class_id = ? AND session_date = ? FOR UPDATE',
       [class_id, session_date]
     );
     const isUpdate = existing.length > 0;
@@ -197,6 +227,10 @@ const submitAttendance = async (req, res) => {
         'UPDATE attendance_sessions SET note = ?, created_by = ?, submitted_at = NOW() WHERE id = ?',
         [note || null, req.user.id, sessionId]
       );
+      const [previous] = await conn.query(
+        'SELECT student_id, remark FROM attendance_records WHERE session_id = ?', [sessionId]
+      );
+      for (const row of previous) savedRemarks.set(Number(row.student_id), row.remark);
       await conn.query('DELETE FROM attendance_records WHERE session_id = ?', [sessionId]);
     } else {
       const [result] = await conn.query(
@@ -213,8 +247,10 @@ const submitAttendance = async (req, res) => {
         return res.status(400).json({ message: 'Trạng thái điểm danh không hợp lệ' });
       }
       await conn.query(
-        'INSERT INTO attendance_records (session_id, student_id, status) VALUES (?, ?, ?)',
-        [sessionId, record.student_id, status]
+        'INSERT INTO attendance_records (session_id, student_id, status, remark) VALUES (?, ?, ?, ?)',
+        [sessionId, record.student_id, status, record.remark === undefined
+          ? savedRemarks.get(Number(record.student_id)) ?? null
+          : record.remark?.trim() || null]
       );
     }
 
@@ -381,5 +417,6 @@ module.exports = {
   submitAttendance,
   deleteSession,
   exportMonthlyPdf,
+  exportDetailPdf,
   STATUS_LABELS,
 };

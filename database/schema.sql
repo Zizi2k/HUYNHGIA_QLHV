@@ -182,6 +182,7 @@ CREATE TABLE attendance_records (
   session_id INT NOT NULL,
   student_id INT NOT NULL,
   status ENUM('present', 'absent', 'late', 'excused') NOT NULL DEFAULT 'present',
+  remark VARCHAR(500) NULL,
   FOREIGN KEY (session_id) REFERENCES attendance_sessions(id) ON DELETE CASCADE,
   FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
   UNIQUE KEY unique_record (session_id, student_id)

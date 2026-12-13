@@ -1,3 +1,4 @@
+const path = require('node:path');
 const pdfmake = require('pdfmake');
 const vfs = require('pdfmake/build/vfs_fonts.js');
 
@@ -157,4 +158,70 @@ function buildMonthlyPdf({ classInfo, month, sessions, students, recordsByStuden
   return pdfmake.createPdf(docDefinition).getBuffer();
 }
 
-module.exports = { buildMonthlyPdf };
+function buildDetailPdf(detail, statusLabels) {
+  const pageWidth = 595.28;
+  const pageHeight = 841.89;
+  const template = path.join(__dirname, '../assets/attendance-detail-template.jpg');
+  const header = (text) => ({ text, color: '#ffffff', fillColor: '#06377b', bold: true });
+  const headings = ['STT', 'Học viên', 'Mã học viên', 'Trạng thái', 'Nhận xét'].map(header);
+  const rows = detail.records.map((record, index) => [
+    { text: String(index + 1), alignment: 'center' },
+    record.fullname || '—',
+    record.code || '—',
+    statusLabels[record.status] || '—',
+    record.remark || '—',
+  ]);
+  const centered = (text, x, y, width, fontSize, color, bold = false) => ({
+    columns: [{ width, text, alignment: 'center', fontSize, color, bold, noWrap: true }],
+    absolutePosition: { x, y },
+  });
+  const short = (value, length) => {
+    const text = String(value || '—').replace(/\s+/g, ' ').trim();
+    return text.length > length ? text.slice(0, length - 1) + '…' : text;
+  };
+
+  return pdfmake.createPdf({
+    pageSize: 'A4',
+    pageMargins: [29, 280, 29, 123],
+    defaultStyle: { font: 'Roboto', fontSize: 10, color: '#122e50' },
+    background: {
+      image: template,
+      width: pageWidth,
+      height: pageHeight,
+      absolutePosition: { x: 0, y: 0 },
+    },
+    header: () => [
+      centered('TRUNG TÂM ANH NGỮ – TIN HỌC HUỲNH GIA', 168, 27, 260, 8, '#ffffff', true),
+      centered('CHI TIẾT ĐIỂM DANH', 107, 79, 387, 27, '#082356', true),
+      centered(short(detail.class_name, 26), 218, 153, 181, 11, '#ffffff', true),
+      centered('NGÀY ' + formatDateVi(detail.session_date), 213, 204, 184, 13, '#082356', true),
+      centered('Giáo viên: ' + short(detail.teacher_name, 43), 167, 239, 285, 9, '#082356'),
+    ],
+    content: [
+      {
+        table: {
+          headerRows: 1,
+          dontBreakRows: true,
+          widths: [24, 116, 74, 66, '*'],
+          body: [headings, ...(rows.length ? rows : [[
+            { text: 'Chưa có học viên', colSpan: 5, italics: true }, {}, {}, {}, {},
+          ]])],
+        },
+        layout: {
+          hLineWidth: () => 0.6,
+          vLineWidth: () => 0.6,
+          hLineColor: () => '#99b2cb',
+          vLineColor: () => '#99b2cb',
+          fillColor: (row) => row % 2 === 0 ? '#edf5ff' : '#ffffff',
+          paddingLeft: () => 6,
+          paddingRight: () => 6,
+          paddingTop: () => 5,
+          paddingBottom: () => 5,
+        },
+      },
+    ],
+    footer: (page, total) => centered(`Trang ${page}/${total}`, 198, 10, 200, 9, '#082356'),
+  }).getBuffer();
+}
+
+module.exports = { buildMonthlyPdf, buildDetailPdf };
