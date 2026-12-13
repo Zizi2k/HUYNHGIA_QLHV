@@ -1,3 +1,4 @@
+const { validateWorkbook, validateEdits } = require('../utils/liveExamWorkbook');
 const { randomUUID } = require('node:crypto');
 function fail(message, status = 400) { throw Object.assign(new Error(message), { status }); }
 function validScore(value, max = 1000) {
@@ -13,7 +14,7 @@ function validateQuestions(items) {
         q.options.some(o => typeof o !== 'string' || !o.trim() || o.length > 2000) ||
         !Number.isInteger(q.correct) || q.correct < 0 || q.correct >= q.options.length)) fail('Kiểm tra đáp án câu ' + (i + 1));
     return { id: randomUUID(), kind: q.kind, prompt: q.prompt.trim(), maxPoints: q.maxPoints, seconds: q.seconds,
-      ...(q.kind === 'choice' ? { options: q.options, correct: q.correct } : {}) };
+      ...(q.kind === 'choice' ? { options: q.options, correct: q.correct } : q.workbook ? { workbook: validateWorkbook(q.workbook) } : {}) };
   });
 }
 function ensureTenPoints(questions) {
@@ -39,7 +40,7 @@ function makeAttempt(exam, student, now) {
       : exam.timing === 'shared' ? exam.startedAt + exam.totalSeconds * 1000
         : now + exam.questions[0].seconds * 1000,
     ...(waitForEntry ? { waitingToStart: true } : {}),
-    ...(exam.timing === 'shared' ? { drafts: {} } : {}),
+    drafts: {},
   };
 }
 
@@ -99,32 +100,45 @@ function cancelSchedule(exam, now = Date.now()) {
   if (exam.phase !== 'scheduled') fail('Chỉ hủy lịch trước khi đề bắt đầu.', 409);
   exam.phase = 'cancelled';
 }
+function automaticRecord(q, answer) {
+  return { answer, score: answer == null ? 0 : q.kind === 'choice' ? (answer === q.correct ? q.maxPoints : 0) : null };
+}
 function advance(exam, attempt, now, answer, score) {
+  if (attempt.drafts) delete attempt.drafts[exam.questions[attempt.index].id];
   attempt.answers[attempt.index] = { answer, score };
   attempt.index++;
   attempt.deadline = attempt.index < exam.questions.length ? now + exam.questions[attempt.index].seconds * 1000 : null;
 }
-function finalizeShared(exam, attempt) {
+function finalizeShared(exam, attempt, submittedAt, method) {
   if (attempt.deadline == null) return;
   attempt.answers = exam.questions.map((q,i) => {
     const answer = attempt.drafts?.[q.id]?.answer ?? null;
-    return { answer, score: answer == null ? 0 : q.kind === 'choice' ? (answer === q.correct ? q.maxPoints : 0) : null };
+    return automaticRecord(q, answer);
   });
   attempt.index = exam.questions.length;
   attempt.deadline = null;
   delete attempt.drafts;
+  attempt.submittedAt = submittedAt;
+  attempt.submitMethod = method;
 }
 function expire(exam, attempt, now) {
   if (exam.timing === 'shared') {
-    if (attempt.deadline != null && attempt.deadline <= now) finalizeShared(exam, attempt);
+    if (attempt.deadline != null && attempt.deadline <= now) finalizeShared(exam, attempt, attempt.deadline, 'timeout');
     return;
   }
-  while (attempt.deadline != null && attempt.deadline <= now) advance(exam, attempt, attempt.deadline, null, 0);
+  while (attempt.deadline != null && attempt.deadline <= now) {
+    const deadline = attempt.deadline;
+    advanceSaved(exam, attempt, deadline);
+    if (attempt.deadline == null) {
+      attempt.submittedAt = deadline;
+      attempt.submitMethod = 'timeout';
+    }
+  }
 }
 function refresh(exam, now=Date.now()) {
   activate(exam,now);
   if (exam.timing==='shared' && exam.phase==='open' && now>=exam.startedAt+exam.totalSeconds*1000) {
-    exam.attempts.forEach(a=>finalizeShared(exam,a));
+    exam.attempts.forEach(a=>finalizeShared(exam,a,exam.startedAt+exam.totalSeconds*1000,'timeout'));
     exam.phase='grading';
   }
 }
@@ -143,7 +157,11 @@ function appendEssays(exam, input, now = Date.now()) {
   for (const attempt of exam.attempts) expire(exam, attempt, now);
   exam.questions.push(...questions);
   for (const attempt of exam.attempts) {
-    if (exam.phase === 'open' && attempt.index === oldCount) attempt.deadline = now + questions[0].seconds * 1000;
+    if (exam.phase === 'open' && attempt.index === oldCount) {
+      attempt.deadline = now + questions[0].seconds * 1000;
+      delete attempt.submittedAt;
+      delete attempt.submitMethod;
+    }
   }
   (exam.appendRequests ??= []).push(input.requestId);
 }
@@ -157,6 +175,7 @@ function sharedAttempt(exam, userId, now) {
 }
 function validateDraft(q, answer) {
   if (answer == null || (q.kind === 'essay' && typeof answer === 'string' && !answer.trim())) return null;
+  if (q.workbook) return validateEdits(q.workbook, answer);
   if (q.kind === 'choice' && (!Number.isInteger(answer) || answer < 0 || answer >= q.options.length)) fail('Chọn đáp án hợp lệ.');
   if (q.kind === 'essay' && (typeof answer !== 'string' || answer.length > 20000)) fail('Bài tự luận không hợp lệ.');
   return answer;
@@ -172,19 +191,38 @@ function mergeDrafts(exam, attempt, updates) {
   }
   attempt.drafts = next;
 }
+function advanceSaved(exam, attempt, now) {
+  const q = exam.questions[attempt.index];
+  const record = automaticRecord(q, attempt.drafts?.[q.id]?.answer ?? null);
+  advance(exam, attempt, now, record.answer, record.score);
+}
 function saveDraft(exam, userId, updates, now = Date.now()) {
+  if (exam.timing !== 'shared') {
+    activate(exam, now);
+    const attempt = exam.attempts.find(item => Number(item.student.id) === Number(userId));
+    if (!attempt) fail('Bạn không được giao đề.', 403);
+    const q = exam.questions[attempt.index];
+    if (exam.phase !== 'open' || attempt.deadline == null || attempt.deadline <= now ||
+        !Array.isArray(updates) || updates.length !== 1 || updates[0]?.questionId !== q?.id) {
+      fail('Câu hỏi đã hết thời gian hoặc đã chuyển câu.', 409);
+    }
+    mergeDrafts(exam, attempt, updates);
+    return;
+  }
   const a = sharedAttempt(exam, userId, now);
   if (a.deadline == null) fail('Bài đã nộp hoặc hết giờ. Bản đã lưu được giữ nguyên.',409);
   mergeDrafts(exam, a, updates);
 }
 function submitAll(exam, userId, updates, now = Date.now()) {
+  const existing = exam.attempts.find(item => Number(item.student.id) === Number(userId));
+  if (exam.timing === 'shared' && existing?.index === exam.questions.length && existing.submitMethod !== 'timeout' && existing.submitMethod !== 'teacher') return;
   const a = sharedAttempt(exam, userId, now);
   if (a.deadline == null) {
-    if (Array.isArray(updates) && updates.every(item=>{const i=exam.questions.findIndex(q=>q.id===item.questionId);return i>=0 && (a.answers[i]?.answer??null)===(item.answer===''?null:item.answer);})) return;
+    if (Array.isArray(updates) && updates.every(item=>{const i=exam.questions.findIndex(q=>q.id===item.questionId);return i>=0 && JSON.stringify(a.answers[i]?.answer??null)===JSON.stringify(item.answer===''?null:item.answer);})) return;
     fail('Đã hết giờ hoặc đã nộp. Bản máy chủ nhận trước hạn được giữ nguyên.',409);
   }
   mergeDrafts(exam, a, updates);
-  finalizeShared(exam, a);
+  finalizeShared(exam, a, now, 'manual');
 }
 function submit(exam, userId, questionId, answer, now = Date.now()) {
   if (exam.timing === 'shared') fail('Dùng nộp toàn bộ bài kiểm tra.', 409);
@@ -198,9 +236,13 @@ function submit(exam, userId, questionId, answer, now = Date.now()) {
   expire(exam, a, now);
   const q = exam.questions[a.index];
   if (!q || q.id !== questionId) fail('Câu hỏi đã hết thời gian hoặc đã chuyển câu.', 409);
-  if (q.kind === 'choice' && (!Number.isInteger(answer) || answer < 0 || answer >= q.options.length)) fail('Chọn đáp án.');
-  if (q.kind === 'essay' && (typeof answer !== 'string' || !answer.trim() || answer.length > 20000)) fail('Bài tự luận không hợp lệ.');
-  advance(exam, a, now, answer, q.kind === 'choice' ? (answer === q.correct ? q.maxPoints : 0) : null);
+  answer = validateDraft(q, answer);
+  if (answer == null) fail('Nhập câu trả lời trước khi nộp.');
+  advance(exam, a, now, answer, automaticRecord(q, answer).score);
+  if (a.deadline == null) {
+    a.submittedAt = now;
+    a.submitMethod = 'manual';
+  }
 }
 function close(exam, now = Date.now()) {
   activate(exam, now);
@@ -208,8 +250,12 @@ function close(exam, now = Date.now()) {
   if (exam.phase !== 'open') return;
   for (const a of exam.attempts) {
     expire(exam, a, now);
-    if (exam.timing === 'shared') finalizeShared(exam, a);
-    while (a.index < exam.questions.length) advance(exam, a, now, null, 0);
+    if (exam.timing === 'shared') finalizeShared(exam, a, now, 'teacher');
+    if (a.index < exam.questions.length) {
+      while (a.index < exam.questions.length) advanceSaved(exam, a, now);
+      a.submittedAt = now;
+      a.submitMethod = 'teacher';
+    }
   }
   exam.phase = 'grading';
 }
@@ -251,17 +297,17 @@ function view(exam, user, manage, now = Date.now()) {
   const review = mayReview ? exam.questions.map((question, i) => {
     const record = a.answers[i];
     return {
-      id: question.id, kind: question.kind, prompt: question.prompt, maxPoints: question.maxPoints,
+      id: question.id, kind: question.kind, prompt: question.prompt, maxPoints: question.maxPoints, workbook: question.workbook,
       answer: record?.answer ?? null, score: record?.score ?? null,
       ...(question.kind === 'choice' ? { options: question.options, correct: question.correct } : {}),
     };
   }) : null;
   const shared = exam.timing === 'shared';
-  const publicQuestion = q => ({id:q.id,kind:q.kind,prompt:q.prompt,options:q.options,maxPoints:q.maxPoints,seconds:q.seconds});
+  const publicQuestion = q => ({id:q.id,kind:q.kind,prompt:q.prompt,options:q.options,maxPoints:q.maxPoints,seconds:q.seconds,workbook:q.workbook});
   const waitingToStart = exam.phase === 'open' && a.waitingToStart === true;
-  const question = exam.phase === 'open' && !waitingToStart && q ? { id:q.id, kind:q.kind, prompt:q.prompt, options:q.options, maxPoints:q.maxPoints, seconds:q.seconds } : null;
+  const question = exam.phase === 'open' && !waitingToStart && q ? publicQuestion(q) : null;
   return { id:exam.id, title:exam.title, phase:exam.phase, startedAt:exam.startedAt, index:a.index, count:exam.questions.length,
-    deadline:a.deadline, waitingToStart, question, timing:exam.timing ?? 'perQuestion', totalSeconds:exam.totalSeconds ?? null,
+    deadline:a.deadline, submittedAt:a.submittedAt, submitMethod:a.submitMethod, draft:q ? a.drafts?.[q.id] : undefined, waitingToStart, question, timing:exam.timing ?? 'perQuestion', totalSeconds:exam.totalSeconds ?? null,
     ...(shared && exam.phase==='open' && a.deadline!=null ? { questions:exam.questions.map(publicQuestion), drafts:a.drafts || {} } : {}),
     choiceCount:exam.questions.filter(q=>q.kind==='choice').length,
     essayCount:exam.questions.filter(q=>q.kind==='essay').length,

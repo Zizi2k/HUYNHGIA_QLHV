@@ -71,6 +71,18 @@ router.get('/assets/:id',wrap(async(req,res,manage)=>{
   if(!row)return res.status(404).json({message:'Không tìm thấy ảnh.'});
   res.set('X-Content-Type-Options','nosniff').type(row.mime).send(row.content);
 }));
+router.post('/workbook/import',(req,res,next)=>upload.single('file')(req,res,error=>{
+  if(error)return res.status(400).json({message:'Chọn một tệp XLSX tối đa 5 MB.'});
+  next();
+}),wrap(async(req,res,manage)=>{
+  teacher(manage);
+  if (!req.file?.originalname.toLowerCase().endsWith('.xlsx')) return res.status(400).json({message:'Chọn tệp XLSX.'});
+  try {
+    res.json(await require('../utils/liveExamWorkbook').importWorkbook(req.file.buffer));
+  } catch (error) {
+    res.status(400).json({message:error.status ? error.message : 'Không đọc được bảng tính XLSX.'});
+  }
+}));
 router.get('/template',wrap(async (req,res,manage)=>{
   teacher(manage);
   res.type('application/vnd.openxmlformats-officedocument.wordprocessingml.document').attachment('Mau_de_kiem_tra.docx').send(await sampleLiveDocx());
@@ -99,6 +111,24 @@ router.post('/import',(req,res,next)=>upload.single('file')(req,res,error=>{
   }
   catch(err){ res.status(400).json({message:err.message}); }
 }));
+async function persistExpired(data,classId,now) {
+  if(data && ((data.phase==='scheduled' && now>=data.startedAt) ||
+      (data.phase==='open' && data.attempts.some(a=>a.deadline!=null&&a.deadline<=now)))){
+    const conn=await pool.getConnection();
+    try{
+      await conn.beginTransaction();
+      const [[row]]=await conn.query('SELECT data FROM live_exam_sessions WHERE id=? AND class_id=? FOR UPDATE',[data.id,classId]);
+      if(row){
+        data=parse(row.data);
+        exam.refresh(data,now);
+        if(data.phase==='open')data.attempts.forEach(attempt=>exam.expire(data,attempt,now));
+        await conn.query('UPDATE live_exam_sessions SET data=? WHERE id=?',[JSON.stringify(data),data.id]);
+      }
+      await conn.commit();
+    }finally{await conn.rollback();conn.release();}
+  }
+  return data;
+}
 router.get('/history',wrap(async(req,res,manage)=>{
   teacher(manage);
   const [rows]=await pool.query("SELECT id,started_at,data FROM live_exam_sessions WHERE class_id=? AND JSON_EXTRACT(data,'$.reviewArchivedAt') IS NULL ORDER BY started_at DESC LIMIT 30",[req.classId]);
@@ -108,7 +138,8 @@ router.get('/history/:examId',wrap(async(req,res,manage)=>{
   teacher(manage);
   const [[row]]=await pool.query('SELECT data FROM live_exam_sessions WHERE id=? AND class_id=?',[req.params.examId,req.classId]);
   if(!row||parse(row.data).reviewArchivedAt)return res.status(404).json({message:'Không tìm thấy đề.'});
-  res.json(exam.view(parse(row.data),req.user,true));
+  const now=Date.now();
+  res.json(exam.view(await persistExpired(parse(row.data),req.classId,now),req.user,true,now));
 }));
 // Hide completed reviews without deleting submissions, grades, or student access.
 router.post('/history/:examId/archive',wrap(async(req,res,manage)=>{
@@ -166,17 +197,7 @@ router.get('/',wrap(async(req,res,manage)=>{
   ) : [[]];
   let data=rows.length?parse(rows[0].data):null;
   const now=Date.now();
-  if(data?.timing==='shared'&&['scheduled','open'].includes(data.phase)&&now>=data.startedAt+data.totalSeconds*1000){
-    const conn=await pool.getConnection();
-    try{
-      await conn.beginTransaction();
-      const [[row]]=await conn.query('SELECT data FROM live_exam_sessions WHERE id=? AND class_id=? FOR UPDATE',[rows[0].id,req.classId]);
-      if(row){data=parse(row.data);const phase=data.phase;exam.refresh(data,now);
-        if(data.phase!==phase)await conn.query('UPDATE live_exam_sessions SET data=? WHERE id=?',[JSON.stringify(data),data.id]);
-      }
-      await conn.commit();
-    }finally{await conn.rollback();conn.release();}
-  }
+  data=await persistExpired(data,req.classId,now);
   const current = exam.view(data, req.user, manage, now);
   res.json({ manage, exam: current, exams: exams.map(item => current?.id === item.id ? { ...item, phase: current.phase } : item), serverNow: now });
 }));
@@ -232,9 +253,30 @@ router.post('/:examId/action',wrap(async(req,res,manage)=>{
       else if(body.action==='publish')exam.publish(data);
       else return res.status(400).json({message:'Thao tác không hợp lệ.'});
     }
+    const now=Date.now();
+    const current=exam.view(data,req.user,manage,now);
     await conn.query('UPDATE live_exam_sessions SET data=? WHERE id=?',[JSON.stringify(data),data.id]);
     await conn.commit();
-    res.json({manage,exam:exam.view(data,req.user,manage),serverNow:Date.now()});
+    res.json({manage,exam:current,serverNow:now});
   }finally{await conn.rollback();conn.release();}
 }));
+async function submitExpiredAttempts(now = Date.now()) {
+  await ensureSchema();
+  const [rows] = await pool.query(
+    `SELECT id,class_id,data FROM live_exam_sessions
+     WHERE JSON_UNQUOTE(JSON_EXTRACT(data,'$.phase')) IN ('scheduled','open')
+       AND (
+         (JSON_UNQUOTE(JSON_EXTRACT(data,'$.phase'))='scheduled'
+           AND CAST(JSON_UNQUOTE(JSON_EXTRACT(data,'$.startedAt')) AS UNSIGNED)<=?)
+         OR EXISTS (
+           SELECT 1 FROM JSON_TABLE(data, '$.attempts[*]'
+             COLUMNS (deadline BIGINT PATH '$.deadline' NULL ON EMPTY)) AS attempts
+           WHERE attempts.deadline<=?
+         )
+       )
+     ORDER BY started_at,id LIMIT 30`, [now, now],
+  );
+  for (const row of rows) await persistExpired(parse(row.data),row.class_id,now);
+}
+router.submitExpiredAttempts = submitExpiredAttempts;
 module.exports=router;

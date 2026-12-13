@@ -149,4 +149,26 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   assert.equal((await json('/'+second.id+'/action',a,{action:'startAttempt'})).exam.deadline,started.deadline);
   assert.equal((await json('/?examId='+first.id,a)).exam.waitingToStart,true);
 
+  const workbook = new (require('exceljs').Workbook)();
+  workbook.addWorksheet('Sheet1').getCell('A1').value = 5;
+  const workbookFile = new FormData();
+  workbookFile.append('file', new Blob([await workbook.xlsx.writeBuffer()]), 'test.xlsx');
+  await request('/workbook/import', a, workbookFile, 403);
+  const template = await json('/workbook/import', teacher, workbookFile);
+  const excel=(await json('/start',teacher,{title:'Excel trực tuyến',questions:[
+    {kind:'essay',prompt:'Tính tổng',workbook:template,maxPoints:10,seconds:60},
+  ]})).exam;
+  const link='/'+excel.id+'/action';
+  await Promise.all([json(link,a,{action:'startAttempt'}),json(link,b,{action:'startAttempt'})]);
+  const edits=[{B1:'=A1*2'}], questionId=excel.questions[0].id;
+  await json(link,a,{action:'submit',questionId,answer:edits});
+  await json(link,b,{action:'saveDraft',updates:[{questionId,version:1,answer:[{B1:'=SUM(A1,2)'}]}]});
+  const row=sessions.get(excel.id), saved=JSON.parse(row.data);
+  saved.attempts[1].deadline=Date.now()-1;
+  row.data=JSON.stringify(saved);
+  const viewed=(await json('/?examId='+excel.id,teacher)).exam;
+  assert.deepEqual(viewed.attempts.map(person=>person.submitMethod),['manual','timeout']);
+  assert.deepEqual(viewed.attempts.map(person=>person.answers[0].answer),[edits,[{B1:'=SUM(A1,2)'}]]);
+  assert.equal(JSON.parse(row.data).attempts[1].submitMethod,'timeout');
+
 });

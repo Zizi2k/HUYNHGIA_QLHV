@@ -40,3 +40,10 @@
 .exam-geometry{display:block;width:100%;max-width:600px;height:auto;border:1px solid #cbd5e1;border-radius:8px;background:white;touch-action:none}
 .exam-attached-image{max-width:100%;max-height:600px;object-fit:contain;display:block;margin:.5rem 0}
 .exam-rich-document p,.exam-rich-document li{white-space:pre-wrap;overflow-wrap:anywhere}
+
+.exam-workbook-grid { max-height: 29rem; overflow: auto; }
+.exam-workbook-grid table { table-layout: fixed; width: max-content; }
+.exam-workbook-grid th { min-width: 3rem; text-align: center; background: var(--bs-secondary-bg); }
+.exam-workbook-grid thead { position: sticky; top: 0; z-index: 1; }
+.exam-workbook-cell { width: 8rem; min-height: 2rem; border: 0; padding: .25rem .4rem; color: var(--bs-body-color); background: var(--bs-body-bg); }
+.exam-workbook-cell:focus { outline: 2px solid var(--bs-primary); outline-offset: -2px; }
