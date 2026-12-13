@@ -72,7 +72,10 @@ export default function ClassDetailPage() {
   const canSeeTeachingPeriods = (user?.role === 'teacher' && isClassTeacher)
     || (isAdmin && !['HG', 'EG'].includes(user?.admin_scope));
   const isStudent = user?.role === 'student';
-  const classStudents = classData?.members?.filter((m) => m.role === 'student') || [];
+  const classStudents = useMemo(
+    () => classData?.members?.filter((member) => member.role === 'student') || [],
+    [classData?.members],
+  );
   const primaryTeacher = useMemo(() => {
     const staff = classData?.members?.filter((m) => m.role === 'teacher' || m.role === 'admin') || [];
     return staff.find((m) => m.avatar_url) || staff[0] || null;

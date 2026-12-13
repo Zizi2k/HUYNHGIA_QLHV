@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Modal, Button } from 'react-bootstrap';
+import { Modal, Button, Alert } from 'react-bootstrap';
+import { useAuth } from '../../context/AuthContext';
+import { attendanceService } from '../../services';
 import { getAttendanceStatusLabel } from '../../constants/attendanceStatus';
 
 function formatSessionDate(value) {
@@ -21,17 +23,19 @@ function exportDetailList(detail) {
     return;
   }
 
-  const header = ['STT', 'Học viên', 'Mã học viên', 'Trạng thái'];
+  const header = ['STT', 'Học viên', 'Mã học viên', 'Trạng thái', 'Nhận xét'];
   const rows = detail.records.map((record, index) => [
     String(index + 1),
     record.fullname || '',
     record.code || '',
     getAttendanceStatusLabel(record.status),
+    record.remark || '',
   ]);
 
   const escapeCell = (value) => {
-    const text = String(value ?? '');
-    if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+    const raw = String(value ?? '');
+    const text = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(raw) ? "'" + raw : raw;
+    if (/[",\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
     return text;
   };
 
@@ -48,10 +52,34 @@ function exportDetailList(detail) {
 }
 
 export default function AttendanceDetailModal({ show, onHide, detail }) {
+  const { user } = useAuth();
+  const canExportPdf = ['admin', 'teacher'].includes(user?.role);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  async function downloadPdf() {
+    setExporting(true);
+    setExportError('');
+    try {
+      const { data } = await attendanceService.exportDetailPdf(detail.id);
+      const url = URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `chi-tiet-diem-danh-${formatSessionDate(detail.session_date).replace(/\//g, '-')}.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setExportError('Không thể xuất PDF chi tiết điểm danh.');
+    } finally {
+      setExporting(false);
+    }
+  }
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    if (!show) setExpanded(false);
+    if (!show) {
+      setExpanded(false);
+      setExportError('');
+    }
   }, [show]);
 
   return (
@@ -93,6 +121,7 @@ export default function AttendanceDetailModal({ show, onHide, detail }) {
       </Modal.Header>
 
       <Modal.Body className="attendance-detail-body">
+        {exportError && <Alert variant="danger">{exportError}</Alert>}
         {detail && (
           <>
             <div className="attendance-detail-meta">
@@ -139,6 +168,7 @@ export default function AttendanceDetailModal({ show, onHide, detail }) {
                     <th>Học viên</th>
                     <th>Mã học viên</th>
                     <th className="col-status">Trạng thái</th>
+                    <th>Nhận xét</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -158,11 +188,12 @@ export default function AttendanceDetailModal({ show, onHide, detail }) {
                             {getAttendanceStatusLabel(record.status)}
                           </span>
                         </td>
+                        <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{record.remark || '—'}</td>
                       </tr>
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={4} className="attendance-detail-empty">
+                      <td colSpan={5} className="attendance-detail-empty">
                         Chưa có dữ liệu học viên
                       </td>
                     </tr>
@@ -176,6 +207,11 @@ export default function AttendanceDetailModal({ show, onHide, detail }) {
 
       {detail && (
         <Modal.Footer className="attendance-detail-footer">
+          {canExportPdf && (
+            <Button onClick={downloadPdf} disabled={exporting || !detail.records?.length}>
+              {exporting ? 'Đang xuất PDF…' : 'Xuất PDF theo mẫu'}
+            </Button>
+          )}
           <Button
             variant="outline-primary"
             className="attendance-detail-export-btn"
@@ -183,7 +219,7 @@ export default function AttendanceDetailModal({ show, onHide, detail }) {
             disabled={!detail.records?.length}
           >
             <i className="bi bi-download" />
-            Xuất danh sách
+            Xuất CSV
           </Button>
         </Modal.Footer>
       )}

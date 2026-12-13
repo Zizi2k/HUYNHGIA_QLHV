@@ -168,6 +168,7 @@ export const attendanceService = {
   getDetail: (sessionId) => api.get(`/attendance/${sessionId}`),
   getByDate: (classId, date) => api.get('/attendance/by-date', { params: { class_id: classId, date } }),
   submit: (data) => api.post('/attendance', data),
+  exportDetailPdf: (sessionId) => api.get(`/attendance/${sessionId}/pdf`, { responseType: 'blob' }),
   exportMonthlyPdf: (classId, month) => api.get('/attendance/monthly-report/pdf', {
     params: { class_id: classId, month },
     responseType: 'blob',
