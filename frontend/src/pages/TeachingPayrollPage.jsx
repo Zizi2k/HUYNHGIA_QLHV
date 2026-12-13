@@ -238,7 +238,7 @@ export default function TeachingPayrollPage() {
           draftPreview && <>
             <div className="text-center mb-3">
               <BrandLogo width="72" alt="Logo Huỳnh Gia" />
-              <div className="fw-semibold">Trung tâm Ngoại ngữ – Tin học Huỳnh Gia</div>
+              <div className="fw-semibold">Trung tâm Ngoại ngữ - Tin học Huỳnh Gia</div>
               <h3 className="h5 mt-2">Bảng lương tháng {draftPreview.month.slice(5)}/{draftPreview.month.slice(0, 4)}</h3>
               <p>{draftPreview.name} · {draftPreview.code}</p>
             </div>

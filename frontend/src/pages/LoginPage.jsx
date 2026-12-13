@@ -44,7 +44,7 @@ export default function LoginPage(){
   return <main className={`hg-login${systemAppearance.login==='cinematic'?' hg-login--cinematic':''}`} style={{'--hg-login-photo':`url(${JSON.stringify(watermark)})`}}>
     <section className="hg-brand">
       <div className="hg-orb one"/><div className="hg-orb two"/>
-      <header className="hg-logo-line hg-reveal"><div className="hg-logo-frame"><BrandLogo alt="Logo Trung tâm Huỳnh Gia"/></div><div>TRUNG TÂM ANH NGỮ – TIN HỌC<strong>HUỲNH GIA</strong></div></header>
+      <header className="hg-logo-line hg-reveal"><div className="hg-logo-frame"><BrandLogo alt="Logo Trung tâm Huỳnh Gia"/></div><div>Trung tâm Ngoại ngữ - Tin học<strong>Huỳnh Gia</strong></div></header>
       <div>
         <div className="hg-hero hg-reveal" style={{'--delay':'.1s'}}><span className="hg-eyebrow"><span/> HUỲNH GIA EDUCATION PORTAL</span>
           <h1>Khởi đầu hành trình<br/>chinh phục <em>Tri thức</em><br/>&amp; Công nghệ.</h1>
@@ -74,7 +74,7 @@ export default function LoginPage(){
           <button className="hg-submit" type="submit" disabled={loading}>{loading?<><span className="spinner-border spinner-border-sm" aria-hidden="true"/> Đang xác thực…</>:<>Đăng nhập <i className="bi bi-arrow-right"/></>}</button>
           <p className="hg-help"><i className="bi bi-info-circle"/> Vai trò thực tế được xác định tự động theo tài khoản của bạn.</p>
         </form>
-        <div className="hg-bottom">© {new Date().getFullYear()} <b>Huỳnh Gia Education</b><br/>Hệ thống quản lý học tập</div>
+        <div className="hg-bottom">© {new Date().getFullYear()} <b>Trung tâm Ngoại ngữ - Tin học Huỳnh Gia</b><br/>Hệ thống quản lý học tập</div>
       </div>
     </section>
     <Modal dialogClassName={systemAppearance.login==='cinematic'?'hg-cinematic-modal':undefined} centered show={recovery!==null} onHide={()=>{if(!recovery?.busy)setRecovery(null);}}>
