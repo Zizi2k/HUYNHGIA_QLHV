@@ -1,3 +1,4 @@
+const {ensureReceiptBooks,receiptNumber,courseSnapshot}=require('../services/receiptBooks');
 const XLSX = require('xlsx');
 const fs = require('fs');
 const pool = require('../config/db');
@@ -52,9 +53,12 @@ function parsePaymentType(raw) {
   return 'tuition';
 }
 
-function parseMethod(raw) {
-  const key = normalizeHeader(raw);
-  if (key.includes('chuyen') || key === 'transfer' || key.includes('ck')) return 'transfer';
+function parseChannel(raw) {
+  const key=normalizeHeader(raw);
+  if(key.includes('nam a')||key.includes('nama')||key.includes('nam_a'))return 'nam_a';
+  if(key.includes('acb'))return 'acb';
+  if(key.includes('ngoai'))return 'outside';
+  if(key.includes('chuyen')||key==='transfer'||key.includes('ck'))return 'legacy_transfer';
   return 'cash';
 }
 
@@ -130,7 +134,7 @@ function parsePaymentSheet(filePath) {
       subject_raw: String(get('subject') ?? '').trim(),
       payment_type: parsePaymentType(get('payment_type')),
       amount: parseAmount(get('amount')),
-      method: parseMethod(get('method')),
+      payment_channel:parseChannel(get('method')),
       payment_date: paymentDate,
       period_month: parsePeriodMonth(get('period_month'), paymentDate),
       book_no: String(get('book_no') ?? '').trim(),
@@ -156,7 +160,7 @@ async function resolveProfile(conn, row) {
 
   if (subject) {
     const [profiles] = await conn.query(
-      'SELECT id, student_code, user_id, class_label FROM tuition_profiles WHERE student_code = ? AND subject = ?',
+      'SELECT * FROM tuition_profiles WHERE student_code = ? AND subject = ?',
       [studentCode, subject],
     );
     if (profiles.length) return { profile: profiles[0], subject };
@@ -164,7 +168,7 @@ async function resolveProfile(conn, row) {
   }
 
   const [profiles] = await conn.query(
-    'SELECT id, student_code, user_id, class_label, subject FROM tuition_profiles WHERE student_code = ?',
+    'SELECT * FROM tuition_profiles WHERE student_code = ?',
     [studentCode],
   );
   if (profiles.length === 1) return { profile: profiles[0], subject: profiles[0].subject };
@@ -192,6 +196,7 @@ const importPayments = async (req, res) => {
     }
 
     await ensureSessionTuition();
+    await ensureReceiptBooks();
     await conn.beginTransaction();
 
     for (const row of rows) {
@@ -209,7 +214,9 @@ const importPayments = async (req, res) => {
 
         assertStudentCodeInScope(req.user, row.student_code);
 
-        const { profile } = await resolveProfile(conn, row);
+        const { profile:match } = await resolveProfile(conn, row);
+        const [[profile]]=await conn.query('SELECT * FROM tuition_profiles WHERE id=? FOR UPDATE',[match.id]);
+        if(!profile||profile.reservation)throw Error('Hồ sơ không khả dụng hoặc đang bảo lưu.');
         if(row.payment_type==='both'&&(await getPlan(conn,profile.id,row.period_month))?.rules.length)throw new Error('Học phí theo buổi: tách dòng học phí và sách khi import.');
 
         const { userId } = await linkUserAndClass(conn, profile.student_code, profile.class_label);
@@ -217,21 +224,20 @@ const importPayments = async (req, res) => {
           await conn.query('UPDATE tuition_profiles SET user_id = ? WHERE id = ?', [userId, profile.id]);
         }
 
+        const serial=await receiptNumber(conn,row,null,req.user);
         const [insertResult] = await conn.query(
           `INSERT INTO tuition_payments
-           (profile_id, payment_type, amount, method, payment_date, period_month, note, book_no, receipt_no, recorded_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (profile_id, payment_type, amount, method, payment_date, period_month, note, book_no, receipt_no, recorded_by,payment_channel,course_snapshot)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             profile.id,
             row.payment_type,
             row.amount,
-            row.method,
+            serial.method,
             row.payment_date,
             row.period_month,
             row.note || null,
-            row.book_no || null,
-            row.receipt_no || null,
-            req.user.id,
+            serial.book,serial.number,req.user.id,serial.channel,courseSnapshot(profile),
           ],
         );
 

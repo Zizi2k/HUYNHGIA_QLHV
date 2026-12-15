@@ -241,6 +241,7 @@ export const tuitionService = {
 };
 
 export const studentService = {
+  changeReservation: (id,action) => api.patch(`/students/enroll/${id}/reservation`,{action}),
   getCourses: (params) => api.get('/students/courses', { params }),
   createCourse: (data) => api.post('/students/courses', data),
   updateCourse: (id, data) => api.put(`/students/courses/${id}`, data),

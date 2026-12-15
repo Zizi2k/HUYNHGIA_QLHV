@@ -817,6 +817,7 @@ export default function ClassMembersTab({
         onHide={() => setShowAddModal(false)}
         withTuition
         configureBilling={isAdmin||linkMode}
+        manualCode={isAdmin}
         linkMode={linkMode}
         onSelectLinked={async student=>{setForm(prev=>({...prev,link_user_id:student.id,fullname:student.fullname,phone:student.phone||'',zalo:student.zalo||'',code:''}));try{const prefix=String(student.code||'').startsWith('EG')?'EG':'HG';const {data}=await classService.getNextStudentCode(classId,prefix);setForm(prev=>Number(prev.link_user_id)===Number(student.id)?{...prev,code:data.next_code}:prev);}catch(err){setError(err.response?.data?.message||'Không lấy được mã mới.');}}}
         canPlan={isAdmin||canIssueTuitionReceipt}

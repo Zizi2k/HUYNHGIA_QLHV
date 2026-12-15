@@ -342,12 +342,12 @@ export default function AddEnrollmentModal({
                     <Form.Control
                       value={form.code}
                       onChange={(e) => handleChange('code', e.target.value.toUpperCase())}
-                      placeholder="HGTA0001"
-                      required
+                      placeholder="Để trống để tự cấp mã"
+                      required={isEdit}
                     />
                     {!isEdit && (
                       <Form.Text className="text-muted">
-                        Có thể sửa tay — ví dụ đổi HG thành EG.
+                        Dùng mã gợi ý, nhập mã khác hoặc để trống để tự cấp.
                       </Form.Text>
                     )}
                   </Form.Group>

@@ -81,7 +81,7 @@ async function applySessionFees(db,profiles,month=vnMonth()){
   const byStudent=new Map();for(const r of records){const key=Number(r.student_id);if(!byStudent.has(key))byStudent.set(key,[]);byStudent.get(key).push(r);}
   return profiles.map(p=>{
     const plan=byProfile.get(Number(p.id));if(!plan?.rules.length||!p.user_id)return p;
-    const result=calculate(plan.rules,(byStudent.get(Number(p.user_id))||[]).filter(row=>!(freeClasses.has(Number(row.class_id))&&row.session_date>=FREE_ENRICHMENT_FROM)));
+    const result=calculate(plan.rules,(byStudent.get(Number(p.user_id))||[]).filter(row=>!(freeClasses.has(Number(row.class_id))&&row.session_date>=FREE_ENRICHMENT_FROM)&&!require('./tuitionReservation').isPausedOn(p,row.session_date)));
     result.details=result.details.map(d=>({...d,className:classNames.get(d.classId),mainClassName:classNames.get(d.mainClassId)}));
     return {...p,base_fee:result.amount,fee_before_discount:result.amount,fee_after_discount:result.amount,
       session_billing:{month,effective_month:plan.effective_month,first_month:plan.first_month,legacy_fee:Number(p.fee_after_discount)||0,original:{base_fee:p.base_fee,fee_before_discount:p.fee_before_discount,fee_after_discount:p.fee_after_discount},...result},book_fee:Number(p.book_fee)||0};

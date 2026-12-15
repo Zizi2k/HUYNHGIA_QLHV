@@ -601,6 +601,8 @@ async function ensureSchema() {
   `);
 
     await require('../services/classTerm').ensureClassTerm();
+    await require('../services/receiptBooks').ensureReceiptBooks();
+    await require('../services/tuitionReservation').ensureReservation();
     await require('../utils/teacherAccountArchive').ensureTeacherArchive();
   } catch (err) {
     console.warn('ensureSchema:', err.message);

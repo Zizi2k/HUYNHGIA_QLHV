@@ -1,3 +1,5 @@
+import { useAuth } from '../context/AuthContext';
+import PaymentChannelFields, { channelLabel, paymentChannel } from '../components/tuition/PaymentChannelFields';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Modal } from 'react-bootstrap';
@@ -14,10 +16,11 @@ const details = [['student_code', 'Mã học sinh'], ['fullname', 'Họ tên'], 
   ['discount_reason', 'Lý do ưu đãi']];
 const amountDue = (p, type) => ({ tuition: p.tuition_debt, book: p.book_debt, both: p.total_debt })[type];
 const fresh = (p) => ({ payment_type: p.tuition_debt > 0 ? 'tuition' : 'book', amount: String(p.tuition_debt || p.book_debt || ''),
-  method: 'cash', payment_date: today(), period_month: p.session_billing?.month || today().slice(0, 7), note: '', book_no: '', receipt_no: '' });
+  method: 'cash', payment_channel:'cash', payment_date: today(), period_month: p.session_billing?.month || today().slice(0, 7), note: '', book_no: '', receipt_no: '' });
 const issue = (e) => e.response?.data?.message || 'Không thể xử lý phiếu thu.';
 
 export default function TuitionReceiptDeskPage() {
+  const {user}=useAuth();
   const [params] = useSearchParams();
   const linkedProfileId = params.get('profile');
   const linkedMonth = params.get('month');
@@ -48,7 +51,7 @@ export default function TuitionReceiptDeskPage() {
       .then(({ data }) => {
         if (controller.signal.aborted) return;
         setProfile(data);
-        if (data.total_debt > 0) setDraft(fresh(data));
+        if (!data.reservation && data.total_debt > 0) setDraft(fresh(data));
       })
       .catch((err) => { if (!controller.signal.aborted) setError(issue(err)); })
       .finally(() => { if (!controller.signal.aborted) setBusy(false); });
@@ -147,6 +150,7 @@ export default function TuitionReceiptDeskPage() {
       <button type="button" className="btn btn-sm btn-outline-secondary mb-3" disabled={busy} onClick={() => select(profile.id)}>Tải lại học phí</button>
       <button type="button" className="btn btn-primary mb-3 ms-2" disabled={busy || profile.total_debt <= 0}
         onClick={() => openForm(fresh(profile))}>Lập phiếu thu</button>
+      {profile?.reservation&&<div className="alert alert-warning">Hồ sơ đang bảo lưu. Số ngày còn lại được giữ đến khi học lại.</div>}
       <Modal show={Boolean(draft)} onHide={busy ? undefined : closeForm} size="lg"
         backdrop={busy ? 'static' : true} keyboard={!busy} aria-labelledby="tuition-receipt-title">
         {draft && <form onSubmit={save}>
@@ -163,12 +167,9 @@ export default function TuitionReceiptDeskPage() {
                   setDraft({ ...draft, payment_type: type, amount: editing ? draft.amount : String(amountDue(profile, type) || '') });
                 }}>{Object.entries(label).filter(([key])=>!profile.session_billing||key!=='both').map(([key, value]) => <option value={key} key={key}>{value}</option>)}</select></label>
                 <label className="col-md-4">Số tiền thực thu (VND)<input className="form-control" type="number" min="1" step="1" required {...bind('amount')} /></label>
-                <label className="col-md-4">Phương thức<select className="form-select" {...bind('method')}>
-                  <option value="cash">Tiền mặt</option><option value="transfer">Chuyển khoản</option></select></label>
+                <PaymentChannelFields value={draft} onChange={setDraft} editableSerial={user?.role==='admin'}/>
                 <label className="col-md-3">Ngày thu<input className="form-control" type="date" max={today()} required {...bind('payment_date')} /></label>
                 <label className="col-md-3">Tháng áp dụng<input className="form-control" type="month" required disabled={!!profile.session_billing} {...bind('period_month')} /></label>
-                <label className="col-md-3">Quyển số<input className="form-control" maxLength={20} {...bind('book_no')} /></label>
-                <label className="col-md-3">Số phiếu<input className="form-control" maxLength={20} {...bind('receipt_no')} placeholder="Tự sinh nếu để trống" /></label>
                 <label className="col-12">Ghi chú<textarea className="form-control" maxLength={500} {...bind('note')} /></label>
               </div>
               {!editing && !profile.session_billing && <label className="d-block my-3"><input type="checkbox" className="form-check-input me-2" checked={Boolean(next)}
@@ -193,11 +194,11 @@ export default function TuitionReceiptDeskPage() {
       <h2 className="h5 mt-4">Lịch sử phiếu thu</h2>
       {!profile.payments.length && <p>Chưa có phiếu thu.</p>}
       <ul className="list-group">{profile.payments.map((p) => <li key={p.id} className="list-group-item d-flex flex-wrap gap-2 align-items-center">
-        <span className="me-auto">#{p.receipt_no || p.id} · {p.paid_date} · {label[p.payment_type]} · <strong>{vnd(p.amount)}</strong>
+        <span className="me-auto">#{p.receipt_no || p.id} · {p.paid_date} · {label[p.payment_type]} · {channelLabel(p)} · <strong>{vnd(p.amount)}</strong>
           {p.id <= profile.cycle_after_payment_id && ' · Khóa đã kết thúc'}{profile.payment_allocations?.[p.id]?.map((a,i)=><small className="d-block" key={i}>{a.course_ref} · {a.class_label} · {vnd(a.amount)}</small>)}</span>
         <button className="btn btn-sm btn-outline-primary" type="button" disabled={busy} onClick={() => exportPdf(profile.id, p.id)}>Xuất PDF</button>
         {p.id > profile.cycle_after_payment_id && (!profile.session_billing||(p.period_month===profile.session_billing.month&&p.payment_type!=='both')) && <button className="btn btn-sm btn-outline-secondary" disabled={busy} type="button" onClick={() => {
-          openForm({ payment_type: p.payment_type, amount: String(Math.round(Number(p.amount))), method: p.method,
+          openForm({ payment_type: p.payment_type, amount: String(Math.round(Number(p.amount))), method: p.method, payment_channel:paymentChannel(p),
             payment_date: p.paid_date, period_month: p.period_month, note: p.note || '', book_no: p.book_no || '', receipt_no: p.receipt_no || '' }, p.id);
         }}>Sửa</button>}
       </li>)}</ul>

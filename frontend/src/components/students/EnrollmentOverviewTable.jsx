@@ -5,7 +5,7 @@ import {
   ENROLLMENT_STATUS_LABELS, STATUS_LABELS, formatMoney, formatDateVi, subjectLabel,
 } from './studentConstants';
 
-export default function EnrollmentOverviewTable({ students, onEdit, onTransfer, rowOffset = 0, totalCount = students.length }) {
+export default function EnrollmentOverviewTable({ students, onEdit, onTransfer, onReservation, rowOffset = 0, totalCount = students.length }) {
   if (!students.length) {
     return (
       <DataTable title="Danh sách học viên" icon="bi-people" count={0}>
@@ -66,7 +66,7 @@ export default function EnrollmentOverviewTable({ students, onEdit, onTransfer, 
               </td>
               <td>{formatDateVi(s.start_date)}</td>
               <td>{formatDateVi(s.end_date)}</td>
-              <td><Badge bg={enrollSt.bg}>{s.enrollment_status_label || enrollSt.label}</Badge>{s.planned_sessions&&<div className="mt-1"><Badge bg={s.actual_sessions>=s.planned_sessions?"success":"warning"}>{s.actual_sessions}/{s.planned_sessions} buổi{ s.actual_sessions>=s.planned_sessions?" · Đã đủ buổi":""}</Badge></div>}</td>
+              <td><Badge bg={enrollSt.bg}>{s.enrollment_status_label || enrollSt.label}</Badge>{s.reservation&&<div className="small">Còn {s.reservation.remaining_days} ngày</div>}{s.planned_sessions&&<div className="mt-1"><Badge bg={s.actual_sessions>=s.planned_sessions?"success":"warning"}>{s.actual_sessions}/{s.planned_sessions} buổi{ s.actual_sessions>=s.planned_sessions?" · Đã đủ buổi":""}</Badge></div>}</td>
               <td className="text-end">
                 {s.total_debt > 0 ? (
                   <span className="text-danger fw-semibold">{formatMoney(s.total_debt)}</span>
@@ -82,6 +82,7 @@ export default function EnrollmentOverviewTable({ students, onEdit, onTransfer, 
                     variant="light"
                     size="sm"
                     title="Chuyển lớp"
+                    disabled={Boolean(s.reservation)}
                     onClick={() => onTransfer(s)}
                   >
                     <i className="bi bi-arrow-left-right text-info" />
@@ -94,6 +95,8 @@ export default function EnrollmentOverviewTable({ students, onEdit, onTransfer, 
                   >
                     <i className="bi bi-pencil text-primary" />
                   </Button>
+                  {onReservation&&<Button variant={s.reservation?'outline-success':'outline-secondary'} size="sm"
+                    onClick={()=>onReservation(s)}>{s.reservation?'Học lại':'Bảo lưu'}</Button>}
                   <Link to={`/course-study-plans?profile=${s.id}`} className="btn btn-light btn-sm" title="Lịch học và số buổi"><i className="bi bi-calendar-week text-primary"/></Link>
                   <Link
                     to={`/tuition-receipts?profile=${s.id}`}

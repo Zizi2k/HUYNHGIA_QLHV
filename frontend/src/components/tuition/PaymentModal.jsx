@@ -1,5 +1,6 @@
+import PaymentChannelFields, {paymentChannel} from './PaymentChannelFields';
 import { useEffect, useState } from 'react';
-import { Modal, Form, Button, Row, Col } from 'react-bootstrap';
+import { Modal, Form, Button, Row } from 'react-bootstrap';
 import { tuitionService } from '../../services';
 import { currentMonthValue } from './tuitionConstants';
 import { openPaymentReceipt } from '../../utils/tuitionReceipt';
@@ -7,10 +8,10 @@ import { openPaymentReceipt } from '../../utils/tuitionReceipt';
 const defaultForm = () => ({
   payment_type: 'tuition',
   amount: '',
-  method: 'cash',
+  method: 'cash', payment_channel:'cash',
   payment_date: new Date().toISOString().slice(0, 10),
   period_month: currentMonthValue(),
-  book_no: String(new Date().getFullYear()),
+  book_no: '',
   receipt_no: '',
   note: '',
 });
@@ -40,7 +41,7 @@ export default function PaymentModal({
       setForm({
         payment_type: payment.payment_type || 'tuition',
         amount: String(payment.amount ?? ''),
-        method: payment.method || 'cash',
+        method: payment.method || 'cash',payment_channel:paymentChannel(payment),
         payment_date: formatDateInput(payment.payment_date),
         period_month: formatMonthInput(payment.period_month),
         book_no: payment.book_no || String(new Date(payment.payment_date || Date.now()).getFullYear()),
@@ -113,13 +114,7 @@ export default function PaymentModal({
             <Form.Label>Số tiền (đ)</Form.Label>
             <Form.Control type="number" min="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
           </Form.Group>
-          <Form.Group className="mb-3">
-            <Form.Label>Phương thức</Form.Label>
-            <Form.Select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
-              <option value="cash">Tiền mặt</option>
-              <option value="transfer">Chuyển khoản</option>
-            </Form.Select>
-          </Form.Group>
+          <Row className="g-2 mb-3"><PaymentChannelFields value={form} onChange={setForm} editableSerial/></Row>
           <Form.Group className="mb-3">
             <Form.Label>Ngày thu</Form.Label>
             <Form.Control type="date" value={form.payment_date} onChange={(e) => setForm({ ...form, payment_date: e.target.value })} required />
@@ -128,29 +123,6 @@ export default function PaymentModal({
             <Form.Label>Tháng áp dụng</Form.Label>
             <Form.Control type="month" value={form.period_month} onChange={(e) => setForm({ ...form, period_month: e.target.value })} required />
           </Form.Group>
-          <Row>
-            <Col md={6}>
-              <Form.Group className="mb-3">
-                <Form.Label>Quyển số</Form.Label>
-                <Form.Control
-                  value={form.book_no}
-                  onChange={(e) => setForm({ ...form, book_no: e.target.value })}
-                  placeholder="VD: 2026"
-                />
-              </Form.Group>
-            </Col>
-            <Col md={6}>
-              <Form.Group className="mb-3">
-                <Form.Label>Số</Form.Label>
-                <Form.Control
-                  value={form.receipt_no}
-                  onChange={(e) => setForm({ ...form, receipt_no: e.target.value })}
-                  placeholder="VD: 000023"
-                />
-                <Form.Text className="text-muted">Để trống → hệ thống tự sinh theo mã phiếu</Form.Text>
-              </Form.Group>
-            </Col>
-          </Row>
           <Form.Group>
             <Form.Label>Ghi chú</Form.Label>
             <Form.Control as="textarea" rows={2} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />

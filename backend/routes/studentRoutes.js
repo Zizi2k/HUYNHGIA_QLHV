@@ -5,7 +5,7 @@ const {
 } = require('../controllers/trainingCourseController');
 const {
   getOverview, getNextCode, createEnrollment, updateEnrollment, transferStudent,
-  reconcileDuplicates,
+  reconcileDuplicates,changeReservation,
 } = require('../controllers/studentManagementController');
 
 const router = express.Router();
@@ -27,5 +27,6 @@ router.get('/next-code', getNextCode);
 router.post('/enroll', createEnrollment);
 router.put('/enroll/:id', updateEnrollment);
 router.post('/enroll/:id/transfer', transferStudent);
+router.patch('/enroll/:id/reservation',changeReservation);
 
 module.exports = router;

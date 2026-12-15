@@ -12,6 +12,8 @@ export default function TransferClassModal({
   onSuccess,
 }) {
   const [targetClassId, setTargetClassId] = useState('');
+  const [feePolicy,setFeePolicy]=useState('keep');
+  const [studentCode,setStudentCode]=useState('');
   const [renew, setRenew] = useState(false);
   const [next, setNext] = useState({});
   const [saving, setSaving] = useState(false);
@@ -20,7 +22,7 @@ export default function TransferClassModal({
   const availableClasses = useMemo(() => {
     if (!student) return [];
     return classes.filter(
-      (c) => c.subject === student.subject && (renew || Number(c.id) !== Number(student.class_id)),
+      (c) => c.subject === student.subject && c.class_kind!=='enrichment' && (renew || Number(c.id) !== Number(student.class_id)),
     );
   }, [classes, student, renew]);
 
@@ -28,7 +30,8 @@ export default function TransferClassModal({
     if (!show) return;
     setError('');
     setTargetClassId('');
-    setRenew(student?.enrollment_status === 'expired' || Boolean(student?.course_debts?.length));
+    setRenew(student?.enrollment_status === 'expired');
+    setFeePolicy('keep');setStudentCode(student?.student_code||'');
     setNext({course_id:student?.course_id || '',start_date:new Date(Date.now()+25200000).toISOString().slice(0,10),tuition:student?.fee_after_discount ?? '',books:0});
   }, [show, student]);
 
@@ -43,6 +46,7 @@ export default function TransferClassModal({
     try {
       const res = await studentService.transferClass(student.id, {
         class_id: parseInt(targetClassId, 10),
+        fee_policy:feePolicy,student_code:studentCode.trim(),
         ...(renew ? {next_course:{...next,course_id:Number(next.course_id),tuition:Number(next.tuition),books:Number(next.books)}} : {}),
       });
       alert(res.data.message);
@@ -74,11 +78,11 @@ export default function TransferClassModal({
             <div><strong>Lớp hiện tại:</strong> {currentClassName}</div>
           </Alert>
 
-          <Form.Check type="checkbox" className="mb-3" checked={renew} disabled={Boolean(student.course_debts?.length)}
+          <Form.Check type="checkbox" className="mb-3" checked={renew}
             label="Kết thúc khóa cũ và đăng ký khóa mới" onChange={e=>{setRenew(e.target.checked);setTargetClassId('');}}/>
           {renew && <div className="border rounded p-3 mb-3">
             <div className="fw-semibold mb-2">Công nợ khóa trước: {Number(student.total_debt||0).toLocaleString('vi-VN')} đ</div>
-            <div className="small mb-2">Giữ nguyên tài khoản, mã học viên và phiếu thu cũ. Công nợ cũ được thu trước; không chuyển khoản tiền đã đóng sang khóa mới.</div>
+            <div className="small mb-2">Giữ nguyên tài khoản và phiếu thu cũ. Công nợ cũ được thu trước; không chuyển khoản tiền đã đóng sang khóa mới.</div>
             <Form.Label>Khóa học mới</Form.Label>
             <Form.Select required value={next.course_id??''} onChange={e=>setNext({...next,course_id:e.target.value})}>
               <option value="">Chọn khóa học</option>
@@ -89,6 +93,28 @@ export default function TransferClassModal({
             </Form.Group>)}
             <div className="mt-2 fw-semibold">Tổng cần thu dự kiến: {(Number(student.total_debt||0)+Number(next.tuition||0)+Number(next.books||0)).toLocaleString('vi-VN')} đ</div>
           </div>}
+          {!renew&&<Form.Group className="mb-3">
+            <Form.Label>Học phí khi chuyển lớp</Form.Label>
+            <Form.Select value={feePolicy} onChange={event=>setFeePolicy(event.target.value)}>
+              <option value="keep">Giữ nguyên học phí hiện tại</option>
+              <option value="destination">Tính theo số buổi còn lại của lớp mới</option>
+            </Form.Select>
+            <Form.Text>Các khoản đã đóng tiếp tục được đối soát trên hồ sơ hiện tại.</Form.Text>
+          </Form.Group>}
+          <Form.Group className="mb-3">
+            <Form.Label>Mã học viên</Form.Label>
+            <Form.Control value={studentCode} onChange={event=>setStudentCode(event.target.value)}
+              maxLength={50} placeholder={student.student_code}/>
+            <Button type="button" size="sm" variant="outline-secondary" className="mt-2"
+              onClick={async()=>{
+                try{
+                  const prefix=String(student.student_code||'HG').slice(0,2);
+                  const {data}=await studentService.getNextCode(student.subject,prefix);
+                  setStudentCode(data.next_code);
+                }catch(error){setError(error.response?.data?.message||'Không thể lấy mã gợi ý.');}
+              }}>Gợi ý mã mới</Button>
+            <Form.Text className="d-block">Để nguyên hoặc bỏ trống để giữ mã hiện tại.</Form.Text>
+          </Form.Group>
           {availableClasses.length === 0 ? (
             <Alert variant="warning" className="mb-0">
               Không có lớp khác cùng môn để chuyển. Tạo thêm lớp hoặc cập nhật môn cho lớp.
