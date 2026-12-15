@@ -1,3 +1,4 @@
+const {ensureReceiptBooks,receiptNumber,courseSnapshot}=require('../services/receiptBooks');
 const router = require('express').Router();
 const pool = require('../config/db');
 const { appendStudentCodeScopeSql, isSuperAdmin } = require('../utils/adminScope');
@@ -82,14 +83,15 @@ async function save(req, res, access) {
   const amount = money(b.amount, 1);
   const paymentDate = date(b.payment_date);
   if (paymentDate > vnToday() || typeof b.period_month !== 'string' || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(b.period_month) ||
-    !['tuition', 'book', 'both'].includes(b.payment_type) || !['cash', 'transfer'].includes(b.method)) fail(400, 'Thông tin thanh toán không hợp lệ');
-  const fields = [b.payment_type, amount, b.method, paymentDate, b.period_month, field(b.note, 500), field(b.book_no, 20), field(b.receipt_no, 20)];
+    !['tuition', 'book', 'both'].includes(b.payment_type) || (!b.payment_channel && !['cash', 'transfer'].includes(b.method))) fail(400, 'Thông tin thanh toán không hợp lệ');
+  await ensureReceiptBooks();
   const {ensureSessionTuition}=require('../services/sessionTuition');
   await ensureSessionTuition();
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
     const raw = await profile(conn, req.params.id, access, true);
+    if(raw.reservation)fail(409,'Hồ sơ đang bảo lưu. Hãy cho học lại trước khi thu hoặc sửa phiếu.');
     const [row] = await applySessionFees(conn,[raw],b.period_month);
     if(row.session_billing&&(b.next||b.payment_type==='both'))fail(400,'Học phí theo buổi: thu riêng học phí hoặc sách, không mở khóa mới.');
     const payments = await paymentRows(conn, row.id, true);
@@ -105,13 +107,21 @@ async function save(req, res, access) {
     const debt = computeDebt(row, payments.filter((p) => p.id !== id));
     const limit = { tuition: debt.tuition_debt, book: debt.book_debt, both: debt.total_debt }[b.payment_type];
     if (amount * 100 > Math.round(limit * 100)) fail(400, 'Số tiền vượt quá khoản còn phải thu.');
+    const previous=payments.find(p=>Number(p.id)===id);
+    const serial=await receiptNumber(conn,b,previous,req.user);
+    const fields=[b.payment_type,amount,serial.method,paymentDate,b.period_month,field(b.note,500),serial.book,serial.number,serial.channel];
     if (id) {
-      await conn.query(`UPDATE tuition_payments SET payment_type=?,amount=?,method=?,payment_date=?,period_month=?,note=?,book_no=?,receipt_no=? WHERE id=?`, [...fields, id]);
+      await conn.query(`UPDATE tuition_payments SET payment_type=?,amount=?,method=?,payment_date=?,period_month=?,note=?,book_no=?,receipt_no=?,payment_channel=? WHERE id=?`, [...fields, id]);
     } else {
       const [inserted] = await conn.query(`INSERT INTO tuition_payments
-        (payment_type,amount,method,payment_date,period_month,note,book_no,receipt_no,profile_id,recorded_by)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`, [...fields, row.id, req.user.id]);
+        (payment_type,amount,method,payment_date,period_month,note,book_no,receipt_no,payment_channel,profile_id,recorded_by,course_snapshot)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, [...fields, row.id, req.user.id, courseSnapshot(row)]);
       id = inserted.insertId;
+      if(transferHistory(row).length){
+        const issued={id,amount,payment_type:b.payment_type,period_month:b.period_month};
+        const snapshot=courseSnapshot(receiptCourseProfile(issued,row,[...payments,issued]));
+        await conn.query('UPDATE tuition_payments SET course_snapshot=? WHERE id=?',[snapshot,id]);
+      }
     }
     if (b.next) {
       const tuition = money(b.next.tuition);

@@ -248,6 +248,15 @@ export default function StudentsPage() {
             rowOffset={studio ? offset : 0}
             totalCount={students.length}
             onEdit={handleEdit}
+            onReservation={async student=>{
+              const action=student.reservation?'resume':'pause';
+              const message=student.reservation?
+                `Cho ${student.fullname} học lại với ${student.reservation.remaining_days} ngày còn lại?`:
+                `Bảo lưu học phí và số ngày còn lại của ${student.fullname}?`;
+              if(!window.confirm(message))return;
+              try{await studentService.changeReservation(student.id,action);loadOverview();}
+              catch(error){window.alert(error.response?.data?.message||'Không thể cập nhật bảo lưu.');}
+            }}
             onTransfer={handleTransfer}
           />
           {studio && students.length > 0 && <nav className="studio-pagination" aria-label="Phân trang học viên">

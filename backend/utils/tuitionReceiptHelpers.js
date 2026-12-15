@@ -51,11 +51,25 @@ function formatBookNo(value, paymentDate) {
 }
 
 function receiptCourseProfile(payment, profile, payments) {
-  if (!transferHistory(profile).length) return profile;
-  const parts=computeDebt(profile,payments).payment_allocations?.[payment.id] || [];
-  if (!parts.length) return profile;
-  const labels=[...new Set(parts.map(p=>p.class_label).filter(Boolean))].join(' / ');
-  return {...profile,current_class:labels,class_label:labels,linked_class_name:labels,course_name:[...new Set(parts.map(p=>p.course_ref))].join(' · ')};
+  const snap=typeof payment.course_snapshot==='string'?JSON.parse(payment.course_snapshot):payment.course_snapshot;
+  if(snap)return {...profile,...snap,linked_class_name:snap.class_label};
+  const history=transferHistory(profile);
+  const original=history.find(c=>Number(payment.id)<=Number(c.cutoff_payment_id));
+  if(original)return {...profile,...original,linked_class_name:original.class_label};
+  if(history.length){
+    const parts=computeDebt(profile,payments).payment_allocations?.[payment.id]||[];
+    const refs=new Set(parts.map(part=>part.course_ref));
+    const labels=[...new Set(parts.map(part=>part.class_label).filter(Boolean))].join(' / ');
+    const historical=refs.size===1?history.find(item=>refs.has(item.course_ref)):null;
+    if(historical)return {...profile,...historical,linked_class_name:historical.class_label};
+    if(labels)return {...profile,class_label:labels,linked_class_name:labels,course_name:[...refs].join(' · ')};
+  }
+  return profile;
+}
+
+function dateLabel(value){
+  const {dateKey}=require('../services/classTerm');
+  return value ? dateKey(value).split('-').reverse().join('/') : '';
 }
 
 function buildReceiptData(payment, profile, recorder) {
@@ -65,7 +79,7 @@ function buildReceiptData(payment, profile, recorder) {
 
   return {
     receiptNo: formatReceiptSerial(payment.receipt_no, payment.id),
-    bookNo: formatBookNo(payment.book_no, payment.payment_date),
+    bookNo: payment.payment_channel==='outside'&&!payment.book_no?'—':formatBookNo(payment.book_no,payment.payment_date),
     org,
     payerName: profile.fullname,
     payerAddress: profile.current_class || profile.class_label || '',
@@ -77,7 +91,9 @@ function buildReceiptData(payment, profile, recorder) {
     payerSignatureName: profile.fullname,
     treasurerName: recorder?.fullname || recorder?.recorder_name || '',
     note: payment.note || '',
-    method: payment.method,
+    method: {cash:'Tiền mặt',nam_a:'Chuyển khoản Trung tâm · Nam Á',acb:'Chuyển khoản Trung tâm · ACB',outside:'Chuyển khoản ngoài'}[payment.payment_channel] || (payment.method==='cash'?'Tiền mặt':'Chuyển khoản'),
+    courseStart: dateLabel(profile.start_date),
+    courseEnd: dateLabel(profile.end_date),
     periodMonth: payment.period_month,
     studentCode: profile.student_code,
     studentClass: profile.linked_class_name || profile.class_label,

@@ -197,7 +197,7 @@ export default function AddStudentModal({
   show,
   onHide,
   withTuition = true,
-  configureBilling=false,classId,classTerm,freeClass=false,canPlan=false,linkMode=false,onSelectLinked,
+  configureBilling=false,classId,classTerm,freeClass=false,manualCode=false,canPlan=false,linkMode=false,onSelectLinked,
   subjectLabel,
   loadingMeta,
   saving,
@@ -237,7 +237,7 @@ export default function AddStudentModal({
             <>
               {withTuition && subjectLabel && (
                 <Alert variant="info" className="py-2 small">
-                  Môn học: <strong>{subjectLabel}</strong>. Mã học viên được tự sinh theo danh sách môn.
+                  Môn học: <strong>{subjectLabel}</strong>. Mã được gợi ý theo môn học.
                 </Alert>
               )}
 
@@ -257,7 +257,9 @@ export default function AddStudentModal({
                 <Col md={withTuition ? 6 : 12}>
                   <Form.Group>
                     <Form.Label>Mã học viên <span className="text-danger">*</span></Form.Label>
-                    <Form.Control value={form.code} readOnly required className="bg-light" />
+                    <Form.Control value={form.code} readOnly={!manualCode} required={!manualCode} maxLength={50}
+                      placeholder="Để trống để tự cấp mã" onChange={event=>onChange('code',event.target.value)}/>
+                    {manualCode&&<Form.Text>Dùng mã gợi ý, nhập mã khác hoặc để trống để tự cấp.</Form.Text>}
                   </Form.Group>
                 </Col>
                 <Col md={withTuition ? 6 : 12}>

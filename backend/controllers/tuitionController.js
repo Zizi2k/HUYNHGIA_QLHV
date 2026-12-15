@@ -1,3 +1,4 @@
+const {ensureReceiptBooks,receiptNumber,courseSnapshot}=require('../services/receiptBooks');
 const pool = require('../config/db');
 const {applySessionFees,vnMonth,getPlan,ensureSessionTuition}=require('../services/sessionTuition');
 const { enrichProfile, parseAmount, SUBJECTS, resolveTuitionAmounts } = require('../utils/tuitionHelpers');
@@ -219,6 +220,7 @@ const getProfiles = async (req, res) => {
           amount: p.amount,
           payment_type: p.payment_type,
           method: p.method,
+          payment_channel: p.payment_channel,
           period_month: p.period_month,
           note: p.note,
           book_no: p.book_no,
@@ -351,7 +353,7 @@ const updateProfile = async (req, res) => {
       discount_id,
     });
 
-    const [existing] = await conn.query(`SELECT course_id, start_date, end_date, student_code FROM tuition_profiles tp WHERE tp.id=?${CENTER_TUITION}`, [
+    const [existing] = await conn.query(`SELECT course_id, start_date, end_date, student_code,reservation FROM tuition_profiles tp WHERE tp.id=?${CENTER_TUITION}`, [
       req.params.id,
     ]);
     if (existing.length === 0) {
@@ -365,6 +367,7 @@ const updateProfile = async (req, res) => {
     }
 
     let courseId = course_id ?? existing[0]?.course_id ?? null;
+    if(existing[0]?.reservation)return res.status(409).json({message:'Hồ sơ đang bảo lưu.'});
     let startDate = start_date ?? existing[0]?.start_date ?? null;
     let endDate = existing[0]?.end_date ?? null;
 
@@ -417,8 +420,11 @@ const createPayment = async (req, res) => {
       return res.status(400).json({ message: 'Loại thu không hợp lệ' });
     }
 
+    await ensureReceiptBooks();
+    await ensureSessionTuition();
+    await conn.beginTransaction();
     const [profiles] = await conn.query(
-      `SELECT tp.id, tp.student_code, tp.user_id, tp.class_label FROM tuition_profiles tp WHERE tp.id=?${CENTER_TUITION}`,
+      `SELECT tp.* FROM tuition_profiles tp WHERE tp.id=?${CENTER_TUITION} FOR UPDATE`,
       [profile_id],
     );
     if (profiles.length === 0) {
@@ -430,6 +436,7 @@ const createPayment = async (req, res) => {
       return res.status(scopeErr.status || 403).json({ message: scopeErr.message });
     }
 
+    if(profiles[0].reservation)return res.status(409).json({message:'Hồ sơ đang bảo lưu.'});
     if (payment_type==='both') {
       await ensureSessionTuition();
       if ((await getPlan(conn, profiles[0].id, period_month))?.rules.length) return res.status(400).json({message:'Học phí theo buổi: hãy thu học phí và sách riêng.'});
@@ -439,33 +446,34 @@ const createPayment = async (req, res) => {
       await conn.query('UPDATE tuition_profiles SET user_id = ? WHERE id = ?', [userId, profile_id]);
     }
 
+    const serial=await receiptNumber(conn,req.body,null,req.user);
     const [result] = await conn.query(
       `INSERT INTO tuition_payments
-       (profile_id, payment_type, amount, method, payment_date, period_month, note, book_no, receipt_no, recorded_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (profile_id, payment_type, amount, method, payment_date, period_month, note, book_no, receipt_no, recorded_by,payment_channel,course_snapshot)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        profile_id, payment_type, parseAmount(amount), method || 'cash',
+        profile_id, payment_type, parseAmount(amount), serial.method,
         payment_date || new Date().toISOString().slice(0, 10),
         period_month, note || null,
-        book_no ? String(book_no).trim() : null,
-        receipt_no ? String(receipt_no).trim() : null,
-        req.user.id,
+        serial.book, serial.number, req.user.id, serial.channel,courseSnapshot(profiles[0]),
       ],
     );
 
+    await conn.commit();
     res.status(201).json({
       id: result.insertId,
       message: 'Ghi nhận thanh toán thành công',
       receipt_url: `/api/tuition/payments/${result.insertId}/receipt`,
     });
   } catch (err) {
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+    res.status(err.status||500).json({ message:err.status?err.message:'Không thể lưu phiếu thu.' });
   } finally {
-    conn.release();
+    try{await conn.rollback();}finally{conn.release();}
   }
 };
 
 const updatePayment = async (req, res) => {
+  let conn;
   try {
     const { payment_type, amount, method, payment_date, period_month, note, book_no, receipt_no } = req.body;
     if (!payment_type || amount == null || !period_month) {
@@ -475,11 +483,15 @@ const updatePayment = async (req, res) => {
       return res.status(400).json({ message: 'Loại thu không hợp lệ' });
     }
 
-    const [payments] = await pool.query(
-      `SELECT tp.*, p.student_code
+    await ensureReceiptBooks();
+    await ensureSessionTuition();
+    conn=await pool.getConnection();
+    await conn.beginTransaction();
+    const [payments] = await conn.query(
+      `SELECT tp.*, p.student_code,p.reservation
        FROM tuition_payments tp
        JOIN tuition_profiles p ON tp.profile_id = p.id
-       WHERE tp.id = ?${CENTER_TUITION.replaceAll('tp.', 'p.')}`,
+       WHERE tp.id = ?${CENTER_TUITION.replaceAll('tp.', 'p.')} FOR UPDATE`,
       [req.params.id],
     );
     if (payments.length === 0) {
@@ -492,29 +504,31 @@ const updatePayment = async (req, res) => {
     }
 
     const old = payments[0];
+    if(old.reservation)return res.status(409).json({message:'Hồ sơ đang bảo lưu.'});
     if(payment_type==='both'){
       await ensureSessionTuition();
       if((await getPlan(pool,old.profile_id,period_month))?.rules.length)return res.status(400).json({message:'Học phí theo buổi: hãy thu học phí và sách riêng.'});
     }
     const parsedAmount = parseAmount(amount);
-    const nextMethod = method || 'cash';
+    const serial=await receiptNumber(conn,req.body,old,req.user);
+    const nextMethod = serial.method;
     const nextDate = payment_date || old.payment_date;
 
-    const [updated] = await pool.query(
+    const [updated] = await conn.query(
       `UPDATE tuition_payments tp JOIN tuition_profiles p ON p.id=tp.profile_id
        SET payment_type = ?, amount = ?, method = ?, payment_date = ?, period_month = ?, note = ?,
-           book_no = ?, receipt_no = ?
+           book_no = ?, receipt_no = ?, payment_channel=?
        WHERE tp.id = ? AND tp.id > p.cycle_after_payment_id`,
       [
         payment_type, parsedAmount, nextMethod, nextDate, period_month, note || null,
-        book_no ? String(book_no).trim() : null,
-        receipt_no ? String(receipt_no).trim() : null,
+        serial.book, serial.number, serial.channel,
         req.params.id,
       ],
     );
     if (!updated.affectedRows) return res.status(409).json({ message: 'Không thể sửa phiếu của khóa đã kết thúc' });
 
     await logAction({
+      conn,
       actorId: req.user.id,
       action: 'update',
       resourceType: 'tuition_payment',
@@ -541,14 +555,15 @@ const updatePayment = async (req, res) => {
       },
     });
 
+    await conn.commit();
     res.json({
       id: Number(req.params.id),
       message: 'Cập nhật phiếu thu thành công',
       receipt_url: `/api/tuition/payments/${req.params.id}/receipt`,
     });
   } catch (err) {
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
-  }
+    res.status(err.status||500).json({ message:err.status?err.message:'Không thể lưu phiếu thu.' });
+  } finally { if(conn){try{await conn.rollback();}finally{conn.release();}} }
 };
 
 const deletePayment = async (req, res) => {
@@ -569,7 +584,7 @@ const deletePayment = async (req, res) => {
       return res.status(scopeErr.status || 403).json({ message: scopeErr.message });
     }
     const [deleted] = await pool.query(`DELETE tp FROM tuition_payments tp JOIN tuition_profiles p ON p.id=tp.profile_id
-      WHERE tp.id=? AND tp.id>p.cycle_after_payment_id`, [req.params.id]);
+      WHERE tp.id=? AND tp.id>p.cycle_after_payment_id AND p.reservation IS NULL`, [req.params.id]);
     if (!deleted.affectedRows) return res.status(409).json({ message: 'Không thể xóa phiếu của khóa đã kết thúc' });
     await logAction({
       actorId: req.user.id,
@@ -737,6 +752,7 @@ const getPaymentReceiptPdf = async (req, res) => {
 
 const getStudentReceipts = async (req, res) => {
   try {
+    await ensureReceiptBooks();
     if (req.user.role !== 'student') {
       return res.status(403).json({ message: 'Chỉ dành cho học sinh' });
     }
@@ -752,7 +768,7 @@ const getStudentReceipts = async (req, res) => {
 
     const [payments] = await pool.query(
       `SELECT tp.id, tp.payment_type, tp.amount, tp.method, tp.payment_date,
-        tp.period_month, tp.note, tp.book_no, tp.receipt_no, tp.created_at,
+        tp.period_month, tp.note, tp.book_no, tp.receipt_no, tp.created_at,tp.payment_channel,
         p.fullname, p.student_code, u.fullname AS recorder_name
        FROM tuition_payments tp
        JOIN tuition_profiles p ON tp.profile_id = p.id
