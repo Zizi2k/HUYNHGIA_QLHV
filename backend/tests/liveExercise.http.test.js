@@ -25,6 +25,8 @@ test('HTTP: giáo viên, hai học sinh cùng lớp và tài khoản ngoài lớ
   const present = new Set();
   const rows = (values = []) => [values];
   const query = async (sql, params = []) => {
+    if (sql.startsWith('ALTER TABLE users ADD COLUMN teacher_deleted_at')) return rows();
+    if (sql.startsWith('SELECT status FROM users')) return rows([{status: 1}]);
     if (sql.startsWith('ALTER TABLE classes ADD COLUMN archived_at')) return rows();
     if (sql.startsWith('CREATE TABLE')) return rows();
     if (sql.startsWith('SELECT management_type,archived_at FROM classes')) return rows([{ management_type: managementType }]);

@@ -152,17 +152,16 @@ const createEnrollment = async (req, res) => {
   try {
     const {
       subject, class_id, course_id, start_date,
-      fullname, phone, zalo, code, tuition, link_user_id,
+      fullname, phone, zalo, code, link_user_id,
     } = req.body;
 
+    let {tuition}=req.body;
+    await require('../services/classTerm').ensureClassTerm();
     if (!subject || !SUBJECTS[subject]) {
       return res.status(400).json({ message: 'Môn học không hợp lệ' });
     }
     if (!class_id) {
       return res.status(400).json({ message: 'Vui lòng chọn lớp học' });
-    }
-    if (!course_id) {
-      return res.status(400).json({ message: 'Vui lòng chọn khóa học' });
     }
     if (!start_date) {
       return res.status(400).json({ message: 'Vui lòng nhập ngày bắt đầu' });
@@ -171,35 +170,39 @@ const createEnrollment = async (req, res) => {
       return res.status(400).json({ message: 'Vui lòng nhập họ tên' });
     }
 
-    const tuitionError = validateTuitionFields(tuition);
-    if (tuitionError) {
-      return res.status(400).json({ message: tuitionError });
-    }
-
     const [classes] = await conn.query('SELECT * FROM classes WHERE id = ?', [class_id]);
     if (classes.length === 0) {
       return res.status(404).json({ message: 'Không tìm thấy lớp học' });
     }
     if (!(await assertClassAccess(req.user, class_id, res, { manage: true }))) return;
     const classRow = classes[0];
+    const auto=Boolean(classRow.class_term&&classRow.management_type==='center')||classRow.class_kind==='enrichment';
+    if(!course_id&&!auto)return res.status(400).json({message:'Vui lòng chọn khóa học'});
+    if(auto)tuition={...tuition,base_fee:0,fee_before_discount:0,fee_after_discount:0,book_fee:tuition?.book_fee||0,
+      planned_sessions:undefined,weekly_selection:undefined};
+    const tuitionError = validateTuitionFields(tuition);
+    if (tuitionError) {
+      return res.status(400).json({ message: tuitionError });
+    }
+
     const classSubject = resolveClassSubject(classRow);
     if (classSubject && classSubject !== subject) {
       return res.status(400).json({ message: 'Lớp học không thuộc môn đã chọn' });
     }
 
-    const [courses] = await conn.query(
+    const [courses] = course_id ? await conn.query(
       'SELECT * FROM training_courses WHERE id = ? AND is_active = TRUE',
       [course_id]
-    );
-    if (courses.length === 0) {
+    ) : [[]];
+    if (course_id && courses.length === 0) {
       return res.status(404).json({ message: 'Không tìm thấy khóa học' });
     }
-    if (courses[0].subject !== subject) {
+    if (courses[0] && courses[0].subject !== subject) {
       return res.status(400).json({ message: 'Khóa học không thuộc môn đã chọn' });
     }
 
-    const endDate = addMonthsToDate(start_date, courses[0].duration_months);
-    if (!endDate) {
+    const endDate = courses[0] ? addMonthsToDate(start_date, courses[0].duration_months) : null;
+    if (courses[0] && !endDate) {
       return res.status(400).json({ message: 'Ngày bắt đầu không hợp lệ' });
     }
 
@@ -266,7 +269,7 @@ const createEnrollment = async (req, res) => {
       phone: phone?.trim() || null,
       zalo: zalo?.trim() || null,
       tuition: tuition || {},
-      courseId: course_id,
+      courseId: course_id || null,
       startDate: start_date,
       endDate, actor: req.user,
     });
@@ -275,12 +278,13 @@ const createEnrollment = async (req, res) => {
     await regenerateClassUsernames(conn, class_id);
     await conn.commit();
 
+    const [[savedProfile]]=await conn.query("SELECT DATE_FORMAT(end_date,'%Y-%m-%d') AS end_date FROM tuition_profiles WHERE id=?",[profileId]);
     res.status(201).json({
       message: 'Thêm học viên thành công',
       id: profileId,
       user_id: userId,
       student_code: studentCode,
-      end_date: endDate,
+      end_date: savedProfile.end_date,
       class_id,
     });
   } catch (err) {
@@ -289,7 +293,7 @@ const createEnrollment = async (req, res) => {
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({ message: 'Học viên đã tồn tại hoặc trùng hồ sơ môn học' });
     }
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+    res.status(err.status || 500).json({ message: err.status ? err.message : 'Không thể lưu ghi danh.' });
   } finally {
     conn.release();
   }

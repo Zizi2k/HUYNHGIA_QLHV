@@ -359,7 +359,7 @@ const importStudents = async (req, res) => {
     const currentClass = classes[0];
     if(!isAdmin&&req.user.role==='teacher'){const {ensureDepartments,managerStatus}=require('../services/staffDepartments');await ensureDepartments();isAdmin=await managerStatus(pool,req.user.id);}
     const study=require('../services/courseStudyPlan'),shifts=require('../services/studyShifts');
-    await study.ensureStudyPlans();await shifts.ensureShifts();
+    await study.ensureStudyPlans();await shifts.ensureShifts();await require('../services/classTerm').ensureClassTerm();
     const catalog=await shifts.listShifts(conn);
 
     const rows = parseSheet(req.file.path);

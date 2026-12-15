@@ -600,6 +600,8 @@ async function ensureSchema() {
     )
   `);
 
+    await require('../services/classTerm').ensureClassTerm();
+    await require('../utils/teacherAccountArchive').ensureTeacherArchive();
   } catch (err) {
     console.warn('ensureSchema:', err.message);
   }

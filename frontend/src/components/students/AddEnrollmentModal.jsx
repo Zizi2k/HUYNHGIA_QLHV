@@ -1,3 +1,4 @@
+import { classTermValue } from '../class/ClassTermFields';
 import WeeklyShiftFields from './WeeklyShiftFields';
 import { billingFields, EnrollmentBillingFields } from '../tuition/EnrollmentBillingFields';
 import { useEffect, useMemo, useState } from 'react';
@@ -5,7 +6,7 @@ import {
   Modal, Form, Button, Alert, Spinner, Row, Col,
 } from 'react-bootstrap';
 import { useAuth } from '../../context/AuthContext';
-import { studentService, tuitionService } from '../../services';
+import { classService, studentService, tuitionService } from '../../services';
 import {
   SUBJECT_OPTIONS, CODE_PREFIX_OPTIONS, calcEndDate, formatDateVi, todayDateValue,
 } from './studentConstants';
@@ -57,6 +58,20 @@ export default function AddEnrollmentModal({
   const [error, setError] = useState('');
 
   const isEdit = !!editStudent;
+
+  const currentClass=classes.find(item=>String(item.id)===String(form.class_id));
+  const classTerm=!isEdit&&currentClass?.management_type==='center'&&classTermValue(currentClass.class_term);
+  const freeClass=!isEdit&&currentClass?.class_kind==='enrichment';
+  const automatic=Boolean(classTerm)||freeClass;
+  const [quote,setQuote]=useState(null),[quoteError,setQuoteError]=useState('');
+  useEffect(()=>{
+    setQuote(null);setQuoteError('');
+    if(!show||!classTerm||!form.start_date)return;
+    let active=true;
+    classService.quoteEnrollment(form.class_id,form.start_date).then(({data})=>{if(active)setQuote(data);})
+      .catch(err=>{if(active)setQuoteError(err.response?.data?.message||'Không thể tính học phí.');});
+    return()=>{active=false;};
+  },[show,classTerm?.startDate,classTerm?.endDate,form.class_id,form.start_date]);
 
   const filteredClasses = useMemo(
     () => classes.filter((c) => !form.subject || c.subject === form.subject),
@@ -270,7 +285,7 @@ export default function AddEnrollmentModal({
                     <Form.Select
                       value={form.course_id}
                       onChange={(e) => handleChange('course_id', e.target.value)}
-                      required
+                      required={!automatic}
                     >
                       <option value="">— Chọn khóa —</option>
                       {filteredCourses.map((c) => (
@@ -370,13 +385,17 @@ export default function AddEnrollmentModal({
 
               <hr className="my-4" />
               <h6 className="fw-bold mb-3">Thông tin học phí</h6>
-              <Form.Group className="border rounded p-3 mb-3"><Form.Label>Số buổi dự kiến toàn khóa (chính + tăng cường)</Form.Label><Form.Control type="number" required={!!form.weekly_selection?.length} min="1" max="520" step="1" value={form.planned_sessions||''} onChange={e=>handleChange('planned_sessions',e.target.value)}/>{Number(form.planned_sessions)>0&&<Form.Text className="text-success">Đơn giá phân bổ: {Math.round(Number(form.fee_after_discount||0)/Number(form.planned_sessions)).toLocaleString('vi-VN')} đ/buổi. Lịch tuần thiết lập tại Lịch học & tiến độ.</Form.Text>}</Form.Group>
+              {!automatic&&<Form.Group className="border rounded p-3 mb-3"><Form.Label>Số buổi dự kiến toàn khóa (chính + tăng cường)</Form.Label><Form.Control type="number" required={!!form.weekly_selection?.length} min="1" max="520" step="1" value={form.planned_sessions||''} onChange={e=>handleChange('planned_sessions',e.target.value)}/>{Number(form.planned_sessions)>0&&<Form.Text className="text-success">Đơn giá phân bổ: {Math.round(Number(form.fee_after_discount||0)/Number(form.planned_sessions)).toLocaleString('vi-VN')} đ/buổi. Lịch tuần thiết lập tại Lịch học & tiến độ.</Form.Text>}</Form.Group>}
               {!isEdit&&<EnrollmentBillingFields form={form} onChange={handleChange} classes={classes} mainClassId={form.class_id}/>}
-              {!isEdit&&<WeeklyShiftFields mainId={form.class_id} extraId={form.enrichment_class_id} classes={classes} value={form.weekly_selection||[]} onChange={v=>handleChange("weekly_selection",v)}/>}
+              {automatic&&<Alert variant="info">
+                {freeClass?'Lớp tăng cường miễn phí.':quote?`Kế thừa lịch lớp · Còn ${quote.remaining}/${quote.total} buổi · ${quote.fee.toLocaleString('vi-VN')} đ · Kết thúc ${quote.endDate}`:'Học phí được tính theo số buổi còn lại.'}
+              </Alert>}
+              {quoteError&&<Alert variant="danger">{quoteError}</Alert>}
+              {!isEdit&&!automatic&&<WeeklyShiftFields mainId={form.class_id} extraId={form.enrichment_class_id} classes={classes} value={form.weekly_selection||[]} onChange={v=>handleChange("weekly_selection",v)}/>}
               {isEdit&&editStudent.session_billing&&form.enrichment_dirty&&<div className="border rounded p-3 mb-3">
                 <Form.Label>Tháng áp dụng đơn giá/liên kết</Form.Label><Form.Control type="month" min={todayDateValue().slice(0,7)} required value={form.enrichment_effective_month} onChange={e=>handleChange('enrichment_effective_month',e.target.value)}/>
                 <Form.Text>Giữ đơn giá hiện có nếu để trống số buổi. Nhập số buổi để chia lại học phí sau giảm cho cả hai lớp.</Form.Text>
-                <Row className="mt-2"><Col><Form.Label>Buổi chính/tháng</Form.Label><Form.Control type="number" min="1" max="1000" value={form.main_sessions} onChange={e=>handleChange('main_sessions',e.target.value)}/></Col>{form.enrichment_class_id&&<Col><Form.Label>Buổi tăng cường/tháng</Form.Label><Form.Control type="number" min="1" max="1000" required={!!form.main_sessions} value={form.enrichment_sessions} onChange={e=>handleChange('enrichment_sessions',e.target.value)}/></Col>}</Row>
+                <Row className="mt-2"><Col><Form.Label>Buổi chính/tháng</Form.Label><Form.Control type="number" min="1" max="1000" value={form.main_sessions} onChange={e=>handleChange('main_sessions',e.target.value)}/></Col></Row>
               </div>}
               <Row className="g-3">
                 <Col md={6}>
@@ -403,7 +422,8 @@ export default function AddEnrollmentModal({
                     <Form.Control
                       type="number"
                       min="0"
-                      value={form.base_fee}
+                      value={automatic?(quote?.fee ?? (freeClass?0:'')):form.base_fee}
+                      disabled={automatic}
                       onChange={(e) => handleChange('base_fee', e.target.value)}
                       required
                     />
@@ -415,7 +435,8 @@ export default function AddEnrollmentModal({
                     <Form.Control
                       type="number"
                       min="0"
-                      value={form.fee_before_discount}
+                      value={automatic?(quote?.fee ?? (freeClass?0:'')):form.fee_before_discount}
+                      disabled={automatic}
                       onChange={(e) => handleChange('fee_before_discount', e.target.value)}
                       required
                     />
@@ -430,7 +451,8 @@ export default function AddEnrollmentModal({
                     <Form.Control
                       type="number"
                       min="0"
-                      value={form.fee_after_discount}
+                      value={automatic?(quote?.fee ?? (freeClass?0:'')):form.fee_after_discount}
+                      disabled={automatic}
                       onChange={(e) => handleChange('fee_after_discount', e.target.value)}
                       readOnly={feeAfterAuto}
                       className={feeAfterAuto ? 'bg-light' : ''}
@@ -444,7 +466,8 @@ export default function AddEnrollmentModal({
                     <Form.Control
                       type="number"
                       min="0"
-                      value={form.book_fee}
+                      value={freeClass?0:form.book_fee}
+                      disabled={freeClass}
                       onChange={(e) => handleChange('book_fee', e.target.value)}
                       required
                     />
@@ -485,7 +508,7 @@ export default function AddEnrollmentModal({
         </Modal.Body>
         <Modal.Footer>
           <Button variant="secondary" onClick={onHide}>Hủy</Button>
-          <Button type="submit" variant="primary" disabled={saving || loadingMeta}>
+          <Button type="submit" variant="primary" disabled={saving || loadingMeta || (classTerm&&!quote)}>
             {saving ? <><Spinner size="sm" className="me-2" />Đang lưu...</> : isEdit ? 'Cập nhật' : 'Thêm học viên'}
           </Button>
         </Modal.Footer>

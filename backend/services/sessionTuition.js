@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const { CENTER_TUITION } = require('../utils/tuitionProfileDb');
 const { appendStudentCodeScopeSql } = require('../utils/adminScope');
+const FREE_ENRICHMENT_FROM = '2026-12-15';
 const subjects = ['english','chinese','computer'];
 const vnMonth=()=>new Date(Date.now()+25200000).toISOString().slice(0,7);
 function fail(message,status=400){throw Object.assign(new Error(message),{status});}
@@ -26,6 +27,7 @@ function calculate(rules,attendance){
   for(const row of [...attendance].sort((a,b)=>String(a.session_date||"").localeCompare(String(b.session_date||""))||Number(a.session_id)-Number(b.session_id))){
     if(!['present','late'].includes(row.status))continue;
     const r=map.get(Number(row.class_id));if(!r)continue;
+    if(r.kind==='enrichment'&&String(row.session_date||'')>=FREE_ENRICHMENT_FROM)continue;
     const key=String(row.session_id);if(seen.has(key))continue;seen.add(key);
     const main=r.kind==='main'?r:map.get(r.mainClassId);if(!main)continue;
     const g=groups.get(r.classId)||{classId:r.classId,mainClassId:main.classId,kind:r.kind,rate:main.rate,sessions:0,amount:0};
@@ -69,8 +71,9 @@ async function applySessionFees(db,profiles,month=vnMonth()){
   if(!configured.length)return profiles;
   const ids=[...new Set(configured.map(p=>p.user_id))];
   const classIds=[...new Set(configured.flatMap(p=>byProfile.get(Number(p.id)).rules.map(r=>r.classId)))];
-  const [classes]=await db.query('SELECT id,name FROM classes WHERE id IN (?)',[classIds]);
+  const [classes]=await db.query('SELECT id,name,class_kind FROM classes WHERE id IN (?)',[classIds]);
   const classNames=new Map(classes.map(c=>[Number(c.id),c.name]));
+  const freeClasses=new Set(classes.filter(c=>c.class_kind==='enrichment').map(c=>Number(c.id)));
   const [records]=await db.query(`SELECT r.student_id,s.id AS session_id,s.class_id,r.status,DATE_FORMAT(s.session_date,'%Y-%m-%d') AS session_date
     FROM attendance_records r JOIN attendance_sessions s ON s.id=r.session_id JOIN classes c ON c.id=s.class_id
     WHERE r.student_id IN (?) AND s.session_date>=CONCAT(?,'-01') AND s.session_date<DATE_ADD(CONCAT(?,'-01'),INTERVAL 1 MONTH)
@@ -78,7 +81,7 @@ async function applySessionFees(db,profiles,month=vnMonth()){
   const byStudent=new Map();for(const r of records){const key=Number(r.student_id);if(!byStudent.has(key))byStudent.set(key,[]);byStudent.get(key).push(r);}
   return profiles.map(p=>{
     const plan=byProfile.get(Number(p.id));if(!plan?.rules.length||!p.user_id)return p;
-    const result=calculate(plan.rules,byStudent.get(Number(p.user_id))||[]);
+    const result=calculate(plan.rules,(byStudent.get(Number(p.user_id))||[]).filter(row=>!(freeClasses.has(Number(row.class_id))&&row.session_date>=FREE_ENRICHMENT_FROM)));
     result.details=result.details.map(d=>({...d,className:classNames.get(d.classId),mainClassName:classNames.get(d.mainClassId)}));
     return {...p,base_fee:result.amount,fee_before_discount:result.amount,fee_after_discount:result.amount,
       session_billing:{month,effective_month:plan.effective_month,first_month:plan.first_month,legacy_fee:Number(p.fee_after_discount)||0,original:{base_fee:p.base_fee,fee_before_discount:p.fee_before_discount,fee_after_discount:p.fee_after_discount},...result},book_fee:Number(p.book_fee)||0};

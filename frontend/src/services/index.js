@@ -8,6 +8,7 @@ export const authService = {
 };
 
 export const userService = {
+  getBulkCandidates: () => api.get('/users', { params: { bulk: 1 } }),
   getAll: (classId) => api.get('/users', { params: classId ? { class_id: classId } : {} }),
   getProfile: (id) => api.get(`/users/${id}/profile`),
   deleteBulk: (ids) => api.post('/users/bulk-delete', { ids }),
@@ -25,6 +26,8 @@ export const userService = {
 };
 
 export const classService = {
+  getManagementAccess: () => api.get('/classes/management-access'),
+  quoteEnrollment: (id, start_date) => api.get(`/classes/${id}/enrollment-quote`, { params: { start_date } }),
   getAll: (params) => api.get('/classes', { params: params || {} }),
   getShareTargets: (excludeClassId) => api.get('/classes/share-targets', {
     params: excludeClassId ? { exclude_class_id: excludeClassId } : {},

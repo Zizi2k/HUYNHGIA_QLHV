@@ -14,7 +14,8 @@ function ensureStudyPlans(){
  return schema;
 }
 async function classesFor(db,p){
- const [rows]=await db.query(`SELECT DISTINCT c.id,c.name,c.class_kind FROM classes c
+ await require('./classTerm').ensureClassTerm();
+ const [rows]=await db.query(`SELECT DISTINCT c.id,c.name,c.class_kind,c.class_term FROM classes c
  WHERE c.id=? OR (c.subject=? AND c.class_kind='enrichment' AND c.name=? AND EXISTS
  (SELECT 1 FROM class_members cm WHERE cm.class_id=c.id AND cm.user_id=?)
  AND c.management_type=(SELECT management_type FROM classes WHERE id=?))`,[p.class_id,p.subject,p.enrichment_class||'',p.user_id,p.class_id]);
@@ -87,15 +88,28 @@ async function attendanceFor(db,p,classes){
  return attendance;
 }
 async function details(db,p){
- const classes=await classesFor(db,p),plan=await getPlan(db,p),start=dateKey(p.start_date),ids=classes.map(c=>c.id);
+ const terms=require('./classTerm');
+ await terms.ensureClassTerm();
+ const classes=await classesFor(db,p),personal=await getPlan(db,p),start=dateKey(p.start_date),ids=classes.map(c=>c.id);
+ const inherited=classes.flatMap(c=>{
+   const term=terms.decodeTerm(c.class_term);
+   if(!term||!start)return [];
+   return terms.scheduledDates(term,start,dateKey(p.end_date)||term.endDate)
+     .map(slot=>({...slot,classId:Number(c.id)}));
+ }).sort((a,b)=>a.date.localeCompare(b.date)||a.start.localeCompare(b.start));
+ const classWeekly=classes.flatMap(c=>(terms.decodeTerm(c.class_term)?.weekly||[])
+   .map(slot=>({...slot,classId:Number(c.id)})));
+ const plan=classWeekly.length ? {planned_sessions:inherited.length,weekly:classWeekly,inherited:true} : personal;
  const count=plan?.planned_sessions||0,weekly=(plan?.weekly||[]).filter(r=>ids.some(id=>Number(id)===r.classId));
  const attendance=await attendanceFor(db,p,classes);
  const actual=attendance.length,remaining=Math.max(0,count-actual);
- const projected=project(start,count,weekly);
- const future=project(start>today()?start:today(),remaining,weekly,new Set(attendance.map(r=>r.date+':'+r.class_id)));
+ const projected=plan?.inherited?inherited:project(start,count,weekly);
+ const attended=new Set(attendance.map(r=>r.date+':'+r.class_id));
+ const future=plan?.inherited?inherited.filter(r=>r.date>=today()&&!attended.has(r.date+':'+r.classId)):
+   project(start>today()?start:today(),remaining,weekly,attended);
  const [bookings]=ids.length&&p.user_id?await db.query(`SELECT s.class_id,DATE_FORMAT(s.slot_date,'%Y-%m-%d') date,TIME_FORMAT(s.start_time,'%H:%i') start,TIME_FORMAT(s.end_time,'%H:%i') end
  FROM student_schedule_bookings b JOIN teacher_schedule_slots s ON s.id=b.slot_id
  WHERE b.student_id=? AND s.class_id IN (?) AND s.slot_date>=? ORDER BY s.slot_date,s.start_time LIMIT 520`,[p.user_id,ids,start||today()]):[[]];
- return {classes,plan,attendance,bookings,actual,remaining,actual_days:new Set(attendance.map(r=>r.date)).size,projected_days:new Set(projected.map(r=>r.date)).size,projected,future,deadline:projected.at(-1)?.date||null,expected_end:count&&actual>=count?attendance[count-1]?.date:future.at(-1)?.date||null};
+ return {billable_sessions:plan?.inherited?inherited.filter(slot=>Number(slot.classId)===Number(p.class_id)&&classes.some(c=>Number(c.id)===Number(p.class_id)&&c.class_kind!=='enrichment')).length:count,classes:classes.map(({class_term,...item})=>item),plan,attendance,bookings,actual,remaining,actual_days:new Set(attendance.map(r=>r.date)).size,projected_days:new Set(projected.map(r=>r.date)).size,projected,future,deadline:projected.at(-1)?.date||null,expected_end:count&&actual>=count?attendance[count-1]?.date:future.at(-1)?.date||null};
 }
 module.exports={ensureStudyPlans,classesFor,validatePlan,project,getPlan,savePlan,saveCount,details,revision,attendanceFor,overviewPlans};

@@ -23,6 +23,20 @@ async function insertTuitionProfile(conn, {
   studentCode, userId, fullname, subject, classId, classLabel,
   phone, zalo, tuition, courseId, startDate, endDate, actor,
 }) {
+  tuition={...tuition,...(tuition.billing_mode==='session'?{billing_mode:'course'}:{})};
+  const terms = require('../services/classTerm');
+  const [[classRow]] = await conn.query('SELECT * FROM classes WHERE id=? FOR UPDATE',[classId]);
+  const quote = classRow && terms.quote(classRow,startDate);
+  if(quote){
+    startDate=quote.startDate;
+    endDate=quote.endDate;
+    tuition={...tuition,base_fee:quote.fee,fee_before_discount:quote.fee,fee_after_discount:quote.fee,
+      billing_mode:tuition.enrichment_class_id?'course':undefined};
+  }
+  if(classRow?.class_kind==='enrichment'){
+    tuition={...tuition,base_fee:0,fee_before_discount:0,fee_after_discount:0,book_fee:0,
+      billing_mode:undefined,discount_id:null,discount_reason:null};
+  }
   const { feeBefore, feeAfter } = await resolveTuitionAmounts(conn, {
     fee_before_discount: tuition.fee_before_discount,
     fee_after_discount: tuition.fee_after_discount,
@@ -57,7 +71,7 @@ async function insertTuitionProfile(conn, {
       endDate || null,
     ]
   );
-  if (tuition.billing_mode) await require("../services/enrollmentBilling").configureEnrollment(conn,{profileId:result.insertId,userId,classId,subject,tuition,feeAfter,startDate,actor});
+  if (tuition.billing_mode && classRow?.class_kind !== 'enrichment') await require("../services/enrollmentBilling").configureEnrollment(conn,{profileId:result.insertId,userId,classId,subject,tuition,feeAfter,startDate,actor});
   return result.insertId;
 }
 

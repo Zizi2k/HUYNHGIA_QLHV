@@ -72,9 +72,9 @@ export default function ClassCard({ cls, canManage, onEdit, onDelete, canTag, on
               <button type="button" className="class-card-action-btn" title="Sửa lớp học" onClick={() => onEdit(cls)}>
                 <i className="bi bi-pencil" />
               </button>
-              <button type="button" className="class-card-action-btn class-card-action-btn--danger" title="Xóa lớp học" onClick={() => onDelete(cls)}>
+              {onDelete && <button type="button" className="class-card-action-btn class-card-action-btn--danger" title="Xóa lớp học" onClick={() => onDelete(cls)}>
                 <i className="bi bi-trash" />
-              </button>
+              </button>}
             </div>
           )}
         </div>

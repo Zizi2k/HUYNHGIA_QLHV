@@ -1,6 +1,6 @@
 const express = require('express');
 const {
-  getClasses, getClassById, createClass, updateClass, uploadClassAvatar, addMember, removeMember,
+  getClasses, getClassById, createClass, updateClass, uploadClassAvatar, quoteClassEnrollment, addMember, removeMember,
   removeAllStudents, deleteClass, getAvailableStudents, getLinkedStudents, createStudentMember, updateStudentMember, syncUsernames,
   getAvailableTeachers, addTeacher, removeTeacher, getNextStudentCodeForClass, getShareTargetClasses,
   setMemberFeeRenewal,
@@ -20,9 +20,17 @@ router.use('/:id/live-exercise', requireClassMember('id'), require('./liveExerci
 router.use('/:id/live-exam', requireClassMember('id'), require('./liveExamRoutes'));
 router.get('/', getClasses);
 router.get('/share-targets', authorize('admin', 'teacher'), getShareTargetClasses);
-router.post('/', authorize('admin'), createClass);
+router.get('/management-access', authorize('admin','teacher'), async (req,res) => {
+  try {
+    const staff = require('../services/staffDepartments');
+    if(req.user.role==='teacher')await staff.ensureDepartments();
+    res.json({canManage:req.user.role==='admin'||await staff.managerStatus(require('../config/db'),req.user.id)});
+  } catch { res.status(500).json({message:'Không thể kiểm tra quyền quản lý lớp.'}); }
+});
+router.post('/', authorize('admin','teacher'), createClass);
 router.use('/:id', requireClassMember('id'));
 
+router.get('/:id/enrollment-quote', authorize('admin','teacher'), requireClassTeacher('id'), quoteClassEnrollment);
 router.get('/:id/available-teachers', authorize('admin'), getAvailableTeachers);
 router.get('/:id/linked-students', authorize('admin','teacher'), requireClassTeacher('id'), getLinkedStudents);
 router.get('/:id/available-students', authorize('admin', 'teacher'), requireClassTeacher('id'), getAvailableStudents);
@@ -61,7 +69,7 @@ router.patch('/:id/kind', authorize('admin','teacher'), requireClassTeacher('id'
     res.json({message:'Đã cập nhật phân loại lớp'});
   } catch (err) {res.status(500).json({message:'Không thể cập nhật phân loại lớp'});}
 });
-router.put('/:id', authorize('admin'), updateClass);
+router.put('/:id', authorize('admin','teacher'), requireClassTeacher('id'), updateClass);
 router.delete('/:id', authorize('admin'), deleteClass);
 
 module.exports = router;

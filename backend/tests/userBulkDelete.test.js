@@ -17,7 +17,10 @@ test('bulk account deletion checks the full selection before making changes', as
     release: () => events.push('release'),
     query: async (sql, [ids]) => {
       if (sql.startsWith('SELECT')) return [accounts.filter(({ id }) => ids.includes(id))];
-      events.push(sql.startsWith('DELETE') ? 'delete' : 'audit');
+      if(sql.startsWith('UPDATE users'))events.push('archive-teacher');
+      else if(sql.startsWith('DELETE FROM class_members'))events.push('remove-memberships');
+      else if(sql.startsWith('DELETE FROM users'))assert.fail('Preserve teacher references in payroll');
+      else events.push('audit');
       return [{ affectedRows: 2 }];
     },
   }));
@@ -38,5 +41,5 @@ test('bulk account deletion checks the full selection before making changes', as
   assert.deepEqual(events.splice(0), ['begin', 'rollback', 'release']);
   const result = await remove([3, 2, 3], null);
   assert.equal(result.data.count, 2);
-  assert.deepEqual(events, ['begin', 'audit', 'audit', 'delete', 'commit', 'rollback', 'release']);
+  assert.deepEqual(events, ['begin', 'audit', 'audit', 'archive-teacher', 'remove-memberships', 'commit', 'rollback', 'release']);
 });

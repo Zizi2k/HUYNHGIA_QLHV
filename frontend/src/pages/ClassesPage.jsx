@@ -4,6 +4,7 @@ import { classService } from '../services';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/layout/PageHeader';
 import FilterPanel from '../components/layout/FilterPanel';
+import ClassTermFields, { classTermValue } from '../components/class/ClassTermFields';
 import ClassCard, { ClassMediaTile } from '../components/class/ClassCard';
 import { SUBJECT_OPTIONS } from '../components/tuition/tuitionConstants';
 import { isSuperAdmin } from '../utils/adminScope';
@@ -13,7 +14,7 @@ import LoadingOverlay from '../components/common/LoadingOverlay';
 import { useSoftLoading } from '../hooks/useSoftLoading';
 import { preserveScrollDuring } from '../utils/scrollPreserve';
 
-const emptyForm = { name: '', code: '', description: '', subject: '', management_type: 'center', class_kind:'main', avatarFile: null };
+const emptyForm = { name: '', code: '', description: '', subject: '', management_type: 'center', class_kind:'main', class_term: null, avatarFile: null };
 
 const PREFIX_OPTIONS = [
   { value: '', label: 'Tất cả' },
@@ -40,7 +41,14 @@ export default function ClassesPage() {
   const hasLoadedOnceRef = useRef(false);
 
   const isAdmin = user?.role === 'admin';
-  const canManage = isAdmin;
+  const [manager,setManager]=useState(false);
+  const canManage = isAdmin || manager;
+  useEffect(()=>{
+    if(user?.role!=='teacher')return;
+    let active=true;
+    classService.getManagementAccess().then(({data})=>{if(active)setManager(data.canManage);}).catch(()=>{});
+    return()=>{active=false;};
+  },[user?.id,user?.role]);
   const showSuperFilters = isSuperAdmin(user);
 
   useEffect(() => {
@@ -95,6 +103,7 @@ export default function ClassesPage() {
       subject: cls.subject || '',
       management_type: cls.management_type || 'center',
       class_kind:cls.class_kind||'main',
+      class_term:classTermValue(cls.class_term),
       avatarFile: null,
     });
     setAvatarPreview(cls.avatar_url ? getAvatarUrl(cls.avatar_url) : null);
@@ -134,6 +143,7 @@ export default function ClassesPage() {
           description: form.description,
           subject: form.subject,
           class_kind:form.class_kind,
+          class_term:form.class_term,
           ...(showSuperFilters ? { management_type: form.management_type } : {}),
         });
         if (form.avatarFile) {
@@ -148,6 +158,7 @@ export default function ClassesPage() {
           description: form.description,
           subject: form.subject,
           class_kind:form.class_kind,
+          class_term:form.class_term,
           ...(showSuperFilters ? { management_type: form.management_type } : {}),
         });
         if (form.avatarFile && res.data?.id) {
@@ -263,9 +274,9 @@ export default function ClassesPage() {
                 <Col md={4} key={cls.id}>
                   <ClassCard
                     cls={cls}
-                    canManage={canManage}
+                    canManage={canManage && (isAdmin || cls.management_type!=='external')}
                     onEdit={openEditModal}
-                    onDelete={handleDelete}
+                    onDelete={isAdmin ? handleDelete : undefined}
                     canTag={isAdmin||user?.role==='teacher'}
                     onTag={async (cls)=>{try{await classService.setKind(cls.id,cls.class_kind==='enrichment'?'main':'enrichment');loadClasses();}catch(e){alert(e.response?.data?.message||'Không thể cập nhật');}}}
                   />
@@ -276,7 +287,7 @@ export default function ClassesPage() {
         )}
       </LoadingOverlay>
 
-      <Modal show={showModal} onHide={closeModal}>
+      <Modal show={showModal} onHide={closeModal} scrollable size="lg">
         <Modal.Header closeButton>
           <Modal.Title>{editingId ? 'Sửa lớp học' : 'Tạo lớp học mới'}</Modal.Title>
         </Modal.Header>
@@ -292,6 +303,8 @@ export default function ClassesPage() {
               <Form.Text>Lớp ngoài chỉ hiện với admin tối cao, giáo viên được phân công và học viên trong lớp. Học phí không gộp vào trung tâm.</Form.Text>
             </Form.Group>}
             <Form.Group className="mb-3"><Form.Label>Vai trò lớp</Form.Label><Form.Select value={form.class_kind} onChange={e=>setForm({...form,class_kind:e.target.value})}><option value="main">Lớp chính</option><option value="enrichment">Lớp tăng cường</option></Form.Select></Form.Group>
+            {showModal&&<ClassTermFields value={form.class_term} free={form.class_kind==='enrichment'}
+              onChange={class_term=>setForm(previous=>({...previous,class_term}))}/>}
             <Form.Group className="mb-3">
               <Form.Label>Tên lớp</Form.Label>
               <Form.Control

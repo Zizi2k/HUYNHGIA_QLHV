@@ -26,7 +26,7 @@ test('apply session billing across profiles, preserve legacy values and zero att
  t.mock.method(pool,'query',async()=>[[]]);
  const db={query:async(sql,params)=>{
   if(sql.includes('FROM tuition_session_plans')){assert.equal(params[1],'2026-12');return [[{profile_id:1,effective_month:'2026-11',first_month:'2026-10',rules:JSON.stringify([{classId:11,kind:'main',rate:90000},{classId:12,kind:'enrichment',mainClassId:11}])},{profile_id:2,effective_month:'2026-12',first_month:'2026-12',rules:[{classId:21,kind:'main',rate:50000}]}]];}
-  if(sql.includes('SELECT id,name FROM classes'))return [[{id:11,name:'EN chính'},{id:12,name:'EN tăng cường'},{id:21,name:'Tin học'}]];
+  if(sql.includes('SELECT id,name,class_kind FROM classes'))return [[{id:11,name:'EN chính'},{id:12,name:'EN tăng cường'},{id:21,name:'Tin học'}]];
   if(sql.includes('attendance_records')){assert.deepEqual(params,[[9],'2026-12','2026-12']);return [[{student_id:9,session_id:1,class_id:11,status:'present'},{student_id:9,session_id:2,class_id:12,status:'present'},{student_id:9,session_id:3,class_id:21,status:'late'}]];}
   throw new Error('unexpected query');
  }};
