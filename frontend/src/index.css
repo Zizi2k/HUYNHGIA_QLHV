@@ -2979,28 +2979,28 @@ a {
   color: #3b82f6;
 }
 
-/* Modal dài — cuộn nội dung, giữ footer cố định */
-.scrollable-form-modal.modal-dialog {
-  max-height: calc(100vh - 2rem);
-  margin: 1rem auto;
+/* Keep the heading and actions visible while the dialog body scrolls. */
+.modal-dialog:not(.attendance-detail-dialog) > .modal-content:has(> .modal-body, > form > .modal-body) {
+  max-height: calc(100vh - var(--bs-modal-margin, .5rem) * 2);
+  max-height: calc(100dvh - var(--bs-modal-margin, .5rem) * 2);
 }
 
-.scrollable-form-modal .modal-content {
-  max-height: calc(100vh - 2rem);
+.modal-dialog:not(.attendance-detail-dialog) > .modal-content > form:has(> .modal-body) {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
 }
 
-.scrollable-form-modal .modal-body {
+.modal-dialog:not(.attendance-detail-dialog) > .modal-content > .modal-body,
+.modal-dialog:not(.attendance-detail-dialog) > .modal-content > form > .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
-  max-height: calc(100vh - 180px);
-}
-
-.scrollable-form-modal .modal-footer {
-  flex-shrink: 0;
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
+  overscroll-behavior-y: contain;
+  scrollbar-color: var(--bs-secondary-color) transparent;
 }
 
 .jitsi-wrapper {
