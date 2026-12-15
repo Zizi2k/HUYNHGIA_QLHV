@@ -10,6 +10,8 @@ test('shared appearance is public to read, admin-only to change, independently p
   process.env.JWT_SECRET='fixture-only-appearance';
   let row,active=true;
   t.mock.method(pool,'query',async(sql,args)=>{
+    if(sql.startsWith('ALTER TABLE users ADD COLUMN teacher_deleted_at'))return [[]];
+    if(sql.startsWith('SELECT status FROM users'))return [[{status:1}]];
     if(sql.startsWith('CREATE TABLE'))return [[]];
     if(sql.startsWith('SELECT role'))return [[{role:'admin',admin_scope:args[0]===2?'HG':'all',status:active?1:0}]];
     if(sql.startsWith('SELECT login_design'))return [row?[row]:[]];

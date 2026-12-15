@@ -15,7 +15,7 @@ export default function BulkUserDeleteModal({ currentUserId, onClose, onDeleted 
 
   useEffect(() => {
     let active = true;
-    userService.getAll().then(({ data }) => {
+    userService.getBulkCandidates().then(({ data }) => {
       if (active) setUsers(data.filter((item) => Number(item.id) !== Number(currentUserId)));
     }).catch(() => {
       if (active) setError('Không tải được danh sách tài khoản.');
@@ -49,7 +49,7 @@ export default function BulkUserDeleteModal({ currentUserId, onClose, onDeleted 
   }
 
   return <Modal show size="lg" scrollable onHide={busy ? undefined : onClose}>
-    <Modal.Header closeButton={!busy}><Modal.Title>{confirming ? 'Xác nhận xóa vĩnh viễn' : 'Xóa tài khoản hàng loạt'}</Modal.Title></Modal.Header>
+    <Modal.Header closeButton={!busy}><Modal.Title>{confirming ? 'Xác nhận xóa tài khoản' : 'Xóa tài khoản hàng loạt'}</Modal.Title></Modal.Header>
     <Modal.Body>
       {error && <Alert variant="danger">{error}</Alert>}
       {confirming ? <Alert variant="warning">

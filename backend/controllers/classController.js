@@ -1,3 +1,4 @@
+const classTerm = require('../services/classTerm');
 const pool = require('../config/db');
 const {ensureClassArchive,archiveClass}=require('../utils/classArchive');
 const {
@@ -66,6 +67,7 @@ function validateTuitionFields(tuition = {}) {
 const getClasses = async (req, res) => {
   try {
     await ensureClassArchive();
+    await classTerm.ensureClassTerm();
     const search = (req.query.search || '').trim();
     const teacherSearch = (req.query.teacher || '').trim();
     const prefix = resolveCodePrefixFilter(req.user, req.query.prefix);
@@ -245,53 +247,78 @@ const getClassById = async (req, res) => {
 };
 
 const createClass = async (req, res) => {
+  let conn;
   try {
+    await classTerm.ensureClassTerm();
+    if(req.user.role!=='admin')await ensureDepartments();
+    await requireEnrollmentManager(req.user,pool,managerStatus);
     const { name, description, subject, code, management_type = 'center', class_kind = 'main' } = req.body;
     if (!['main','enrichment'].includes(class_kind)) return res.status(400).json({message:'Phân loại lớp không hợp lệ'});
     if (!['center', 'external'].includes(management_type)) return res.status(400).json({ message: 'Loại lớp không hợp lệ' });
     if (management_type === 'external' && !isSuperAdmin(req.user)) return res.status(403).json({ message: 'Chỉ admin tối cao được phân loại lớp ngoài trung tâm' });
     const resolvedSubject = subject || inferSubjectFromClassName(name) || null;
     const classCode = code != null && String(code).trim() ? String(code).trim() : null;
-    const [result] = await pool.query(
-      'INSERT INTO classes (name, code, description, subject, management_type, class_kind) VALUES (?, ?, ?, ?, ?, ?)',
-      [name, classCode, description, resolvedSubject, management_type, class_kind]
+    const term = await classTerm.prepareTerm(pool, req.body.class_term, class_kind);
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
+    const [result] = await conn.query(
+      'INSERT INTO classes (name, code, description, subject, management_type, class_kind, class_term) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [name, classCode, description, resolvedSubject, management_type, class_kind, term ? JSON.stringify(term) : null]
     );
+    if(req.user.role==='teacher')await conn.query('INSERT INTO class_members(class_id,user_id) VALUES (?,?)',[result.insertId,req.user.id]);
     await logAction({
-      actorId: req.user.id,
+      conn, actorId: req.user.id,
       action: 'create',
       resourceType: 'class',
       resourceId: result.insertId,
       resourceLabel: name,
       metadata: { code: classCode },
     });
+    await conn.commit();
     res.status(201).json({ message: 'Tạo lớp học thành công', id: result.insertId });
   } catch (err) {
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+    res.status(err.status || 500).json({ message: err.status ? err.message : 'Không thể lưu lớp học.' });
+  } finally {
+    if(conn){try{await conn.rollback();}finally{conn.release();}}
   }
 };
 
 const updateClass = async (req, res) => {
+  let conn;
   try {
+    await classTerm.ensureClassTerm();
+    if(req.user.role!=='admin')await ensureDepartments();
+    await requireEnrollmentManager(req.user,pool,managerStatus);
     const { name, description, subject, code, management_type, class_kind } = req.body;
     if (class_kind !== undefined && !['main','enrichment'].includes(class_kind)) return res.status(400).json({message:'Phân loại lớp không hợp lệ'});
     if (management_type !== undefined && !['center', 'external'].includes(management_type)) return res.status(400).json({ message: 'Loại lớp không hợp lệ' });
     if (management_type !== undefined && !isSuperAdmin(req.user)) return res.status(403).json({ message: 'Chỉ admin tối cao được đổi loại lớp' });
     const resolvedSubject = subject || inferSubjectFromClassName(name) || null;
     const classCode = code != null && String(code).trim() ? String(code).trim() : null;
-    await pool.query('UPDATE classes SET name=?, code=?, description=?, subject=?, management_type=COALESCE(?,management_type), class_kind=COALESCE(?,class_kind) WHERE id=?', [
-      name, classCode, description, resolvedSubject, management_type ?? null, class_kind ?? null, req.params.id,
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
+    const [[current]] = await conn.query('SELECT * FROM classes WHERE id=? FOR UPDATE',[req.params.id]);
+    if(!current)return res.status(404).json({message:'Không tìm thấy lớp.'});
+    if(req.user.role==='teacher'&&current.management_type!=='center')return res.status(403).json({message:'Chỉ admin tối cao được chỉnh lớp ngoài trung tâm.'});
+    const term = await classTerm.prepareTerm(pool, req.body.class_term, class_kind || current.class_kind, classTerm.decodeTerm(current.class_term));
+    await conn.query('UPDATE classes SET name=?, code=?, description=?, subject=?, management_type=COALESCE(?,management_type), class_kind=COALESCE(?,class_kind), class_term=IF(?,?,class_term) WHERE id=?', [
+      name, classCode, description, resolvedSubject, management_type ?? null, class_kind ?? null,
+      term!==undefined, term ? JSON.stringify(term) : null, req.params.id,
     ]);
     await logAction({
-      actorId: req.user.id,
+      conn, actorId: req.user.id,
       action: 'update',
       resourceType: 'class',
       resourceId: Number(req.params.id),
       resourceLabel: name,
       metadata: { code: classCode },
     });
+    await conn.commit();
     res.json({ message: 'Cập nhật thành công' });
   } catch (err) {
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+    res.status(err.status || 500).json({ message: err.status ? err.message : 'Không thể lưu lớp học.' });
+  } finally {
+    if(conn){try{await conn.rollback();}finally{conn.release();}}
   }
 };
 
@@ -312,35 +339,53 @@ const uploadClassAvatar = async (req, res) => {
   }
 };
 
-const addMember = async (req, res) => {
+const quoteClassEnrollment = async (req, res) => {
   try {
-    const { user_id } = req.body;
-    const [users] = await pool.query(
-      'SELECT id, role, code FROM users WHERE id = ? AND status = TRUE',
-      [user_id]
-    );
-    if (users.length === 0) {
-      return res.status(404).json({ message: 'Không tìm thấy học viên' });
-    }
-    if (users[0].role !== 'student') {
-      return res.status(400).json({ message: 'Chỉ có thể thêm học viên vào lớp' });
-    }
-    try {
-      assertStudentCodeInScope(req.user, users[0].code);
-    } catch (scopeErr) {
-      return res.status(scopeErr.status || 403).json({ message: scopeErr.message });
-    }
+    await classTerm.ensureClassTerm();
+    const row = await getClassRow(pool,req.params.id);
+    if(!row)return res.status(404).json({message:'Không tìm thấy lớp.'});
+    res.json(classTerm.quote(row,req.query.start_date||classTerm.today()));
+  }catch(error){res.status(error.status||500).json({message:error.status?error.message:'Không thể tính học phí.'});}
+};
 
-    await pool.query('INSERT INTO class_members (class_id, user_id) VALUES (?, ?)', [
-      req.params.id, user_id,
-    ]);
-    res.status(201).json({ message: 'Thêm học viên thành công' });
-  } catch (err) {
-    if (err.status) return res.status(err.status).json({message:err.message});
-    if (err.code === 'ER_DUP_ENTRY') {
-      return res.status(409).json({ message: 'Học viên đã có trong lớp' });
+const addMember = async (req, res) => {
+  let conn;
+  try {
+    await classTerm.ensureClassTerm();
+    const { user_id } = req.body;
+    const [[student]] = await pool.query(
+      'SELECT id, role, code, fullname, phone, zalo FROM users WHERE id=? AND status=TRUE',[user_id]);
+    if(!student)return res.status(404).json({message:'Không tìm thấy học viên'});
+    if(student.role!=='student')return res.status(400).json({message:'Chỉ có thể thêm học viên vào lớp'});
+    assertStudentCodeInScope(req.user,student.code);
+    conn=await pool.getConnection();
+    await conn.beginTransaction();
+    const [[classRow]]=await conn.query('SELECT * FROM classes WHERE id=? FOR UPDATE',[req.params.id]);
+    if(!classRow)return res.status(404).json({message:'Không tìm thấy lớp.'});
+    await conn.query('INSERT INTO class_members(class_id,user_id) VALUES (?,?)',[req.params.id,user_id]);
+    if(classRow.class_term&&classRow.management_type==='center'&&classRow.class_kind!=='enrichment'){
+      const subject=resolveClassSubject(classRow);
+      if(!subject)return res.status(400).json({message:'Cần chọn môn học của lớp trước.'});
+      const [[profile]]=await conn.query(
+        'SELECT id,class_id FROM tuition_profiles WHERE subject=? AND (user_id=? OR student_code=?) LIMIT 1',
+        [subject,user_id,student.code]);
+      if(profile&&Number(profile.class_id)!==Number(classRow.id)){
+        return res.status(409).json({message:'Học viên đã có hồ sơ học phí môn này. Hãy dùng chuyển lớp để giữ lịch sử học phí.'});
+      }
+      if(!profile)await insertTuitionProfile(conn,{
+        studentCode:student.code,userId:user_id,fullname:student.fullname,subject,classId:classRow.id,
+        classLabel:classRow.name,phone:student.phone,zalo:student.zalo,tuition:{},courseId:null,
+        startDate:classTerm.today(),endDate:null,actor:req.user,
+      });
     }
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+    await conn.commit();
+    return res.status(201).json({message:'Thêm học viên thành công'});
+  }catch(err){
+    if(err.status)return res.status(err.status).json({message:err.message});
+    if(err.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Học viên đã có trong lớp'});
+    return res.status(500).json({message:'Không thể thêm học viên.'});
+  }finally{
+    if(conn){try{await conn.rollback();}finally{conn.release();}}
   }
 };
 
@@ -407,6 +452,7 @@ const getNextStudentCodeForClass = async (req, res) => {
 const createStudentMember = async (req, res) => {
   const conn = await pool.getConnection();
   try {
+    await classTerm.ensureClassTerm();
     let { fullname, phone, zalo, tuition } = req.body;
     const linkedId=req.body.link_user_id;
     let { code } = req.body;
@@ -432,10 +478,11 @@ const createStudentMember = async (req, res) => {
       await ensureDepartments();
       await requireEnrollmentManager(req.user,pool,managerStatus);
       if(classRow.management_type!=='center'||classRow.class_kind==='enrichment')return res.status(400).json({message:'Đăng ký thêm môn tại lớp chính thuộc trung tâm; chọn lớp tăng cường trong form.'});
-      if(!tuition?.billing_mode)return res.status(400).json({message:'Vui lòng thiết lập học phí riêng cho lớp mới.'});
+      if(!tuition)return res.status(400).json({message:'Vui lòng nhập thông tin ghi danh cho lớp mới.'});
       tuition={...tuition,enrichment_class:''};
     }
-    if (tuition?.billing_mode && req.user.role !== 'admin' && !linkedId) return res.status(403).json({message:'Chỉ admin thiết lập cách tính học phí.'});
+    if (tuition?.billing_mode === 'session' && req.user.role !== 'admin' && !linkedId) return res.status(403).json({message:'Chỉ admin thiết lập cách tính học phí.'});
+    if(classRow.class_term && tuition)tuition={...tuition,planned_sessions:undefined,weekly_selection:undefined};
     if(tuition?.weekly_selection?.length&&!tuition.planned_sessions)return res.status(400).json({message:'Nhập số buổi dự kiến toàn khóa để tạo lịch.'});
     if(tuition?.planned_sessions){
       if(req.user.role!=='admin'){await ensureDepartments();if(!await managerStatus(pool,req.user.id))return res.status(403).json({message:'Chỉ admin hoặc quản lý được đặt số buổi.'});}
@@ -443,12 +490,17 @@ const createStudentMember = async (req, res) => {
       await require('../services/studyShifts').ensureShifts();
     }
     if (tuition?.billing_mode === 'session') await require('../services/sessionTuition').ensureSessionTuition();
+    if (canSetTuition && ((classRow.class_term && classRow.management_type==='center') || classRow.class_kind==='enrichment')) {
+      tuition={...tuition,book_fee:tuition?.book_fee||0,base_fee:0,fee_before_discount:0,fee_after_discount:0,
+        start_date:tuition?.start_date||classTerm.today()};
+    }
+    const automaticTerm=(classRow.class_term&&classRow.management_type==='center')||classRow.class_kind==='enrichment';
     if (canSetTuition) {
       const tuitionError = validateTuitionFields(tuition);
       if (tuitionError) {
         return res.status(400).json({ message: tuitionError });
       }
-      if (!tuition?.course_id) {
+      if (!tuition?.course_id && !automaticTerm) {
         return res.status(400).json({ message: 'Vui lòng chọn khóa học' });
       }
       if (!tuition?.start_date) {
@@ -506,19 +558,19 @@ const createStudentMember = async (req, res) => {
     ]);
 
     if (canSetTuition) {
-      const [courses] = await conn.query(
+      const [courses] = tuition.course_id ? await conn.query(
         'SELECT * FROM training_courses WHERE id = ? AND is_active = TRUE',
         [tuition.course_id]
-      );
-      if (courses.length === 0) {
+      ) : [[]];
+      if (tuition.course_id && courses.length === 0) {
         await conn.rollback();
         return res.status(404).json({ message: 'Không tìm thấy khóa học' });
       }
-      if (courses[0].subject !== subject) {
+      if (courses[0] && courses[0].subject !== subject) {
         await conn.rollback();
         return res.status(400).json({ message: 'Khóa học không thuộc môn của lớp' });
       }
-      const endDate = addMonthsToDate(tuition.start_date, courses[0].duration_months);
+      const endDate = courses[0] ? addMonthsToDate(tuition.start_date, courses[0].duration_months) : null;
 
       const [dupProfile] = await conn.query(
         'SELECT id FROM tuition_profiles WHERE student_code = ? AND subject = ?',
@@ -539,7 +591,7 @@ const createStudentMember = async (req, res) => {
         phone: phone?.trim() || null,
         zalo: zalo?.trim() || null,
         tuition: tuition || {},
-        courseId: tuition.course_id,
+        courseId: tuition.course_id || null,
         startDate: tuition.start_date,
         endDate, actor: req.user,
       });
@@ -569,7 +621,7 @@ const createStudentMember = async (req, res) => {
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({ message: 'Học viên đã có trong lớp hoặc trùng hồ sơ học phí' });
     }
-    res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+    res.status(err.status || 500).json({ message: err.status ? err.message : 'Không thể lưu ghi danh.' });
   } finally {
     conn.release();
   }
@@ -1098,7 +1150,7 @@ const setMemberFeeRenewal = async (req, res) => {
 };
 
 module.exports = {
-  getClasses, getClassById, createClass, updateClass, uploadClassAvatar, addMember, removeMember,
+  getClasses, getClassById, createClass, updateClass, uploadClassAvatar, quoteClassEnrollment, addMember, removeMember,
   removeAllStudents, deleteClass, getAvailableStudents, getLinkedStudents, createStudentMember, updateStudentMember, syncUsernames,
   getAvailableTeachers, addTeacher, removeTeacher, getNextStudentCodeForClass, getShareTargetClasses,
   setMemberFeeRenewal,

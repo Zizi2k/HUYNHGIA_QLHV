@@ -28,9 +28,9 @@ const emptyTuitionFields = {
   discount_reason: '',
 };
 
-export function ClassTuitionFields({ form, discounts, courses, onChange, editing = false, hideEnrichment=false }) {
+export function ClassTuitionFields({ form, discounts, courses, onChange, editing = false, hideEnrichment=false, automatic=false, quote, freeClass=false }) {
   const selectedCourse = courses.find((c) => String(c.id) === String(form.course_id));
-  const endDatePreview = calcEndDate(form.start_date, selectedCourse?.duration_months);
+  const endDatePreview = quote?.endDate || calcEndDate(form.start_date, selectedCourse?.duration_months);
   const feeAfterAuto = isFeeAfterAutoCalculated(form.discount_id);
   return (
     <>
@@ -43,7 +43,7 @@ export function ClassTuitionFields({ form, discounts, courses, onChange, editing
             <Form.Select
               value={form.course_id}
               onChange={(e) => onChange('course_id', e.target.value)}
-              required={!editing}
+              required={!editing&&!automatic}
             >
               <option value="">— Chọn khóa —</option>
               {courses.map((c) => (
@@ -78,6 +78,11 @@ export function ClassTuitionFields({ form, discounts, courses, onChange, editing
       </Row>
 
       <h6 className="fw-bold mb-3">Thông tin học phí</h6>
+      {automatic&&<Alert variant="info" className="py-2">
+        {freeClass?'Lớp tăng cường miễn phí.':quote?
+          `Còn ${quote.remaining}/${quote.total} buổi · Học phí ${quote.fee.toLocaleString('vi-VN')} đ. Lịch được lấy từ lớp.`:
+          'Học phí được tính tự động theo ngày vào lớp và số buổi còn lại.'}
+      </Alert>}
       <Row className="g-3">
         {!hideEnrichment&&<Col md={6}>
           <Form.Group>
@@ -103,7 +108,8 @@ export function ClassTuitionFields({ form, discounts, courses, onChange, editing
             <Form.Control
               type="number"
               min="0"
-              value={form.base_fee}
+              value={automatic?(quote?.fee ?? (freeClass?0:'')):form.base_fee}
+              disabled={automatic}
               onChange={(e) => onChange('base_fee', e.target.value)}
               required
             />
@@ -115,7 +121,8 @@ export function ClassTuitionFields({ form, discounts, courses, onChange, editing
             <Form.Control
               type="number"
               min="0"
-              value={form.fee_before_discount}
+              value={automatic?(quote?.fee ?? (freeClass?0:'')):form.fee_before_discount}
+              disabled={automatic}
               onChange={(e) => onChange('fee_before_discount', e.target.value)}
               required
             />
@@ -130,7 +137,8 @@ export function ClassTuitionFields({ form, discounts, courses, onChange, editing
             <Form.Control
               type="number"
               min="0"
-              value={form.fee_after_discount}
+              value={automatic?(quote?.fee ?? (freeClass?0:'')):form.fee_after_discount}
+              disabled={automatic}
               onChange={(e) => onChange('fee_after_discount', e.target.value)}
               readOnly={feeAfterAuto}
               className={feeAfterAuto ? 'bg-light' : ''}
@@ -144,9 +152,10 @@ export function ClassTuitionFields({ form, discounts, courses, onChange, editing
             <Form.Control
               type="number"
               min="0"
-              value={form.book_fee}
+              value={freeClass?0:form.book_fee}
+              disabled={freeClass}
               onChange={(e) => onChange('book_fee', e.target.value)}
-              required
+              required={!automatic}
             />
           </Form.Group>
         </Col>
@@ -188,7 +197,7 @@ export default function AddStudentModal({
   show,
   onHide,
   withTuition = true,
-  configureBilling=false,classId,canPlan=false,linkMode=false,onSelectLinked,
+  configureBilling=false,classId,classTerm,freeClass=false,canPlan=false,linkMode=false,onSelectLinked,
   subjectLabel,
   loadingMeta,
   saving,
@@ -199,6 +208,16 @@ export default function AddStudentModal({
   onChange,
   onSubmit,
 }) {
+  const [quote,setQuote]=useState(null),[quoteError,setQuoteError]=useState('');
+  const automatic=Boolean(classTerm)||freeClass;
+  useEffect(()=>{
+    setQuote(null);setQuoteError('');
+    if(!show||!classTerm||!form.start_date)return;
+    let active=true;
+    classService.quoteEnrollment(classId,form.start_date).then(({data})=>{if(active)setQuote(data);})
+      .catch(err=>{if(active)setQuoteError(err.response?.data?.message||'Không thể tính học phí.');});
+    return()=>{active=false;};
+  },[show,classTerm?.startDate,classTerm?.endDate,classId,form.start_date]);
   const [classes,setClasses]=useState([]);
   const [candidates,setCandidates]=useState([]),[search,setSearch]=useState(''),[candidateError,setCandidateError]=useState(''),[searching,setSearching]=useState(false);
   useEffect(()=>{if(!show||!linkMode)return;let cancelled=false;setSearching(true);setCandidateError('');const timer=setTimeout(()=>classService.getLinkedStudents(classId,search).then(r=>{if(!cancelled)setCandidates(r.data);}).catch(e=>{if(!cancelled){setCandidates([]);setCandidateError(e.response?.data?.message||'Không tải được danh sách học viên.');}}).finally(()=>{if(!cancelled)setSearching(false);}),250);return()=>{cancelled=true;clearTimeout(timer);};},[show,linkMode,classId,search]);
@@ -211,7 +230,7 @@ export default function AddStudentModal({
       </Modal.Header>
       <Form onSubmit={onSubmit}>
         <Modal.Body>
-          {error && <Alert variant="danger" className="py-2">{error}</Alert>}
+          {(error||quoteError) && <Alert variant="danger" className="py-2">{error||quoteError}</Alert>}
           {loadingMeta ? (
             <div className="text-center py-4"><Spinner animation="border" /></div>
           ) : (
@@ -275,14 +294,14 @@ export default function AddStudentModal({
               </Row>
 
               {withTuition && (
-                <><ClassTuitionFields form={form} discounts={discounts} courses={courses} onChange={onChange} hideEnrichment={linkMode} />{canPlan&&<Form.Group className="border rounded p-3 my-3"><Form.Label>Số buổi dự kiến toàn khóa</Form.Label><Form.Control type="number" required={!!form.weekly_selection?.length} min="1" max="520" value={form.planned_sessions||""} onChange={e=>onChange("planned_sessions",e.target.value)}/>{Number(form.planned_sessions)>0&&<Form.Text>Đơn giá phân bổ: {Math.round(Number(form.fee_after_discount||0)/Number(form.planned_sessions)).toLocaleString("vi-VN")} đ/buổi</Form.Text>}</Form.Group>}{configureBilling&&<EnrollmentBillingFields form={form} onChange={onChange} classes={classes} mainClassId={classId}/>} {canPlan&&<WeeklyShiftFields mainId={classId} extraId={form.enrichment_class_id} classes={classes} value={form.weekly_selection||[]} onChange={v=>onChange("weekly_selection",v)}/>}</>
+                <><ClassTuitionFields form={form} discounts={discounts} courses={courses} onChange={onChange} hideEnrichment={linkMode||automatic} automatic={automatic} quote={quote} freeClass={freeClass} />{canPlan&&!automatic&&<Form.Group className="border rounded p-3 my-3"><Form.Label>Số buổi dự kiến toàn khóa</Form.Label><Form.Control type="number" required={!!form.weekly_selection?.length} min="1" max="520" value={form.planned_sessions||""} onChange={e=>onChange("planned_sessions",e.target.value)}/>{Number(form.planned_sessions)>0&&<Form.Text>Đơn giá phân bổ: {Math.round(Number(form.fee_after_discount||0)/Number(form.planned_sessions)).toLocaleString("vi-VN")} đ/buổi</Form.Text>}</Form.Group>}{configureBilling&&!freeClass&&<EnrollmentBillingFields form={form} onChange={onChange} classes={classes} mainClassId={classId}/>} {canPlan&&!automatic&&<WeeklyShiftFields mainId={classId} extraId={form.enrichment_class_id} classes={classes} value={form.weekly_selection||[]} onChange={v=>onChange("weekly_selection",v)}/>}</>
               )}
             </>
           )}
         </Modal.Body>
         <Modal.Footer>
           <Button variant="secondary" onClick={onHide}>Hủy</Button>
-          <Button type="submit" variant="primary" disabled={saving || loadingMeta || (linkMode&&(!form.link_user_id||!form.code))}>
+          <Button type="submit" variant="primary" disabled={saving || loadingMeta || (classTerm&&!quote) || (linkMode&&(!form.link_user_id||!form.code))}>
             {saving ? <><Spinner size="sm" className="me-2" />Đang lưu...</> : 'Thêm'}
           </Button>
         </Modal.Footer>

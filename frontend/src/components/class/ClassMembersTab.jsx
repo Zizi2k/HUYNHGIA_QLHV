@@ -16,7 +16,7 @@ import ProfileNameLink from '../profile/ProfileNameLink';
 const emptyForm = { ...emptyStudentFields, ...emptyTuitionFields };
 
 export default function ClassMembersTab({
-  classId, className, classCode, classKind, managementType, members, isTeacher, isAdmin, isStudent, onUpdated, canIssueTuitionReceipt, onMarkFeeRenewal, isSuperAdmin,
+  classId, className, classCode, classKind, classTerm, managementType, members, isTeacher, isAdmin, isStudent, onUpdated, canIssueTuitionReceipt, onMarkFeeRenewal, isSuperAdmin,
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [showAddModal, setShowAddModal] = useState(false);
@@ -112,7 +112,7 @@ export default function ClassMembersTab({
         ...emptyForm,
         code: codeRes.data.next_code,
         current_class: className || codeRes.data.class_label || '',
-        start_date: new Date().toISOString().slice(0, 10),
+        start_date: new Date(Date.now()+7*3600000).toISOString().slice(0, 10),
       });
     } catch (err) {
       setShowAddModal(false);
@@ -821,6 +821,8 @@ export default function ClassMembersTab({
         onSelectLinked={async student=>{setForm(prev=>({...prev,link_user_id:student.id,fullname:student.fullname,phone:student.phone||'',zalo:student.zalo||'',code:''}));try{const prefix=String(student.code||'').startsWith('EG')?'EG':'HG';const {data}=await classService.getNextStudentCode(classId,prefix);setForm(prev=>Number(prev.link_user_id)===Number(student.id)?{...prev,code:data.next_code}:prev);}catch(err){setError(err.response?.data?.message||'Không lấy được mã mới.');}}}
         canPlan={isAdmin||canIssueTuitionReceipt}
         classId={classId}
+        classTerm={managementType==='center'?classTerm:null}
+        freeClass={classKind==='enrichment'}
         subjectLabel={subjectLabel}
         loadingMeta={loadingMeta}
         saving={saving}

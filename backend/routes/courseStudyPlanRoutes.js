@@ -48,12 +48,13 @@ router.get('/:id',wrap(async(req,res,a)=>{
   const debt=require('../utils/tuitionHelpers').computeDebt(p,payments);
   payment={tuition_debt:debt.tuition_debt,total_debt:debt.total_debt};
  }
- res.json({...info,payment,canEdit:a.edit,sessionMode:!!session,profile:{id:p.id,fullname:p.fullname,student_code:p.student_code,class_label:p.class_label,start_date:p.start_date,end_date:p.end_date,fee:a.edit||req.user.role==='student'?Number(p.fee_after_discount):null}});
+ res.json({...info,payment,canEdit:a.edit&&!info.plan?.inherited,sessionMode:!!session,profile:{id:p.id,fullname:p.fullname,student_code:p.student_code,class_label:p.class_label,start_date:p.start_date,end_date:p.end_date,fee:a.edit||req.user.role==='student'?Number(p.fee_after_discount):null}});
 }));
 router.put('/:id',wrap(async(req,res,a)=>{
  if(!a.edit)return res.status(403).json({message:'Chỉ admin hoặc quản lý được cập nhật.'});
  const db=await pool.getConnection();try{await db.beginTransaction();const p=await find(db,req.params.id,a,true);
+ if((await study.classesFor(db,p)).some(c=>c.class_term))return res.status(409).json({message:'Lịch này lấy từ lớp. Hãy chỉnh trong mục Lớp học.'});
  await study.savePlan(db,p,req.body.planned_sessions,req.body.weekly,req.user.id);await db.commit();res.json({message:'Đã lưu lịch dự kiến.'});
- }catch(e){await db.rollback();throw e;}finally{db.release();}
+ }catch(e){await db.rollback();throw e;}finally{try{await db.rollback();}finally{db.release();}}
 }));
 module.exports=router;

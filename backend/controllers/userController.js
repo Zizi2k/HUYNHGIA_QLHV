@@ -1,3 +1,4 @@
+const { ensureTeacherArchive } = require('../utils/teacherAccountArchive');
 const pool = require('../config/db');
 const { assertClassAccess } = require('../middleware/classAccess');
 const { logAction } = require('../utils/auditLog');
@@ -124,6 +125,7 @@ const listAdmins = async (req, res) => {
 
 const listTeachers = async (req, res) => {
   try {
+    await ensureTeacherArchive();
     await require("../utils/classArchive").ensureClassArchive();
     const scope = getUserScope(req.user);
 
@@ -133,7 +135,7 @@ const listTeachers = async (req, res) => {
        FROM users u
        LEFT JOIN class_members cm ON cm.user_id = u.id
        LEFT JOIN classes c ON c.id = cm.class_id AND c.archived_at IS NULL ${isSuperAdmin(req.user) ? '' : "AND c.management_type='center'"}
-       WHERE ${teachingStaffRoleSql('u')}
+       WHERE u.teacher_deleted_at IS NULL AND ${teachingStaffRoleSql('u')}
        GROUP BY u.id, u.fullname, u.username, u.code, u.role, u.admin_scope, u.status, u.created_at
        ORDER BY u.fullname`
     );
@@ -147,6 +149,12 @@ const listTeachers = async (req, res) => {
 
 const getUsers = async (req, res) => {
   try {
+    await ensureTeacherArchive();
+    if(req.query.bulk==='1'){
+      const [rows]=await pool.query("SELECT id,fullname,username,code,role,admin_scope FROM users WHERE teacher_deleted_at IS NULL ORDER BY fullname,id");
+      const scope=getUserScope(req.user);
+      return res.json(rows.filter(row=>userMatchesBranchScope(row,scope)));
+    }
     const classId = req.query.class_id;
     if (!classId) {
       return res.json({ members: [], unassigned_teachers: [] });
@@ -258,10 +266,11 @@ const createUser = async (req, res) => {
 
 const updateUser = async (req, res) => {
   try {
+    await ensureTeacherArchive();
     const { fullname, username, code, role, status, admin_scope: adminScope } = req.body;
 
     const [targetRows] = await pool.query(
-      'SELECT id, role, admin_scope, code FROM users WHERE id = ?',
+      'SELECT id, role, admin_scope, code FROM users WHERE id = ? AND teacher_deleted_at IS NULL',
       [req.params.id]
     );
     if (targetRows.length === 0) {
@@ -329,11 +338,12 @@ async function deleteUsers(req, res, ids) {
   }
   let conn;
   try {
+    await ensureTeacherArchive();
     await require('../services/sessionTuition').ensureSessionTuition();
     conn = await pool.getConnection();
     await conn.beginTransaction();
     const [users] = await conn.query(
-      'SELECT id, fullname, role, code, admin_scope FROM users WHERE id IN (?) ORDER BY id FOR UPDATE', [selected],
+      'SELECT id, fullname, role, code, admin_scope FROM users WHERE id IN (?) AND teacher_deleted_at IS NULL ORDER BY id FOR UPDATE', [selected],
     );
     if (users.length !== selected.length) {
       return res.status(404).json({ message: 'Có tài khoản không còn tồn tại. Vui lòng tải lại danh sách.' });
@@ -353,7 +363,13 @@ async function deleteUsers(req, res, ids) {
         resourceId: target.id, resourceLabel: target.fullname,
       });
     }
-    await conn.query('DELETE FROM users WHERE id IN (?)', [selected]);
+    const teachers=users.filter(user=>user.role==='teacher').map(user=>user.id);
+    const others=users.filter(user=>user.role!=='teacher').map(user=>user.id);
+    if(teachers.length){
+      await conn.query('UPDATE users SET status=FALSE,teacher_deleted_at=NOW() WHERE id IN (?)',[teachers]);
+      await conn.query('DELETE FROM class_members WHERE user_id IN (?)',[teachers]);
+    }
+    if(others.length)await conn.query('DELETE FROM users WHERE id IN (?)',[others]);
     await conn.commit();
     return res.json({ count: users.length, message: `Đã xóa ${users.length} tài khoản.` });
   } catch (err) {

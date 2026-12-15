@@ -24,11 +24,10 @@ async function configureEnrollment(db,{profileId,userId,classId,subject,tuition,
   if(tuition.billing_mode==='course')return;
   if(main.management_type!=='center')fail('Học phí theo buổi hiện chỉ áp dụng cho lớp thuộc trung tâm.');
   if(!['english','chinese','computer'].includes(subject))fail('Môn này chưa hỗ trợ tính theo buổi.');
-  const rule=packageRule(Number(feeAfter),Number(tuition.main_sessions),extra?Number(tuition.enrichment_sessions):0);
-  if(extra&&!Number(tuition.enrichment_sessions))fail('Nhập số buổi tăng cường.');
+  const rule=packageRule(Number(feeAfter),Number(tuition.main_sessions),0);
   const month=String(startDate||'').slice(0,7);
   if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))fail('Ngày bắt đầu không hợp lệ.');
-  const rules=[{classId:Number(classId),kind:'main',...rule},...(extra?[{classId:extra,kind:'enrichment',mainClassId:Number(classId)}]:[])];
+  const rules=[{classId:Number(classId),kind:'main',...rule},];
   await db.query('INSERT INTO tuition_session_plans(profile_id,effective_month,rules,changed_by) VALUES (?,?,?,?)',[profileId,month,JSON.stringify(rules),actor.id]);
 }
 // Update the selected enrichment membership without creating another tuition profile.
@@ -62,8 +61,7 @@ async function updateEnrichment(db,{profile,classId,tuition,feeAfter,actor}) {
   if(plan){
     if(main.management_type!=='center')fail('Học phí theo buổi chỉ áp dụng cho lớp thuộc trung tâm.');
     const hasCounts=tuition.main_sessions!==undefined&&tuition.main_sessions!=='';
-    const rate=hasCounts?packageRule(Number(feeAfter),Number(tuition.main_sessions),extra?Number(tuition.enrichment_sessions):0):null;
-    if(hasCounts&&extra&&Number(tuition.enrichment_sessions)<1)fail('Nhập số buổi tăng cường.');
+    const rate=hasCounts?packageRule(Number(feeAfter),Number(tuition.main_sessions),0):null;
     const [oldClasses]=profile.enrichment_class?await db.query('SELECT id FROM classes WHERE name=? AND subject=? AND class_kind="enrichment"',[profile.enrichment_class,profile.subject]):[[]];
     const oldExtraId=oldClasses.length===1?Number(oldClasses[0].id):0;
     const rules=linkRules(plan.rules,classId,extra,rate,oldExtraId);

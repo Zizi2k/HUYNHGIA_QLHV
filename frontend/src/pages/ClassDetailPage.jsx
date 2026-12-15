@@ -1,3 +1,4 @@
+import { classDays, classTermValue } from '../components/class/ClassTermFields';
 import { getAdminScope } from '../utils/adminScope';
 import { lazy, Suspense, useEffect, useState, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
@@ -366,6 +367,14 @@ export default function ClassDetailPage() {
         </div>
       </div>
 
+      {classTermValue(classData?.class_term)?.weekly?.length>0&&<section className="card p-3 mb-3">
+        <h2 className="h6">Lịch học hằng tuần</h2>
+        <div className="d-flex flex-wrap gap-2">
+          {classTermValue(classData.class_term).weekly.map(slot=><span className="badge text-bg-light border" key={slot.day}>
+            {classDays[slot.day]} · {slot.shiftName} · {slot.start}–{slot.end}
+          </span>)}
+        </div>
+      </section>}
       {canManageClass && (
         <ClassGradeTools classId={id} className={classData.name} />
       )}
@@ -519,6 +528,7 @@ export default function ClassDetailPage() {
               className={classData?.name}
               classCode={classData?.code}
               classKind={classData?.class_kind}
+              classTerm={classTermValue(classData?.class_term)}
               managementType={classData?.management_type}
               members={classData.members}
               isTeacher={canManageClass}
