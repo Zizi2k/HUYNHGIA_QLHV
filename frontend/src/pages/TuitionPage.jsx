@@ -572,7 +572,7 @@ export default function TuitionPage() {
                     <table className="pro-table">
                       <thead>
                         <tr>
-                          <th>Mã HV</th><th>Họ tên</th><th>Lớp</th>
+                          <th>Mã HV</th><th>Họ tên</th><th>Lớp</th><th>Khóa học</th><th>Ngày vào học</th><th>Ngày kết thúc</th>
                           <th className="text-end">Đóng tháng</th><th className="text-end">Còn nợ</th>
                         </tr>
                       </thead>
@@ -582,12 +582,15 @@ export default function TuitionPage() {
                             <td>{s.student_code}</td>
                             <td>{s.fullname}</td>
                             <td>{s.class_label || '—'}</td>
+                            <td>{s.course_name || '—'}</td>
+                            <td>{s.start_date?s.start_date.split('-').reverse().join('/'):'—'}</td>
+                            <td>{s.end_date?s.end_date.split('-').reverse().join('/'):'—'}</td>
                             <td className="text-end text-success">{formatMoney(s.month_paid.total)}</td>
                             <td className="text-end">{formatMoney(s.total_debt)}</td>
                           </tr>
                         ))}
                         {report.students.filter((s) => s.month_paid.total > 0).length === 0 && (
-                          <tr><td colSpan={5} className="text-center text-muted">Chưa có học viên đóng trong tháng</td></tr>
+                          <tr><td colSpan={8} className="text-center text-muted">Chưa có học viên đóng trong tháng</td></tr>
                         )}
                       </tbody>
                     </table>
@@ -599,7 +602,7 @@ export default function TuitionPage() {
                     <table className="pro-table">
                       <thead>
                         <tr>
-                          <th>Mã HV</th><th>Họ tên</th><th>Lớp</th>
+                          <th>Mã HV</th><th>Họ tên</th><th>Lớp</th><th>Khóa học</th><th>Ngày vào học</th><th>Ngày kết thúc</th>
                           <th className="text-end">HP sau giảm</th><th className="text-end">Phí sách</th>
                           <th className="text-end">Còn nợ</th><th>TT</th>
                         </tr>
@@ -612,6 +615,9 @@ export default function TuitionPage() {
                               <td>{s.student_code}</td>
                               <td>{s.fullname}</td>
                               <td>{s.class_label || '—'}</td>
+                            <td>{s.course_name || '—'}</td>
+                            <td>{s.start_date?s.start_date.split('-').reverse().join('/'):'—'}</td>
+                            <td>{s.end_date?s.end_date.split('-').reverse().join('/'):'—'}</td>
                               <td className="text-end">{formatMoney(s.fee_after_discount)}</td>
                               <td className="text-end">{formatMoney(s.book_fee)}</td>
                               <td className="text-end text-danger fw-semibold">{formatMoney(s.total_debt)}</td>
@@ -620,7 +626,7 @@ export default function TuitionPage() {
                           );
                         })}
                         {report.students.filter((s) => s.total_debt > 0).length === 0 && (
-                          <tr><td colSpan={7} className="text-center text-muted">Không còn công nợ</td></tr>
+                          <tr><td colSpan={10} className="text-center text-muted">Không còn công nợ</td></tr>
                         )}
                       </tbody>
                     </table>
@@ -659,6 +665,7 @@ export default function TuitionPage() {
       <ReceiptListModal
         show={showReceipts}
         onHide={() => setShowReceipts(false)}
+        profileId={receiptProfile?.id}
         payments={receiptPayments}
         onViewReceipt={handleViewReceipt}
         onEditPayment={handleEditPayment}

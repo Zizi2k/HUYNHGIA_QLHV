@@ -147,6 +147,27 @@ async function save(req, res, access) {
 }
 router.post('/profiles/:id/payments', handle(save));
 router.put('/profiles/:id/payments/:paymentId', handle(save));
+router.post('/profiles/:id/payments/:paymentId/send',handle(async(req,res,access)=>{
+  const conn=await pool.getConnection();
+  try{
+    await conn.beginTransaction();
+    const row=await profile(conn,req.params.id,access,true);
+    const [[recipient]]=await conn.query("SELECT id FROM users WHERE id=? AND role='student' AND status=TRUE",[row.user_id]);
+    if(!recipient)fail(409,'Hồ sơ chưa liên kết với tài khoản học viên đang hoạt động.');
+    const [[payment]]=await conn.query('SELECT id,receipt_no,amount FROM tuition_payments WHERE profile_id=? AND id=?',[row.id,req.params.paymentId]);
+    if(!payment)fail(404,'Không tìm thấy phiếu thu trong hồ sơ.');
+    const linkPath='/my-receipts?receipt='+payment.id;
+    const [[unread]]=await conn.query("SELECT id FROM notifications WHERE user_id=? AND type='tuition_receipt' AND link_path=? AND is_read=0 LIMIT 1",[recipient.id,linkPath]);
+    if(!unread)await require('../utils/notificationDb').createNotification(conn,{
+      userId:recipient.id,type:'tuition_receipt',title:'Phiếu thu học phí',
+      body:'Phiếu số '+(payment.receipt_no||payment.id)+' · '+Number(payment.amount).toLocaleString('vi-VN')+' đ. Mở thông báo để xem phiếu.',
+      classId:row.class_id,linkPath,sentBy:req.user.id,
+    });
+    await conn.commit();
+    res.json({message:unread?'Học viên đã có thông báo phiếu thu chưa đọc.':'Đã gửi phiếu thu đến tài khoản học viên.'});
+  }finally{try{await conn.rollback();}finally{conn.release();}}
+}));
+
 router.get('/profiles/:id/payments/:paymentId/pdf', handle(async (req, res, access) => {
   const row = await profile(pool, req.params.id, access);
   const payments = await paymentRows(pool,row.id);

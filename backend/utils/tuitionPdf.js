@@ -21,6 +21,7 @@ function buildMonthlyTuitionPdf({ subjectLabel, month, students, summary, classL
     { text: 'Mã HV', style: 'tableHeader' },
     { text: 'Họ tên', style: 'tableHeader' },
     { text: 'Lớp', style: 'tableHeader' },
+    ...['Khóa học','Ngày vào học','Ngày kết thúc'].map(text=>({text,style:'tableHeader'})),
     { text: 'HP sau giảm', style: 'tableHeader', alignment: 'right' },
     { text: 'Phí sách', style: 'tableHeader', alignment: 'right' },
     { text: 'Đã đóng tháng', style: 'tableHeader', alignment: 'right' },
@@ -33,6 +34,8 @@ function buildMonthlyTuitionPdf({ subjectLabel, month, students, summary, classL
     s.student_code || '—',
     s.fullname,
     s.class_label,
+    s.course_name||'—',
+    ...[s.start_date,s.end_date].map(value=>value?value.split('-').reverse().join('/'):'—'),
     { text: formatMoney(s.fee_after_discount), alignment: 'right' },
     { text: formatMoney(s.book_fee), alignment: 'right' },
     { text: formatMoney(s.month_paid), alignment: 'right' },
@@ -53,10 +56,10 @@ function buildMonthlyTuitionPdf({ subjectLabel, month, students, summary, classL
       {
         table: {
           headerRows: 1,
-          widths: [22, 45, '*', 60, 55, 45, 55, 55, 50],
+          widths: [19, 50, '*', 65, 66, 51, 51, 50, 40, 56, 56, 50],
           body: body.length > 0 ? [header, ...body] : [
             header,
-            [{ text: 'Chưa có dữ liệu', colSpan: 9, italics: true, color: '#888888' }, {}, {}, {}, {}, {}, {}, {}, {}],
+            [{ text: 'Chưa có dữ liệu', colSpan: header.length, italics: true, color: '#888888' }, ...header.slice(1).map(()=>({}))],
           ],
         },
         layout: 'lightHorizontalLines',

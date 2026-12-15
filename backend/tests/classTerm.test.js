@@ -31,3 +31,21 @@ test('enrichment is free from the policy date without recomputing preceding sess
   assert.equal(calculate(rules,rows).amount,200000);
   assert.equal(calculate(rules,rows.slice(1)).details[1].amount,0);
 });
+
+test('fixed class price is inherited without requiring a weekly schedule',async()=>{
+  const {insertTuitionProfile}=require('../utils/tuitionProfileDb');
+  const classRow={id:3,management_type:'center',class_kind:'main',class_fee:'750000',class_term:null};
+  const conn={query:async(sql,values)=>{
+    if(sql.startsWith('SELECT * FROM classes'))return [[classRow]];
+    if(sql.startsWith('INSERT INTO tuition_profiles')){
+      assert.deepEqual(values.slice(11,15),[750000,750000,750000,0]);
+      assert.deepEqual(values.slice(17),['2026-12-15','2027-03-15']);
+      return [{insertId:5}];
+    }
+    assert.fail(sql);
+  }};
+  assert.equal(await insertTuitionProfile(conn,{
+    studentCode:'HGTA0001',userId:2,fullname:'Học viên mới',subject:'english',classId:3,
+    tuition:{base_fee:0,fee_before_discount:0,fee_after_discount:0},startDate:'2026-12-15',endDate:'2027-03-15',
+  }),5);
+});

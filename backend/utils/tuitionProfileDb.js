@@ -29,7 +29,7 @@ async function insertTuitionProfile(conn, {
   const quote = classRow && terms.quote(classRow,startDate);
   if(quote){
     startDate=quote.startDate;
-    endDate=quote.endDate;
+    endDate=quote.endDate||endDate;
     tuition={...tuition,base_fee:quote.fee,fee_before_discount:quote.fee,fee_after_discount:quote.fee,
       billing_mode:tuition.enrichment_class_id?'course':undefined};
   }

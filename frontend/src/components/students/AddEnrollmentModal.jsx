@@ -62,16 +62,17 @@ export default function AddEnrollmentModal({
   const currentClass=classes.find(item=>String(item.id)===String(form.class_id));
   const classTerm=!isEdit&&currentClass?.management_type==='center'&&classTermValue(currentClass.class_term);
   const freeClass=!isEdit&&currentClass?.class_kind==='enrichment';
-  const automatic=Boolean(classTerm)||freeClass;
+  const priced=!isEdit&&currentClass?.management_type==='center'&&(Boolean(classTerm)||currentClass?.class_fee!=null);
+  const automatic=priced||freeClass;
   const [quote,setQuote]=useState(null),[quoteError,setQuoteError]=useState('');
   useEffect(()=>{
     setQuote(null);setQuoteError('');
-    if(!show||!classTerm||!form.start_date)return;
+    if(!show||!priced||!form.start_date)return;
     let active=true;
     classService.quoteEnrollment(form.class_id,form.start_date).then(({data})=>{if(active)setQuote(data);})
       .catch(err=>{if(active)setQuoteError(err.response?.data?.message||'Không thể tính học phí.');});
     return()=>{active=false;};
-  },[show,classTerm?.startDate,classTerm?.endDate,form.class_id,form.start_date]);
+  },[show,priced,currentClass?.class_fee,classTerm?.startDate,classTerm?.endDate,form.class_id,form.start_date]);
 
   const filteredClasses = useMemo(
     () => classes.filter((c) => !form.subject || c.subject === form.subject),
@@ -388,7 +389,7 @@ export default function AddEnrollmentModal({
               {!automatic&&<Form.Group className="border rounded p-3 mb-3"><Form.Label>Số buổi dự kiến toàn khóa (chính + tăng cường)</Form.Label><Form.Control type="number" required={!!form.weekly_selection?.length} min="1" max="520" step="1" value={form.planned_sessions||''} onChange={e=>handleChange('planned_sessions',e.target.value)}/>{Number(form.planned_sessions)>0&&<Form.Text className="text-success">Đơn giá phân bổ: {Math.round(Number(form.fee_after_discount||0)/Number(form.planned_sessions)).toLocaleString('vi-VN')} đ/buổi. Lịch tuần thiết lập tại Lịch học & tiến độ.</Form.Text>}</Form.Group>}
               {!isEdit&&<EnrollmentBillingFields form={form} onChange={handleChange} classes={classes} mainClassId={form.class_id}/>}
               {automatic&&<Alert variant="info">
-                {freeClass?'Lớp tăng cường miễn phí.':quote?`Kế thừa lịch lớp · Còn ${quote.remaining}/${quote.total} buổi · ${quote.fee.toLocaleString('vi-VN')} đ · Kết thúc ${quote.endDate}`:'Học phí được tính theo số buổi còn lại.'}
+                {freeClass?'Lớp tăng cường miễn phí.':quote?`${quote.total?`Còn ${quote.remaining}/${quote.total} buổi · `:''}Học phí theo lớp ${quote.fee.toLocaleString('vi-VN')} đ${quote.endDate?' · Kết thúc '+quote.endDate:''}`:'Học phí được tính theo số buổi còn lại.'}
               </Alert>}
               {quoteError&&<Alert variant="danger">{quoteError}</Alert>}
               {!isEdit&&!automatic&&<WeeklyShiftFields mainId={form.class_id} extraId={form.enrichment_class_id} classes={classes} value={form.weekly_selection||[]} onChange={v=>handleChange("weekly_selection",v)}/>}
@@ -508,7 +509,7 @@ export default function AddEnrollmentModal({
         </Modal.Body>
         <Modal.Footer>
           <Button variant="secondary" onClick={onHide}>Hủy</Button>
-          <Button type="submit" variant="primary" disabled={saving || loadingMeta || (classTerm&&!quote)}>
+          <Button type="submit" variant="primary" disabled={saving || loadingMeta || (priced&&!quote)}>
             {saving ? <><Spinner size="sm" className="me-2" />Đang lưu...</> : isEdit ? 'Cập nhật' : 'Thêm học viên'}
           </Button>
         </Modal.Footer>

@@ -1,6 +1,6 @@
 const express = require('express');
 const {
-  getClasses, getClassById, createClass, updateClass, uploadClassAvatar, quoteClassEnrollment, addMember, removeMember,
+  getClasses, getClassById, createClass, updateClass, uploadClassAvatar, updateClassPrice, quoteClassEnrollment, addMember, removeMember,
   removeAllStudents, deleteClass, getAvailableStudents, getLinkedStudents, createStudentMember, updateStudentMember, syncUsernames,
   getAvailableTeachers, addTeacher, removeTeacher, getNextStudentCodeForClass, getShareTargetClasses,
   setMemberFeeRenewal,
@@ -30,6 +30,7 @@ router.get('/management-access', authorize('admin','teacher'), async (req,res) =
 router.post('/', authorize('admin','teacher'), createClass);
 router.use('/:id', requireClassMember('id'));
 
+router.patch('/:id/price', authorize('admin','teacher'),requireClassTeacher('id'),updateClassPrice);
 router.get('/:id/enrollment-quote', authorize('admin','teacher'), requireClassTeacher('id'), quoteClassEnrollment);
 router.get('/:id/available-teachers', authorize('admin'), getAvailableTeachers);
 router.get('/:id/linked-students', authorize('admin','teacher'), requireClassTeacher('id'), getLinkedStudents);

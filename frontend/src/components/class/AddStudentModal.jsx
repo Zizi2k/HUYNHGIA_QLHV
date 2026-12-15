@@ -80,7 +80,7 @@ export function ClassTuitionFields({ form, discounts, courses, onChange, editing
       <h6 className="fw-bold mb-3">Thông tin học phí</h6>
       {automatic&&<Alert variant="info" className="py-2">
         {freeClass?'Lớp tăng cường miễn phí.':quote?
-          `Còn ${quote.remaining}/${quote.total} buổi · Học phí ${quote.fee.toLocaleString('vi-VN')} đ. Lịch được lấy từ lớp.`:
+          `${quote.total?`Còn ${quote.remaining}/${quote.total} buổi · `:''}Học phí theo lớp ${quote.fee.toLocaleString('vi-VN')} đ.`:
           'Học phí được tính tự động theo ngày vào lớp và số buổi còn lại.'}
       </Alert>}
       <Row className="g-3">
@@ -197,7 +197,7 @@ export default function AddStudentModal({
   show,
   onHide,
   withTuition = true,
-  configureBilling=false,classId,classTerm,freeClass=false,manualCode=false,canPlan=false,linkMode=false,onSelectLinked,
+  configureBilling=false,classId,classTerm,classFee,freeClass=false,manualCode=false,canPlan=false,linkMode=false,onSelectLinked,
   subjectLabel,
   loadingMeta,
   saving,
@@ -209,15 +209,16 @@ export default function AddStudentModal({
   onSubmit,
 }) {
   const [quote,setQuote]=useState(null),[quoteError,setQuoteError]=useState('');
-  const automatic=Boolean(classTerm)||freeClass;
+  const priced=Boolean(classTerm)||classFee!=null;
+  const automatic=priced||freeClass;
   useEffect(()=>{
     setQuote(null);setQuoteError('');
-    if(!show||!classTerm||!form.start_date)return;
+    if(!show||!priced||!form.start_date)return;
     let active=true;
     classService.quoteEnrollment(classId,form.start_date).then(({data})=>{if(active)setQuote(data);})
       .catch(err=>{if(active)setQuoteError(err.response?.data?.message||'Không thể tính học phí.');});
     return()=>{active=false;};
-  },[show,classTerm?.startDate,classTerm?.endDate,classId,form.start_date]);
+  },[show,priced,classFee,classTerm?.startDate,classTerm?.endDate,classId,form.start_date]);
   const [classes,setClasses]=useState([]);
   const [candidates,setCandidates]=useState([]),[search,setSearch]=useState(''),[candidateError,setCandidateError]=useState(''),[searching,setSearching]=useState(false);
   useEffect(()=>{if(!show||!linkMode)return;let cancelled=false;setSearching(true);setCandidateError('');const timer=setTimeout(()=>classService.getLinkedStudents(classId,search).then(r=>{if(!cancelled)setCandidates(r.data);}).catch(e=>{if(!cancelled){setCandidates([]);setCandidateError(e.response?.data?.message||'Không tải được danh sách học viên.');}}).finally(()=>{if(!cancelled)setSearching(false);}),250);return()=>{cancelled=true;clearTimeout(timer);};},[show,linkMode,classId,search]);
@@ -303,7 +304,7 @@ export default function AddStudentModal({
         </Modal.Body>
         <Modal.Footer>
           <Button variant="secondary" onClick={onHide}>Hủy</Button>
-          <Button type="submit" variant="primary" disabled={saving || loadingMeta || (classTerm&&!quote) || (linkMode&&(!form.link_user_id||!form.code))}>
+          <Button type="submit" variant="primary" disabled={saving || loadingMeta || (priced&&!quote) || (linkMode&&(!form.link_user_id||!form.code))}>
             {saving ? <><Spinner size="sm" className="me-2" />Đang lưu...</> : 'Thêm'}
           </Button>
         </Modal.Footer>

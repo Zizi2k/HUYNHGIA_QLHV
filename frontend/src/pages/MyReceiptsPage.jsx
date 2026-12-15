@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Badge, Spinner } from 'react-bootstrap';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { tuitionService } from '../services';
 import { formatMoney, PAYMENT_TYPE_LABELS } from '../components/tuition/tuitionConstants';
@@ -10,6 +10,8 @@ import { openPaymentReceipt } from '../utils/tuitionReceipt';
 
 export default function MyReceiptsPage() {
   const { user } = useAuth();
+  const [params]=useSearchParams();
+  const targetReceipt=params.get('receipt');
   const [receipts, setReceipts] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -55,8 +57,8 @@ export default function MyReceiptsPage() {
                 </tr>
               </thead>
               <tbody>
-                {receipts.map((r) => (
-                  <tr key={r.id}>
+                {[...receipts].sort((a,b)=>Number(String(b.id)===targetReceipt)-Number(String(a.id)===targetReceipt)).map((r) => (
+                  <tr key={r.id} className={String(r.id)===targetReceipt?'table-primary':undefined}>
                     <td>{String(r.id).padStart(6, '0')}</td>
                     <td><span className="pro-badge-code">{r.student_code}</span></td>
                     <td>{new Date(r.payment_date).toLocaleDateString('vi-VN')}</td>

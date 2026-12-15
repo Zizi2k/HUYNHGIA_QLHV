@@ -11,6 +11,6 @@ test('session export groups subjects, detail rows, numeric amount and frozen hea
  assert.match(s.getCell('F5').numFmt,/#,##0/);assert.equal(s.views[0].ySplit,4);assert.equal(d.getCell('E6').value,'Tăng cường');assert.equal(d.getCell('I8').value,680000);
 });
 test('monthly export keeps amount numeric and cash/transfer totals',async()=>{
- const wb=await read(buildMonthlyWorkbook([{student_code:'0002',fullname:'B',fee_after_discount:100000,book_fee:20000,total_debt:70000,month_paid:{cash:30000,transfer:20000,total:50000}}],'2026-12','english'));
- const s=wb.worksheets[0];assert.equal(s.getCell('G5').value,50000);assert.equal(s.getCell('H6').value,30000);assert.equal(s.getCell('I6').value,20000);assert.equal(s.getCell('J6').value,70000);
+ const wb=await read(buildMonthlyWorkbook([{student_code:'0002',fullname:'B',course_name:'Tiếng Anh A1',start_date:'2026-12-01',end_date:'2027-02-28',fee_after_discount:100000,book_fee:20000,total_debt:70000,month_paid:{cash:30000,transfer:20000,total:50000}}],'2026-12','english'));
+ const s=wb.worksheets[0];assert.equal(s.getCell('G5').value,50000);assert.equal(s.getCell('H6').value,30000);assert.equal(s.getCell('I6').value,20000);assert.equal(s.getCell('J6').value,70000);assert.equal(s.getCell('K5').value,'Tiếng Anh A1');assert.equal(s.getCell('L5').value,'2026-12-01');assert.equal(s.getCell('M5').value,'2027-02-28');
 });

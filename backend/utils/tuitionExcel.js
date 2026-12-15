@@ -47,9 +47,9 @@ function buildSessionWorkbook(profiles,month,subject=''){
 }
 function buildMonthlyWorkbook(students,month,subject,classLabels=[]){
   const wb=makeWorkbook();
-  const rows=students.map((p,i)=>({stt:i+1,code:p.student_code,name:p.fullname,className:p.class_label||'—',fee:num(p.fee_after_discount),book:num(p.book_fee),paid:num(p.month_paid?.total),cash:num(p.month_paid?.cash),transfer:num(p.month_paid?.transfer),debt:num(p.total_debt)}));
+  const rows=students.map((p,i)=>({stt:i+1,code:p.student_code,name:p.fullname,className:p.class_label||'—',fee:num(p.fee_after_discount),book:num(p.book_fee),paid:num(p.month_paid?.total),cash:num(p.month_paid?.cash),transfer:num(p.month_paid?.transfer),debt:num(p.total_debt),course:p.course_name||'—',start:p.start_date||'—',end:p.end_date||'—'}));
   const subtitle='Tháng '+month+' · '+(SUBJECTS[subject]||subject)+' · '+(classLabels.length?classLabels.join(', '):'Tất cả lớp thuộc phạm vi quản lý');
-  sheet(wb,'Báo cáo tháng','BÁO CÁO HỌC PHÍ THÁNG',subtitle,[c('stt','STT',8,false,true),c('code','Mã học viên',19),c('name','Họ và tên',30),c('className','Lớp',24),c('fee','Học phí sau giảm',20,true),c('book','Phí sách',17,true),c('paid','Thu trong tháng',20,true),c('cash','Tiền mặt',19,true),c('transfer','Chuyển khoản',19,true),c('debt','Còn nợ',19,true)],rows,sum(rows,['fee','book','paid','cash','transfer','debt']));
+  sheet(wb,'Báo cáo tháng','BÁO CÁO HỌC PHÍ THÁNG',subtitle,[c('stt','STT',8,false,true),c('code','Mã học viên',19),c('name','Họ và tên',30),c('className','Lớp',24),c('fee','Học phí sau giảm',20,true),c('book','Phí sách',17,true),c('paid','Thu trong tháng',20,true),c('cash','Tiền mặt',19,true),c('transfer','Chuyển khoản',19,true),c('debt','Còn nợ',19,true),c('course','Khóa học',26),c('start','Ngày vào học',16),c('end','Ngày kết thúc',16)],rows,sum(rows,['fee','book','paid','cash','transfer','debt']));
   return wb;
 }
 async function sendWorkbook(res,wb,filename){const buffer=await wb.xlsx.writeBuffer();res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment(filename).send(Buffer.from(buffer));}

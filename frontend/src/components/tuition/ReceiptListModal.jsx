@@ -1,10 +1,20 @@
-import { Modal, Table, Button, Badge } from 'react-bootstrap';
+import { useState } from 'react';
+import { tuitionService } from '../../services';
+import { Modal, Table, Button, Badge, Alert } from 'react-bootstrap';
 import { formatMoney, PAYMENT_TYPE_LABELS, displayBookNo, displayReceiptNo } from './tuitionConstants';
 
 export default function ReceiptListModal({
-  show, onHide, payments, onViewReceipt, onEditPayment, onDeletePayment,
+  show, onHide, payments, profileId, onViewReceipt, onEditPayment, onDeletePayment,
 }) {
+  const [sending,setSending]=useState(null);
+  const [notice,setNotice]=useState(null);
   if (!payments?.length) return null;
+  async function send(id){
+    setSending(id);setNotice(null);
+    try{const {data}=await tuitionService.sendReceipt(profileId,id);setNotice({message:data.message,variant:'success'});}
+    catch(error){setNotice({message:error.response?.data?.message||'Không thể gửi phiếu thu.',variant:'danger'});}
+    finally{setSending(null);}
+  }
 
   return (
     <Modal show={show} onHide={onHide} size="xl" scrollable>
@@ -12,6 +22,7 @@ export default function ReceiptListModal({
         <Modal.Title>Phiếu thu</Modal.Title>
       </Modal.Header>
       <Modal.Body className="p-0">
+        {notice&&<Alert className="m-2" variant={notice.variant}>{notice.message}</Alert>}
         <Table responsive hover className="mb-0">
           <thead className="table-light">
             <tr>
@@ -42,6 +53,7 @@ export default function ReceiptListModal({
                     <i className="bi bi-file-earmark-pdf me-1" />
                     Xem
                   </Button>
+                  {profileId&&<Button size="sm" variant="outline-success" className="me-1" disabled={sending!=null} onClick={()=>send(p.id)}>Gửi học viên</Button>}
                   <Button size="sm" variant="outline-secondary" className="me-1" onClick={() => onEditPayment(p)}>
                     Sửa
                   </Button>

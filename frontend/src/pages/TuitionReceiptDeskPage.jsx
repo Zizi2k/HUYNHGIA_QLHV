@@ -197,6 +197,12 @@ export default function TuitionReceiptDeskPage() {
         <span className="me-auto">#{p.receipt_no || p.id} · {p.paid_date} · {label[p.payment_type]} · {channelLabel(p)} · <strong>{vnd(p.amount)}</strong>
           {p.id <= profile.cycle_after_payment_id && ' · Khóa đã kết thúc'}{profile.payment_allocations?.[p.id]?.map((a,i)=><small className="d-block" key={i}>{a.course_ref} · {a.class_label} · {vnd(a.amount)}</small>)}</span>
         <button className="btn btn-sm btn-outline-primary" type="button" disabled={busy} onClick={() => exportPdf(profile.id, p.id)}>Xuất PDF</button>
+        <button className="btn btn-sm btn-outline-success" type="button" disabled={busy||!profile.user_id} onClick={async()=>{
+          setBusy(true);setError('');setNotice('');
+          try{const {data}=await api.post(base+'/profiles/'+profile.id+'/payments/'+p.id+'/send');setNotice(data.message);}
+          catch(error){setError(issue(error));}
+          finally{setBusy(false);}
+        }}>Gửi cho học viên</button>
         {p.id > profile.cycle_after_payment_id && (!profile.session_billing||(p.period_month===profile.session_billing.month&&p.payment_type!=='both')) && <button className="btn btn-sm btn-outline-secondary" disabled={busy} type="button" onClick={() => {
           openForm({ payment_type: p.payment_type, amount: String(Math.round(Number(p.amount))), method: p.method, payment_channel:paymentChannel(p),
             payment_date: p.paid_date, period_month: p.period_month, note: p.note || '', book_no: p.book_no || '', receipt_no: p.receipt_no || '' }, p.id);

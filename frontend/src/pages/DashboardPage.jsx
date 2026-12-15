@@ -1,3 +1,4 @@
+import DashboardClassPrices from '../components/class/DashboardClassPrices';
 import { useEffect, useMemo, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
@@ -58,14 +59,15 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const studio = useBranding().systemAppearance.dashboard === 'studio';
   const [stats, setStats] = useState(null);
-  const [classes, setClasses] = useState([]);
+  const [allClasses,setAllClasses]=useState([]);
+  const classes=useMemo(()=>allClasses.slice(0,8),[allClasses]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([dashboardService.getStats(), classService.getAll()])
       .then(([statsRes, classesRes]) => {
         setStats(statsRes.data || {});
-        setClasses((classesRes.data || []).slice(0, 8));
+        setAllClasses(classesRes.data || []);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -118,6 +120,10 @@ export default function DashboardPage() {
         ))}</ul> : <p className="mb-0 mt-2">Chưa có lớp học.</p>}
       </section>
 
+      <DashboardClassPrices classes={allClasses} role={user?.role} onChanged={async()=>{
+        const [newClasses,newStats]=await Promise.all([classService.getAll(),dashboardService.getStats()]);
+        setAllClasses(newClasses.data||[]);setStats(newStats.data||{});
+      }}/>
       <div className="analytics-grid analytics-grid-top">
         <Panel title="Quy mô lớp học" subtitle="Số thành viên của các lớp gần đây" className="analytics-span-2">
           {classes.length === 0 ? <div className="analytics-empty">Chưa có dữ liệu lớp học.</div> : studio ? <ClassSizeChart classes={classes} maximum={maxMembers} /> : (

@@ -1,3 +1,4 @@
+import {classTermValue} from './ClassTermFields';
 import { Link } from 'react-router-dom';
 import { Button } from 'react-bootstrap';
 import { getAvatarUrl, getInitials } from '../../utils/avatar';
@@ -62,6 +63,10 @@ export default function ClassCard({ cls, canManage, onEdit, onDelete, canTag, on
           </div>
         </div>
 
+        {cls.management_type==='center'&&<p className="small mb-2">
+          Học phí: <strong>{cls.class_kind==='enrichment'?'Miễn phí':(cls.class_fee??classTermValue(cls.class_term)?.fee)!=null?
+            Number(cls.class_fee??classTermValue(cls.class_term)?.fee).toLocaleString('vi-VN')+' đ':'Chưa thiết lập'}</strong>
+        </p>}
         <div className="class-card-footer">
           <Button as={Link} to={`/classes/${cls.id}`} className="class-card-enter">
             Vào lớp học

@@ -3,8 +3,12 @@ const { listShifts, ensureShifts, resolveWeekly } = require('./studyShifts');
 
 let schema;
 function ensureClassTerm() {
-  if (!schema) schema = pool.query('ALTER TABLE classes ADD COLUMN class_term JSON NULL')
-    .catch(error => { if (error.code !== 'ER_DUP_FIELDNAME') { schema = null; throw error; } });
+  if (!schema) schema = (async()=>{
+    for(const definition of ['class_term JSON NULL','class_fee DECIMAL(12,0) NULL']){
+      try{await pool.query('ALTER TABLE classes ADD COLUMN '+definition);}
+      catch(error){if(error.code!=='ER_DUP_FIELDNAME')throw error;}
+    }
+  })().catch(error=>{schema=null;throw error;});
   return schema;
 }
 const fail = message => { throw Object.assign(new Error(message), { status: 400 }); };
@@ -57,16 +61,30 @@ function scheduledDates(term, from, until = term.endDate) {
   return result;
 }
 
+function classFee(input,kind) {
+  if(kind==='enrichment')return 0;
+  if(input===null||input==='')return null;
+  if(input===undefined)return undefined;
+  const amount=Number(input);
+  if(!Number.isSafeInteger(amount)||amount<0||amount>100000000)fail('Nhập học phí từ 0 đến 100 triệu đồng.');
+  return amount;
+}
 function quote(classRow, startDate) {
   const term = decodeTerm(classRow.class_term);
-  if (!term || classRow.management_type !== 'center') return null;
+  if (classRow.management_type !== 'center') return null;
+  const price=classRow.class_kind==='enrichment'?0:classRow.class_fee??term?.fee;
+  if(price==null)return null;
+  if(!term){
+    if(!validDate(startDate))fail('Ngày vào lớp không hợp lệ.');
+    return {startDate,endDate:null,fee:Number(price),total:null,remaining:null};
+  }
   if (!validDate(startDate)) fail('Ngày vào lớp không hợp lệ.');
   const start = startDate < term.startDate ? term.startDate : startDate;
   const total = scheduledDates(term, term.startDate).length;
   const remaining = scheduledDates(term, start).length;
   if (!remaining) fail('Khóa học không còn buổi nào từ ngày vào lớp. Hãy kiểm tra ngày hoặc chọn lớp khác.');
-  const fee = classRow.class_kind === 'enrichment' ? 0 : Math.round(term.fee * remaining / total);
+  const fee = classRow.class_kind === 'enrichment' ? 0 : Math.round(Number(price) * remaining / total);
   return { startDate: start, endDate: term.endDate, fee, total, remaining };
 }
 
-module.exports = { ensureClassTerm, prepareTerm, decodeTerm, scheduledDates, quote, dateKey, today };
+module.exports = { classFee, ensureClassTerm, prepareTerm, decodeTerm, scheduledDates, quote, dateKey, today };

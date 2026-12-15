@@ -179,7 +179,7 @@ const createEnrollment = async (req, res) => {
     }
     if (!(await assertClassAccess(req.user, class_id, res, { manage: true }))) return;
     const classRow = classes[0];
-    const auto=Boolean(classRow.class_term&&classRow.management_type==='center')||classRow.class_kind==='enrichment';
+    const auto=Boolean((classRow.class_term||classRow.class_fee!=null)&&classRow.management_type==='center')||classRow.class_kind==='enrichment';
     if(!course_id&&!auto)return res.status(400).json({message:'Vui lòng chọn khóa học'});
     if(auto)tuition={...tuition,base_fee:0,fee_before_discount:0,fee_after_discount:0,book_fee:tuition?.book_fee||0,
       planned_sessions:undefined,weekly_selection:undefined};
@@ -597,7 +597,7 @@ const transferStudent = async (req, res) => {
       const debt=require('../utils/tuitionHelpers').computeDebt(profile,priorReceipts);
       if(quote.fee<Number(debt.current_tuition_paid??debt.tuition_paid))return res.status(409).json({message:'Học phí lớp mới thấp hơn số học phí đã đóng. Hãy giữ học phí hoặc đối soát khoản đã thu trước.'});
       await conn.query(`UPDATE tuition_profiles SET base_fee=?,fee_before_discount=?,fee_after_discount=?,discount_id=NULL,
-        discount_reason=NULL,end_date=? WHERE id=?`,[quote.fee,quote.fee,quote.fee,quote.endDate,profile.id]);
+        discount_reason=NULL,end_date=? WHERE id=?`,[quote.fee,quote.fee,quote.fee,quote.endDate||profile.end_date,profile.id]);
     }
     if (next) {
       const validDate = v => typeof v==='string' && /^20\d{2}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0,10)===v;

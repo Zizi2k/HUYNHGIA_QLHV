@@ -9,7 +9,7 @@ export function classTermValue(input) {
   return input;
 }
 
-export default function ClassTermFields({ value, onChange, free }) {
+export default function ClassTermFields({ value, onChange, free, classFee }) {
   const [shifts,setShifts]=useState([]);
   const [error,setError]=useState('');
   useEffect(()=>{
@@ -28,7 +28,7 @@ export default function ClassTermFields({ value, onChange, free }) {
         <Col><Form.Label htmlFor="class-term-start">Bắt đầu</Form.Label><Form.Control id="class-term-start" required type="date" value={value.startDate} onChange={event=>change('startDate',event.target.value)}/></Col>
         <Col><Form.Label htmlFor="class-term-end">Kết thúc</Form.Label><Form.Control id="class-term-end" required type="date" min={value.startDate} value={value.endDate} onChange={event=>change('endDate',event.target.value)}/></Col>
       </Row>
-      {free?<p className="mt-2 mb-1">Lớp tăng cường miễn phí.</p>:<Form.Group className="mt-2">
+      {free?<p className="mt-2 mb-1">Lớp tăng cường miễn phí.</p>:classFee===undefined&&<Form.Group className="mt-2">
         <Form.Label htmlFor="class-term-fee">Học phí toàn khóa (đ)</Form.Label>
         <Form.Control id="class-term-fee" required type="number" min={0} max={100000000} step={1} value={value.fee} onChange={event=>change('fee',event.target.value)}/>
       </Form.Group>}
