@@ -529,6 +529,7 @@ export default function ClassDetailPage() {
               classCode={classData?.code}
               classKind={classData?.class_kind}
               classTerm={classTermValue(classData?.class_term)}
+              classFee={classData?.class_fee}
               managementType={classData?.management_type}
               members={classData.members}
               isTeacher={canManageClass}
@@ -559,7 +560,7 @@ export default function ClassDetailPage() {
       <Modal show={Boolean(feeReminderStudent)} onHide={savingFeeReminder ? undefined : () => setFeeReminderStudent(null)}
         aria-labelledby="fee-reminder-title">
         <Modal.Header closeButton={!savingFeeReminder}>
-          <Modal.Title id="fee-reminder-title">Nhắc thu học phí</Modal.Title>
+          <Modal.Title id="fee-reminder-title">Nhắc nợ học phí</Modal.Title>
         </Modal.Header>
         <Form onSubmit={(event) => { event.preventDefault(); void saveFeeReminder(true); }}>
           <Modal.Body>
@@ -578,7 +579,7 @@ export default function ClassDetailPage() {
                 Bỏ đánh dấu
               </Button>
             )}
-            <Button type="submit" disabled={savingFeeReminder}>Lưu nhắc thu</Button>
+            <Button type="submit" disabled={savingFeeReminder}>Lưu nhắc nợ</Button>
           </Modal.Footer>
         </Form>
       </Modal>

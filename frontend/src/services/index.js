@@ -27,6 +27,7 @@ export const userService = {
 
 export const classService = {
   getManagementAccess: () => api.get('/classes/management-access'),
+  setPrice: (id,class_fee) => api.patch(`/classes/${id}/price`,{class_fee}),
   quoteEnrollment: (id, start_date) => api.get(`/classes/${id}/enrollment-quote`, { params: { start_date } }),
   getAll: (params) => api.get('/classes', { params: params || {} }),
   getShareTargets: (excludeClassId) => api.get('/classes/share-targets', {
@@ -195,6 +196,7 @@ export const onlineSessionService = {
 };
 
 export const tuitionService = {
+  sendReceipt: (profileId,paymentId) => api.post(`/tuition/receipt-desk/profiles/${profileId}/payments/${paymentId}/send`),
   getDiscounts: () => api.get('/tuition/discounts'),
   createDiscount: (data) => api.post('/tuition/discounts', data),
   updateDiscount: (id, data) => api.put(`/tuition/discounts/${id}`, data),

@@ -37,7 +37,7 @@ function canAccessPayment(user, paymentRow) {
     }
   }
   if (user.role !== 'student') return false;
-  if (paymentRow.user_id && paymentRow.user_id === user.id) return true;
+  if (paymentRow.user_id != null) return Number(paymentRow.user_id) === Number(user.id);
   const userCode = String(user.code || '').trim().toUpperCase();
   const studentCode = String(paymentRow.student_code || '').trim().toUpperCase();
   if (!userCode || !studentCode) return false;
@@ -147,6 +147,9 @@ async function buildMonthlyReportStudents(subject, month, user, classIds = []) {
       fullname: row.fullname,
       class_label: row.class_label,
       class_id: row.class_id,
+      course_name: row.course_name,
+      start_date: require('../services/classTerm').dateKey(row.start_date),
+      end_date: require('../services/classTerm').dateKey(row.end_date),
       fee_after_discount: row.fee_after_discount,
       book_fee: row.book_fee,
       tuition_paid: enriched.tuition_paid,
@@ -690,6 +693,7 @@ const exportMonthlyPdf = async (req, res) => {
       student_code: s.student_code,
       fullname: s.fullname,
       class_label: s.class_label || '—',
+      course_name: s.course_name,start_date:s.start_date,end_date:s.end_date,
       fee_after_discount: s.fee_after_discount,
       book_fee: s.book_fee,
       tuition_paid: s.tuition_paid,
@@ -760,7 +764,7 @@ const getStudentReceipts = async (req, res) => {
     const userCode = String(req.user.code || '').trim().toUpperCase();
     const [profiles] = await pool.query(
       `SELECT id FROM tuition_profiles
-       WHERE user_id = ?${userCode ? ' OR UPPER(student_code) LIKE ?' : ''}`,
+       WHERE user_id = ?${userCode ? ' OR (user_id IS NULL AND UPPER(student_code) LIKE ?)' : ''}`,
       userCode ? [req.user.id, `${userCode}%`] : [req.user.id],
     );
     const profileIds = profiles.map((p) => p.id);

@@ -14,7 +14,7 @@ import LoadingOverlay from '../components/common/LoadingOverlay';
 import { useSoftLoading } from '../hooks/useSoftLoading';
 import { preserveScrollDuring } from '../utils/scrollPreserve';
 
-const emptyForm = { name: '', code: '', description: '', subject: '', management_type: 'center', class_kind:'main', class_term: null, avatarFile: null };
+const emptyForm = { name: '', code: '', description: '', subject: '', management_type: 'center', class_kind:'main', class_term: null, class_fee:'', avatarFile: null };
 
 const PREFIX_OPTIONS = [
   { value: '', label: 'Tất cả' },
@@ -104,6 +104,7 @@ export default function ClassesPage() {
       management_type: cls.management_type || 'center',
       class_kind:cls.class_kind||'main',
       class_term:classTermValue(cls.class_term),
+      class_fee:cls.class_fee??classTermValue(cls.class_term)?.fee??'',
       avatarFile: null,
     });
     setAvatarPreview(cls.avatar_url ? getAvatarUrl(cls.avatar_url) : null);
@@ -144,6 +145,7 @@ export default function ClassesPage() {
           subject: form.subject,
           class_kind:form.class_kind,
           class_term:form.class_term,
+          class_fee:form.class_fee,
           ...(showSuperFilters ? { management_type: form.management_type } : {}),
         });
         if (form.avatarFile) {
@@ -159,6 +161,7 @@ export default function ClassesPage() {
           subject: form.subject,
           class_kind:form.class_kind,
           class_term:form.class_term,
+          class_fee:form.class_fee,
           ...(showSuperFilters ? { management_type: form.management_type } : {}),
         });
         if (form.avatarFile && res.data?.id) {
@@ -303,7 +306,13 @@ export default function ClassesPage() {
               <Form.Text>Lớp ngoài chỉ hiện với admin tối cao, giáo viên được phân công và học viên trong lớp. Học phí không gộp vào trung tâm.</Form.Text>
             </Form.Group>}
             <Form.Group className="mb-3"><Form.Label>Vai trò lớp</Form.Label><Form.Select value={form.class_kind} onChange={e=>setForm({...form,class_kind:e.target.value})}><option value="main">Lớp chính</option><option value="enrichment">Lớp tăng cường</option></Form.Select></Form.Group>
-            {showModal&&<ClassTermFields value={form.class_term} free={form.class_kind==='enrichment'}
+            {form.class_kind!=='enrichment'&&<Form.Group className="mb-3">
+              <Form.Label>Học phí lớp (đ)</Form.Label>
+              <Form.Control type="number" min="0" max="100000000" step="1" value={form.class_fee}
+                onChange={event=>setForm({...form,class_fee:event.target.value})} />
+              <Form.Text>Áp dụng cho học viên ghi danh mới và xuất hiện trên bảng giá Dashboard.</Form.Text>
+            </Form.Group>}
+            {showModal&&<ClassTermFields value={form.class_term} classFee={form.class_fee} free={form.class_kind==='enrichment'}
               onChange={class_term=>setForm(previous=>({...previous,class_term}))}/>}
             <Form.Group className="mb-3">
               <Form.Label>Tên lớp</Form.Label>

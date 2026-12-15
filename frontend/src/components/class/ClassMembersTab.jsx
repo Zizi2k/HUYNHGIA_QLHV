@@ -16,7 +16,7 @@ import ProfileNameLink from '../profile/ProfileNameLink';
 const emptyForm = { ...emptyStudentFields, ...emptyTuitionFields };
 
 export default function ClassMembersTab({
-  classId, className, classCode, classKind, classTerm, managementType, members, isTeacher, isAdmin, isStudent, onUpdated, canIssueTuitionReceipt, onMarkFeeRenewal, isSuperAdmin,
+  classId, className, classCode, classKind, classTerm, classFee, managementType, members, isTeacher, isAdmin, isStudent, onUpdated, canIssueTuitionReceipt, onMarkFeeRenewal, isSuperAdmin,
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [showAddModal, setShowAddModal] = useState(false);
@@ -654,7 +654,7 @@ export default function ClassMembersTab({
       {isTeacher && (
         <Alert variant="light" className="py-2 small mb-3">
           <i className="bi bi-cash-coin me-1 text-success" />
-          Dùng nút <strong>Báo đủ tháng</strong> để nhắc thu học phí khóa mới.
+          Dùng nút <strong>Nhắc nợ</strong> để ghi chú khoản học phí cần nhắc.
           Hệ thống đánh dấu để thu phí khóa mới — <strong>học viên vẫn giữ trong lớp</strong>.
         </Alert>
       )}
@@ -757,7 +757,7 @@ export default function ClassMembersTab({
                       <td>
                         {m.needs_fee_renewal ? (
                           <div>
-                            <Badge bg="warning" text="dark" className="mb-1">Nhắc thu khóa mới</Badge>
+                            <Badge bg="warning" text="dark" className="mb-1">Đang nhắc nợ</Badge>
                             {m.fee_renewal_note && <div className="small text-break">{m.fee_renewal_note}</div>}
                             {m.fee_renewal_flagged_at && (
                               <div className="text-muted" style={{ fontSize: '0.7rem' }}>
@@ -784,7 +784,7 @@ export default function ClassMembersTab({
                       {(m.receipt_profile_id||m.tuition_profile_id)&&<Button as={Link} to={`/course-study-plans?profile=${m.receipt_profile_id||m.tuition_profile_id}`} size="sm" variant="outline-primary"><i className="bi bi-calendar-week me-1"/>Lịch học</Button>}
                       {m.tuition_profile_id && (
                         <Button variant="outline-success" size="sm" onClick={() => onMarkFeeRenewal(m)}>
-                          <i className="bi bi-flag me-1" />{m.needs_fee_renewal ? 'Sửa nhắc thu' : 'Báo đủ tháng'}
+                          <i className="bi bi-flag me-1" />{m.needs_fee_renewal ? 'Sửa nhắc nợ' : 'Nhắc nợ'}
                         </Button>
                       )}
                       <Button
@@ -822,6 +822,7 @@ export default function ClassMembersTab({
         onSelectLinked={async student=>{setForm(prev=>({...prev,link_user_id:student.id,fullname:student.fullname,phone:student.phone||'',zalo:student.zalo||'',code:''}));try{const prefix=String(student.code||'').startsWith('EG')?'EG':'HG';const {data}=await classService.getNextStudentCode(classId,prefix);setForm(prev=>Number(prev.link_user_id)===Number(student.id)?{...prev,code:data.next_code}:prev);}catch(err){setError(err.response?.data?.message||'Không lấy được mã mới.');}}}
         canPlan={isAdmin||canIssueTuitionReceipt}
         classId={classId}
+        classFee={managementType==='center'?classFee:null}
         classTerm={managementType==='center'?classTerm:null}
         freeClass={classKind==='enrichment'}
         subjectLabel={subjectLabel}
