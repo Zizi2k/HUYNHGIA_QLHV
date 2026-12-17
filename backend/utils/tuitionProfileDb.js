@@ -23,6 +23,7 @@ async function insertTuitionProfile(conn, {
   studentCode, userId, fullname, subject, classId, classLabel,
   phone, zalo, tuition, courseId, startDate, endDate, actor,
 }) {
+  await require('./withdrawnStudents').assertCodeNotWithdrawn(conn, studentCode);
   tuition={...tuition,...(tuition.billing_mode==='session'?{billing_mode:'course'}:{})};
   const terms = require('../services/classTerm');
   const [[classRow]] = await conn.query('SELECT * FROM classes WHERE id=? FOR UPDATE',[classId]);

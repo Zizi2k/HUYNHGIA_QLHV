@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button, Badge, Spinner, Alert } from 'react-bootstrap';
 import { downloadExcel } from '../utils/downloadExcel';
 import { feeDebtService } from '../services';
+import WithdrawnStudentsTable from '../components/tuition/WithdrawnStudentsTable';
 import PageHeader from '../components/layout/PageHeader';
 import DataTable, { DataTableEmpty } from '../components/common/DataTable';
 
@@ -16,6 +17,7 @@ const sources = {
 };
 
 export default function FeeDebtPage() {
+  const [showWithdrawn, setShowWithdrawn] = useState(false);
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -70,6 +72,11 @@ export default function FeeDebtPage() {
         subtitle="Học viên nghỉ luôn hoặc đã xóa hồ sơ mà còn nợ học phí hoặc tiền sách"
       />
 
+      <div className="d-flex flex-wrap gap-2 mb-3">
+        <Button variant={showWithdrawn ? 'outline-primary' : 'primary'} onClick={() => setShowWithdrawn(false)}>Danh sách nợ phí</Button>
+        <Button variant={showWithdrawn ? 'primary' : 'outline-primary'} onClick={() => setShowWithdrawn(true)}>Học viên đã nghỉ</Button>
+      </div>
+      {showWithdrawn ? <WithdrawnStudentsTable /> : <>
       {error && <Alert variant="danger">{error}</Alert>}
 
       <div className="module-info-banner">
@@ -148,6 +155,7 @@ export default function FeeDebtPage() {
           ))}
         </tbody>
       </DataTable>
+      </>}
     </div>
   );
 }

@@ -528,6 +528,15 @@ const createStudentMember = async (req, res) => {
     await classTerm.ensureClassTerm();
     let { fullname, phone, zalo, tuition } = req.body;
     const linkedId=req.body.link_user_id;
+    const returnId = req.body.withdrawn_id;
+    const withdrawn = require('../utils/withdrawnStudents');
+    let returning;
+    if (returnId != null) {
+      if (req.user.role !== 'admin') return res.status(403).json({ message: 'Chỉ admin được ghi danh lại từ danh sách đã nghỉ.' });
+      if (linkedId || !Number.isSafeInteger(returnId) || returnId < 1) return res.status(400).json({ message: 'Hồ sơ quay lại học không hợp lệ.' });
+      await withdrawn.ensureWithdrawnStudents();
+      await require('../services/sessionTuition').ensureSessionTuition();
+    }
     let { code } = req.body;
     const canSetTuition = req.user.role === 'admin' || req.user.role === 'teacher';
 
@@ -586,7 +595,7 @@ const createStudentMember = async (req, res) => {
       code = await getNextStudentCode(conn, subject, classRow.branch || scope);
     } else {
       code = code.trim().toUpperCase();
-      if (!validateStudentCodeFormat(code)) {
+      if (returnId == null && !validateStudentCodeFormat(code)) {
         return res.status(400).json({ message: 'Mã học viên không hợp lệ (ví dụ: HGTA0001, EGTA0001)' });
       }
     }
@@ -599,8 +608,56 @@ const createStudentMember = async (req, res) => {
     await conn.beginTransaction();
 
     let userId;
+    let existingProfile;
     try {
-      if(linkedId){
+      if (returnId != null) {
+        returning = await withdrawn.findWithdrawn(conn, returnId, req.user, true);
+        if (!returning) throw Object.assign(new Error('Hồ sơ đã nghỉ không còn khả dụng.'), { status: 404 });
+        if (String(returning.student_code).trim().toUpperCase() !== code || returning.subject !== subject ||
+            classRow.management_type !== 'center' || classRow.class_kind === 'enrichment' ||
+            (classRow.branch && classRow.branch !== returning.branch)) {
+          throw Object.assign(new Error('Chọn lớp chính cùng môn và chi nhánh, giữ mã học viên đã lưu.'), { status: 400 });
+        }
+        if (!classRow.branch && returning.branch) {
+          const scope = classScopeWhereSql(returning.branch);
+          const [[eligible]] = await conn.query(
+            `SELECT c.id FROM classes c WHERE c.id=?${scope.sql}`, [classRow.id, ...scope.params],
+          );
+          if (!eligible) throw Object.assign(new Error('Lớp không thuộc chi nhánh của học viên.'), { status: 400 });
+        }
+        const [[outstanding]] = await conn.query(
+          'SELECT id FROM fee_debt_records WHERE student_code=? AND total_debt>0 LIMIT 1 FOR UPDATE', [code],
+        );
+        if (outstanding) throw Object.assign(new Error('Học viên còn khoản nợ chưa xác nhận trong Nợ phí.'), { status: 409 });
+        const [[account]] = returning.user_id ? await conn.query(
+          "SELECT id,status FROM users WHERE id=? AND role='student' FOR UPDATE", [returning.user_id],
+        ) : [[]];
+        if (account && !account.status) throw Object.assign(new Error('Tài khoản học viên đang bị khóa.'), { status: 409 });
+        const [[owner]] = await conn.query('SELECT id FROM users WHERE code=? FOR UPDATE', [code]);
+        if (owner && Number(owner.id) !== Number(account?.id)) {
+          throw Object.assign(new Error('Mã cũ đã thuộc tài khoản khác.'), { status: 409 });
+        }
+        const [[profile]] = await conn.query('SELECT * FROM tuition_profiles WHERE student_code=? FOR UPDATE', [code]);
+        if (profile) {
+          if ((profile.user_id && Number(profile.user_id) !== Number(account?.id)) ||
+              (profile.class_id && Number(profile.class_id) !== Number(classRow.id))) {
+            throw Object.assign(new Error('Mã cũ còn hồ sơ học phí ở lớp khác. Hãy lưu trữ hồ sơ đó trước khi ghi danh mới.'), { status: 409 });
+          }
+          const [payments] = await conn.query('SELECT * FROM tuition_payments WHERE profile_id=? FOR UPDATE', [profile.id]);
+          const debt = await require('../utils/feeDebt').computeDeletionDebt(conn, profile, payments);
+          if (debt.total_debt > 0) throw Object.assign(new Error('Hồ sơ vẫn còn nợ phí.'), { status: 409 });
+          existingProfile = profile;
+        }
+        await conn.query('DELETE FROM withdrawn_students WHERE id=?', [returning.id]);
+        const resolved = await resolveStudentUserForEnrollment(conn, {
+          studentCode: code, fullname: fullname.trim(), phone, zalo, linkUserId: account?.id,
+          createNew: !account,
+        });
+        userId = resolved.userId;
+        if (!account && returning.user_id) {
+          await conn.query('UPDATE withdrawn_students SET user_id=? WHERE user_id=?', [userId, returning.user_id]);
+        }
+      } else if(linkedId){
         const linked=await lockLinkedStudent(conn,req.user,linkedId,classRow.id,code,subject);
         userId=linked.id;fullname=linked.fullname;phone=linked.phone;zalo=linked.zalo;
       }else{
@@ -621,16 +678,19 @@ const createStudentMember = async (req, res) => {
       'SELECT id FROM class_members WHERE class_id = ? AND user_id = ?',
       [req.params.id, userId]
     );
-    if (inClass.length > 0) {
+    if (inClass.length > 0 && !returning) {
       await conn.rollback();
       return res.status(409).json({ message: 'Học viên đã có trong lớp' });
     }
 
-    await conn.query('INSERT INTO class_members (class_id, user_id) VALUES (?, ?)', [
+    if (!inClass.length) await conn.query('INSERT INTO class_members (class_id, user_id) VALUES (?, ?)', [
       req.params.id, userId,
     ]);
 
-    if (canSetTuition) {
+    if (existingProfile) {
+      await conn.query('UPDATE tuition_profiles SET user_id=?, class_id=?, class_label=? WHERE id=?',
+        [userId, classRow.id, classRow.name, existingProfile.id]);
+    } else if (canSetTuition) {
       const [courses] = tuition.course_id ? await conn.query(
         'SELECT * FROM training_courses WHERE id = ? AND is_active = TRUE',
         [tuition.course_id]
@@ -671,19 +731,18 @@ const createStudentMember = async (req, res) => {
       if(tuition.planned_sessions)await require("../services/courseStudyPlan").saveCount(conn,profileId,tuition.planned_sessions,req.user.id,tuition.weekly_selection);
     }
 
-    if(!linkedId)await regenerateClassUsernames(conn, req.params.id);
-
-    await conn.commit();
+    if(!linkedId && !returning)await regenerateClassUsernames(conn, req.params.id);
 
     await logAction({
-      actorId: req.user.id,
+      conn, actorId: req.user.id,
       action: 'create',
       resourceType: 'class_member',
       resourceId: userId,
       resourceLabel: fullname.trim(),
-      metadata: { class_id: classRow.id, student_code: code.trim() },
+      metadata: { class_id: classRow.id, student_code: code.trim(), withdrawn_id: returning?.id },
     });
 
+    await conn.commit();
     res.status(201).json({
       message: canSetTuition ? 'Thêm học viên và hồ sơ học phí thành công' : 'Thêm học viên thành công',
       id: userId,

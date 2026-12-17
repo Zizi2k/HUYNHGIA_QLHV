@@ -103,6 +103,9 @@ async function collectSubjectCodes(conn, subject) {
     if (prefixSubject === subject) codes.add(String(row.student_code).trim().toUpperCase());
   });
 
+  await require('./withdrawnStudents').ensureWithdrawnStudents();
+  const [withdrawn] = await conn.query('SELECT student_code FROM withdrawn_students WHERE subject = ?', [subject]);
+  withdrawn.forEach(row => codes.add(String(row.student_code).trim().toUpperCase()));
   return codes;
 }
 

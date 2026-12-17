@@ -134,6 +134,10 @@ export const quizService = {
 };
 
 export const feeDebtService = {
+  listWithdrawn: () => api.get('/fee-debts/withdrawn'),
+  getWithdrawn: id => api.get(`/fee-debts/withdrawn/${id}`),
+  getReturnClasses: id => api.get(`/fee-debts/withdrawn/${id}/classes`),
+  deleteWithdrawn: id => api.delete(`/fee-debts/withdrawn/${id}`, { data: { confirm: true } }),
   getAll: () => api.get('/fee-debts'),
   settle: (id) => api.patch(`/fee-debts/${id}/settle`, { confirm_paid: true }),
   exportExcel: () => api.get('/fee-debts/export', { responseType: 'blob' }),

@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { rememberWithdrawn } = require('./withdrawnStudents');
 const { computeDebt } = require('./tuitionHelpers');
 const { applySessionFees, vnMonth } = require('../services/sessionTuition');
 const { PROFILE_SELECT, CENTER_TUITION } = require('./tuitionProfileDb');
@@ -118,6 +119,20 @@ async function syncFeeDebtForDroppedStudents(conn, {
       }
     }
 
+    const [classProfiles] = await conn.query(
+      `${PROFILE_SELECT} WHERE tp.class_id=? AND
+        (tp.user_id=? OR (tp.user_id IS NULL AND tp.student_code=(SELECT code FROM users WHERE id=?)))${CENTER_TUITION}`,
+      [classId, studentId, studentId],
+    );
+    for (const profile of classProfiles) {
+      const [payments] = await conn.query('SELECT * FROM tuition_payments WHERE profile_id=?', [profile.id]);
+      const debt = await computeDeletionDebt(conn, profile, payments);
+      const index = items.findIndex(item => item.profile.id === profile.id);
+      if (index >= 0) items.splice(index, 1);
+      if (debt.total_debt <= 0) await rememberWithdrawn(conn, { ...profile, user_id: studentId });
+      else items.push({ profile, debt });
+    }
+
     for (const { profile, debt } of items) {
       const id = await upsertFeeDebtRecord(conn, {
         userId: studentId,
@@ -171,7 +186,10 @@ async function snapshotFeeDebtBeforeUserDelete(conn, userId, actorId) {
       'SELECT * FROM tuition_payments WHERE profile_id=? FOR UPDATE', [profile.id],
     );
     const debt = await computeDeletionDebt(conn, profile, payments);
-    if (debt.total_debt <= 0) continue;
+    if (debt.total_debt <= 0) {
+      await rememberWithdrawn(conn, { ...profile, user_id: userId });
+      continue;
+    }
     const id = await upsertFeeDebtRecord(conn, {
       userId,
       profile,

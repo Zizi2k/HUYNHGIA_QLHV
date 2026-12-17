@@ -32,10 +32,12 @@ test('enrichment is free from the policy date without recomputing preceding sess
   assert.equal(calculate(rules,rows.slice(1)).details[1].amount,0);
 });
 
-test('fixed class price is inherited without requiring a weekly schedule',async()=>{
+test('fixed class price is inherited without requiring a weekly schedule',async(t)=>{
+  t.mock.method(require('../config/db'), 'query', async () => [[]]);
   const {insertTuitionProfile}=require('../utils/tuitionProfileDb');
   const classRow={id:3,management_type:'center',class_kind:'main',class_fee:'750000',class_term:null};
   const conn={query:async(sql,values)=>{
+    if(sql.startsWith('SELECT id FROM withdrawn_students'))return [[]];
     if(sql.startsWith('SELECT * FROM classes'))return [[classRow]];
     if(sql.startsWith('INSERT INTO tuition_profiles')){
       assert.deepEqual(values.slice(11,15),[750000,750000,750000,0]);

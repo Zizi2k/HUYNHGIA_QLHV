@@ -94,6 +94,7 @@ async function resolveStudentUserForEnrollment(conn, {
   phone,
   zalo,
   linkUserId,
+  createNew = false,
 }) {
   const normalizedCode = String(studentCode || '').trim().toUpperCase();
   let userId = await findUserIdByStudentCode(conn, normalizedCode);
@@ -117,7 +118,7 @@ async function resolveStudentUserForEnrollment(conn, {
     userId = linked[0].id;
   }
 
-  if (!userId) {
+  if (!userId && !createNew) {
     const existingByPhone = await findExistingStudentByPhone(conn, phone, fullname);
     if (existingByPhone) {
       userId = existingByPhone.id;

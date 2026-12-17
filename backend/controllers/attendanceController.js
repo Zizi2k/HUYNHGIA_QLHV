@@ -211,6 +211,10 @@ const submitAttendance = async (req, res) => {
       return res.status(400).json({ message: 'Nhận xét phải là văn bản tối đa 500 ký tự' });
     }
 
+    if (students.some(record => record.status === 'dropped')) {
+      await require('../utils/withdrawnStudents').ensureWithdrawnStudents();
+      await require('../services/sessionTuition').ensureSessionTuition();
+    }
     await conn.beginTransaction();
     const savedRemarks = new Map();
 
