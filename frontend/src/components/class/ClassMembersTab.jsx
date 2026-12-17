@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Modal, Form, Button, Alert, Spinner, InputGroup, ListGroup, Badge,
 } from 'react-bootstrap';
 import { notifyDeleteResult } from '../../utils/deleteHelpers';
-import { classService, tuitionService, studentService, promoService } from '../../services';
+import { classService, tuitionService, studentService, promoService, feeDebtService } from '../../services';
 import { applyTuitionFieldChange } from '../tuition/tuitionDiscountCalc';
 import DataTable, { DataTableEmpty } from '../common/DataTable';
 import AddStudentModal, { ClassTuitionFields, emptyStudentFields, emptyTuitionFields } from './AddStudentModal';
@@ -21,6 +21,7 @@ export default function ClassMembersTab({
   const [searchParams, setSearchParams] = useSearchParams();
   const [showAddModal, setShowAddModal] = useState(false);
   const [linkMode,setLinkMode]=useState(false);
+  const [returning, setReturning] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showTeacherModal, setShowTeacherModal] = useState(false);
@@ -77,13 +78,19 @@ export default function ClassMembersTab({
   // Giáo viên và admin đều nhập học phí khi thêm học viên trong lớp
   const canManageTuition = Boolean(isAdmin || isTeacher);
 
-  const openAddModal = async (mode=false) => {
+  const openAddModal = async (mode=false, withdrawnId=null) => {
+    setReturning(null);
     setLinkMode(mode===true);
     setError('');
     setLoadingMeta(true);
     setShowAddModal(true);
     try {
-      const codeRes = await classService.getNextStudentCode(classId);
+      const [codeRes, withdrawnRes] = await Promise.all([
+        classService.getNextStudentCode(classId),
+        withdrawnId ? feeDebtService.getWithdrawn(withdrawnId) : null,
+      ]);
+      const record = withdrawnRes?.data;
+      setReturning(record || null);
       setSubjectLabel(codeRes.data.subject_label || '');
 
       let nextDiscounts = [];
@@ -110,7 +117,10 @@ export default function ClassMembersTab({
 
       setForm({
         ...emptyForm,
-        code: codeRes.data.next_code,
+        code: record?.student_code || codeRes.data.next_code,
+        fullname: record?.fullname || '',
+        phone: record?.phone || '',
+        zalo: record?.zalo || '',
         current_class: className || codeRes.data.class_label || '',
         start_date: new Date(Date.now()+7*3600000).toISOString().slice(0, 10),
       });
@@ -121,6 +131,15 @@ export default function ClassMembersTab({
       setLoadingMeta(false);
     }
   };
+
+  const withdrawnId = isAdmin ? searchParams.get('withdrawn_id') : null;
+  useEffect(() => {
+    if (!withdrawnId) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('withdrawn_id');
+    setSearchParams(next, { replace: true });
+    openAddModal(false, withdrawnId);
+  }, [withdrawnId]); // Opening is triggered once by the return link.
 
   const openEditModal = (student) => {
     setError('');
@@ -259,6 +278,7 @@ export default function ClassMembersTab({
     try {
       const payload = {
         ...(linkMode?{link_user_id:form.link_user_id}:{}),
+        ...(returning ? { withdrawn_id: Number(returning.id) } : {}),
         code: form.code,
         fullname: form.fullname,
         phone: form.phone,
@@ -817,7 +837,7 @@ export default function ClassMembersTab({
         onHide={() => setShowAddModal(false)}
         withTuition
         configureBilling={isAdmin||linkMode}
-        manualCode={isAdmin}
+        manualCode={isAdmin && !returning}
         linkMode={linkMode}
         onSelectLinked={async student=>{setForm(prev=>({...prev,link_user_id:student.id,fullname:student.fullname,phone:student.phone||'',zalo:student.zalo||'',code:''}));try{const prefix=String(student.code||'').startsWith('EG')?'EG':'HG';const {data}=await classService.getNextStudentCode(classId,prefix);setForm(prev=>Number(prev.link_user_id)===Number(student.id)?{...prev,code:data.next_code}:prev);}catch(err){setError(err.response?.data?.message||'Không lấy được mã mới.');}}}
         canPlan={isAdmin||canIssueTuitionReceipt}

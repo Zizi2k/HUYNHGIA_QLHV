@@ -5,19 +5,21 @@ const pool = require('../config/db');
 const { snapshotFeeDebtBeforeUserDelete } = require('../utils/feeDebt');
 const { settleFeeDebt, exportFeeDebts } = require('../controllers/feeDebtController');
 
-test('deleting a student account snapshots only the unpaid balance', async (t) => {
+test('deleting a student account preserves unpaid balance and the cleared student code', async (t) => {
   t.mock.method(pool, 'query', async () => [[]]);
   const inserts = [];
+  const withdrawn = [];
   const conn = {
     async query(sql, params) {
       if (sql.includes('SELECT id, role, code')) return [[{ role: 'student', code: 'HG01' }]];
       if (sql.includes('SELECT tp.*')) return [[
         { id: 2, student_code: 'HG01', fee_after_discount: 400000 },
-        { id: 3, student_code: 'HG01', fee_after_discount: 200000 },
+        { id: 3, student_code: 'EGTA0020', subject: 'english', fullname: 'Học viên mẫu', fee_after_discount: 200000 },
       ]];
       if (sql.startsWith('SELECT * FROM tuition_payments')) {
         return [[{ amount: 200000, payment_type: 'tuition' }]];
       }
+      if (sql.startsWith('INSERT INTO withdrawn_students')) withdrawn.push(params);
       if (sql.startsWith('INSERT INTO fee_debt_records')) {
         inserts.push(params);
         return [{ insertId: 8 }];
@@ -27,6 +29,7 @@ test('deleting a student account snapshots only the unpaid balance', async (t) =
   };
   assert.deepEqual(await snapshotFeeDebtBeforeUserDelete(conn, 1, 5), [8]);
   assert.deepEqual(inserts[0].slice(8, 13), [2, 200000, 0, 200000, 'user_deleted']);
+  assert.deepEqual(withdrawn[0].slice(0, 5), ['EGTA0020', 1, 'Học viên mẫu', 'english', 'EG']);
 });
 
 test('settlement requires confirmation, applies branch scope and removes only the debt row', async (t) => {

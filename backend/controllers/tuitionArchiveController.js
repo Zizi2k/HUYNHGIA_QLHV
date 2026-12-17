@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { ensureWithdrawnStudents, rememberWithdrawn } = require('../utils/withdrawnStudents');
 const { CENTER_TUITION } = require('../utils/tuitionProfileDb');
 const { appendStudentCodeScopeSql } = require('../utils/adminScope');
 const { computeDeletionDebt, upsertFeeDebtRecord, SUBJECT_LABELS } = require('../utils/feeDebt');
@@ -38,6 +39,7 @@ async function archive(req, res, ids) {
   let conn;
   try {
     await ensureArchive();
+    await ensureWithdrawnStudents();
     await ensureSessionTuition();
     conn = await pool.getConnection();
     await conn.beginTransaction();
@@ -58,6 +60,8 @@ async function archive(req, res, ids) {
           userId: profile.user_id, profile, debt, actorId: req.user.id,
           source: 'tuition_archived', note: 'Xóa hồ sơ học phí khi còn nợ',
         });
+      } else {
+        await rememberWithdrawn(conn, profile);
       }
       await conn.query(
         `INSERT INTO tuition_deleted_profiles
