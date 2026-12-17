@@ -6,6 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import api from '../../services/api';
 import ClassLiveExam from './ClassLiveExam';
+import { ExamCountdown } from '../common/TwilightClock';
 import { readFormulaClipboard } from './formulaPaste';
 import { ExamClassContext, GeometryBlock, ExamImage, GeometryDialog, FormulaDialog, uploadExamImage, ExamImageExport } from './ExamRichTools';
 
@@ -250,10 +251,7 @@ function Countdown({ remaining, duration }) {
   if (remaining === null) return duration > 0
     ? <span className="text-body-secondary">Thời lượng: {duration} giây · Chưa bắt đầu</span>
     : null;
-  const format = (value) => String(value).padStart(2, '0');
-  return <Badge bg={remaining <= 10 ? 'danger' : 'primary'} className="fs-6" role={remaining === 0 ? 'status' : 'timer'}>
-    {remaining === 0 ? 'Hết giờ' : `Còn ${format(Math.floor(remaining / 60))}:${format(remaining % 60)}`}
-  </Badge>;
+  return <ExamCountdown remaining={remaining} duration={duration} />;
 }
 
 export default function ClassLiveExercise({ classId, active, onOpen, studentId }) {

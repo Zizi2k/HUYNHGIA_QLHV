@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Card, Form, Modal, Table, Stack } from 'react-boo
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import './liveExam.css';
+import { ExamCountdown } from '../common/TwilightClock';
 import { ExamImageExport } from './ExamRichTools';
 
 const Workbook = lazy(() => import('./LiveExamWorkbook'));
@@ -27,18 +28,6 @@ const number = n => Number(n).toLocaleString('vi-VN');
 const vnDateTime = value => new Date(value).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'});
 const vnInput = value => new Date(value + 7 * 3600000).toISOString().slice(0,16);
 const scheduleMillis = value => value ? Date.parse(value + ':00+07:00') : NaN;
-function Clock({remaining,seconds}) {
-  const ratio = Math.max(0, Math.min(1, remaining / seconds));
-  return <div className={'live-exam-clock '+(remaining<=10?'live-exam-urgent':'')} role="timer" aria-label={'Còn '+remaining+' giây'}>
-    <div className="live-exam-clock-face" style={{'--clock-angle':ratio*360+'deg'}}>
-      <div className="live-exam-clock-center">
-        <span className="live-exam-clock-value">{String(Math.floor(remaining/60)).padStart(2,'0')}:{String(remaining%60).padStart(2,'0')}</span>
-        <small>{remaining?'Thời gian còn lại':'Hết giờ'}</small>
-      </div>
-    </div>
-  </div>;
-}
-
 const examPhaseLabel = {
   scheduled: 'Hẹn giờ', open: 'Đang mở', grading: 'Đang chấm',
   published: 'Đã công bố', cancelled: 'Đã hủy',
@@ -430,7 +419,7 @@ function SharedExamAnswer({exam,base,classId,userId,remaining,busy,Document,Edit
     <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
       <div><Badge bg="primary">Câu {index+1}/{exam.count}</Badge> <Badge bg="success">{answered}/{exam.count} đã trả lời</Badge>
         <p className="mt-2 mb-0">Thời gian chung toàn đề · được chuyển và sửa câu tự do</p></div>
-      <Clock remaining={remaining} seconds={exam.totalSeconds}/>
+      <ExamCountdown remaining={remaining} duration={exam.totalSeconds}/>
     </div>
     <div className="live-exam-palette my-3" aria-label="Chuyển câu hỏi">
       {exam.questions.map((item,i)=><Button size="sm" key={item.id} type="button" disabled={imageUploading} variant={i===index?'primary':drafts[item.id]?.answer!=null&&drafts[item.id].answer!==''?'outline-success':'outline-secondary'} onClick={()=>move(i)} aria-current={i===index?'step':undefined}>{i+1}</Button>)}
@@ -684,7 +673,7 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
         {exam.phase==='grading'&&<Button disabled={busy||exam.attempts.some(a=>a.answers.some(r=>r.score==null))} onClick={()=>void safeAct('publish')}>Công bố điểm tổng và xếp hạng</Button>}
       </>}
       {!state.manage&&exam&&['open','grading'].includes(exam.phase)&&(exam.waitingToStart ? <Alert variant="info" className="mt-3"><p>Thời gian từng câu bắt đầu khi bạn vào làm bài.</p><Button disabled={busy} onClick={()=>void safeAct('startAttempt')}>Bắt đầu làm bài</Button></Alert> : exam.timing==='shared'&&exam.questions?.length?<SharedExamAnswer key={exam.id} exam={exam} base={base} classId={classId} userId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submitAll={updates=>act('submitAll',{updates})}/>:q?<div className="live-exam-taking">
-        <div className="d-flex flex-wrap align-items-center justify-content-between gap-3"><div><Badge bg="primary">Câu {exam.index+1}/{exam.count}</Badge> <Badge bg="secondary">{q.kind==='choice'?'Phần I · Trắc nghiệm':'Phần II · Tự luận'} · {q.maxPoints} điểm</Badge></div><Clock remaining={remaining} seconds={q.seconds}/></div>
+        <div className="d-flex flex-wrap align-items-center justify-content-between gap-3"><div><Badge bg="primary">Câu {exam.index+1}/{exam.count}</Badge> <Badge bg="secondary">{q.kind==='choice'?'Phần I · Trắc nghiệm':'Phần II · Tự luận'} · {q.maxPoints} điểm</Badge></div><ExamCountdown remaining={remaining} duration={q.seconds}/></div>
         <Answer key={exam.id+q.id} base={base} draft={exam.draft} q={q} examId={exam.id} classId={classId} studentId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submit={answer=>act('submit',{questionId:q.id,answer})}/>
       </div>:<Alert variant="success" className="mt-3">{exam.submitMethod==='timeout'?'Hết giờ. Hệ thống đã nộp bản làm đã lưu.':'Đã hoàn tất lượt làm bài.'} Vui lòng chờ giáo viên công bố điểm.</Alert>)}
       {!state.manage&&exam?.timing==='shared'&&!exam.questions?.length&&<DraftRecovery exam={exam} classId={classId} userId={userId}/>}

@@ -1,3 +1,4 @@
+import { DashboardClock } from '../components/common/TwilightClock';
 import DashboardClassPrices from '../components/class/DashboardClassPrices';
 import { useEffect, useMemo, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
@@ -101,12 +102,12 @@ export default function DashboardPage() {
           <span className="analytics-eyebrow">HUỲNH GIA • DASHBOARD</span>
           <h1><span className="hg-desktop-dashboard-title">{studio ? 'Tổng quan hệ thống' : 'Tổng quan hoạt động'}</span>
             <span className="hg-mobile-greeting">Xin chào, {user?.fullname}</span></h1>
-          {studio && <p>{new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())}</p>}
           <p className="hg-desktop-dashboard-title">Xin chào <strong>{user?.fullname}</strong> · {roleName[user?.role] || user?.role}</p>
         </div>
         <Link to="/classes" className="analytics-primary-action"><i className="bi bi-grid" /> Xem lớp học</Link>
       </header>
 
+      <div className="analytics-clock-row"><DashboardClock /></div>
       <div className="analytics-kpi-grid">{kpis.map((item) => <KpiCard key={item.label} {...item} />)}</div>
 
       <section className="hg-mobile-classes">
