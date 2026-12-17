@@ -1,3 +1,4 @@
+import { ExamCountdown } from '../components/common/TwilightClock';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Card, Form, Button, Spinner, Alert, Badge } from 'react-bootstrap';
@@ -38,17 +39,6 @@ function clearSession(userId, quizId) {
   } catch {
     // ignore
   }
-}
-
-function formatCountdown(totalSeconds) {
-  const safe = Math.max(0, totalSeconds);
-  const h = Math.floor(safe / 3600);
-  const m = Math.floor((safe % 3600) / 60);
-  const s = safe % 60;
-  if (h > 0) {
-    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  }
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 function ReviewList({ review }) {
@@ -375,15 +365,8 @@ export default function QuizPage() {
             )}
           </div>
         </div>
-        <div className="text-end flex-shrink-0">
-          <div className="small opacity-75">
-            <i className="bi bi-clock me-1" />
-            Thời gian còn lại
-          </div>
-          <div className="fs-3 fw-bold font-monospace lh-1">
-            {remainingSeconds == null ? '—' : formatCountdown(remainingSeconds)}
-          </div>
-        </div>
+        {remainingSeconds == null ? <span>Đang tải thời gian…</span> :
+          <ExamCountdown remaining={remainingSeconds} duration={(Number(quiz?.time_limit) || 30) * 60} />}
       </div>
 
       <div className="quiz-questions-stack">

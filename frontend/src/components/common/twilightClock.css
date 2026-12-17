@@ -1,0 +1,130 @@
+.twilight-clock {
+  --clock-ink: #fcf7ff;
+  --clock-accent: #ffc5d8;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  gap: .4rem;
+  color: var(--clock-ink);
+  background: radial-gradient(ellipse at 48% 67%, #9d78de 0%, transparent 52%),
+    linear-gradient(165deg, #12183f 0%, #342766 50%, #503473 71%, #16132e 100%);
+  border: 1px solid #aaa0ef52;
+  border-radius: 1rem;
+  padding: .65rem .9rem;
+  box-shadow: 0 7px 18px #1d123e29;
+}
+.twilight-clock--dashboard {
+  grid-template-columns: 6.7rem minmax(0, 1fr);
+  gap: .85rem;
+  width: min(100%, 19rem);
+}
+.twilight-clock--timer { min-width: 9rem; }
+.twilight-clock--urgent { --clock-accent: #ffad9f; border-color: var(--clock-accent); }
+.twilight-clock-scene {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(ellipse at 50% 72%, #c8b2f56e 0%, transparent 36%),
+    linear-gradient(transparent 69%, #25214a 69%, #443467 82%, #16142b 100%);
+}
+.twilight-clock-scene::before,
+.twilight-clock-scene::after {
+  content: '';
+  position: absolute;
+  inset: 47% 0 25%;
+  background: linear-gradient(#8c79bf, #25204a);
+  clip-path: polygon(0 77%, 14% 83%, 30% 73%, 47% 22%, 64% 72%, 76% 75%, 100% 54%, 100% 100%, 0 100%);
+}
+.twilight-clock-scene::after {
+  inset: 74% 0 0;
+  transform: scaleY(-1);
+  opacity: .43;
+}
+.twilight-clock-dial {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #24184828 30%, #6b5ca43c 100%);
+  text-shadow: 0 1px 2px #171133;
+}
+.twilight-clock--timer .twilight-clock-dial { width: 6.5rem; }
+.twilight-clock-progress {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: conic-gradient(var(--clock-accent) var(--progress), #ece0ff22 var(--progress));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 0);
+}
+.twilight-clock-tick {
+  position: absolute;
+  top: 4%;
+  left: calc(50% - .5px);
+  height: 4%;
+  width: 1px;
+  background: #f1e2ff94;
+  transform-origin: 50% 1150%;
+}
+.twilight-clock-tick--major { background: #fff; height: 6%; transform-origin: 50% 766.67%; }
+.twilight-clock-numeral {
+  position: absolute;
+  translate: -50% -50%;
+  font: .56rem Georgia, serif;
+  color: #e6d7ff;
+}
+.twilight-clock-numeral--major { font-size: .76rem; color: white; }
+.twilight-clock-moon {
+  position: absolute;
+  left: 64%;
+  top: 24%;
+  height: 13%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: inset 3px -1px #d7c9f8b3;
+  rotate: -25deg;
+}
+.twilight-clock-hand {
+  position: absolute;
+  bottom: 50%;
+  left: 50%;
+  translate: -50% 0;
+  transform-origin: 50% 100%;
+  background: #fef5ff;
+  border-radius: 100px;
+  width: 2px;
+  height: 26%;
+}
+.twilight-clock-hand--minute { height: 33%; width: 1.5px; }
+.twilight-clock-hand--second { height: 38%; width: 1px; background: var(--clock-accent); }
+.twilight-clock-pivot {
+  position: absolute;
+  inset: 48%;
+  border-radius: 50%;
+  background: var(--clock-accent);
+}
+.twilight-clock-readout { text-align: center; text-shadow: 0 1px 4px #140e28; }
+.twilight-clock-readout small { display: block; color: #f4eaff; font-size: .69rem; }
+.twilight-clock-readout strong {
+  display: block;
+  color: var(--clock-ink);
+  font: 700 1.65rem/1.14 Georgia, serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+.twilight-clock-seconds { font-size: .63em; }
+.twilight-clock--urgent .twilight-clock-readout strong { color: var(--clock-accent); }
+.analytics-clock-row { display: flex; justify-content: flex-end; margin-bottom: .75rem; }
+@media (max-width: 767px) {
+  .analytics-clock-row { justify-content: stretch; }
+  .twilight-clock--dashboard { width: 100%; }
+}
+.quiz-timer-bar .twilight-clock--timer {
+  grid-template-columns: 4rem auto;
+  gap: .65rem;
+}
+.quiz-timer-bar .twilight-clock-dial { width: 4rem; }
+.quiz-timer-bar .twilight-clock-numeral--major { font-size: .59rem; }
+.quiz-timer-bar .twilight-clock-numeral:not(.twilight-clock-numeral--major) { font-size: .38rem; }
