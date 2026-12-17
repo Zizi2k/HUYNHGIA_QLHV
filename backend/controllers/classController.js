@@ -337,10 +337,16 @@ const updateClass = async (req, res) => {
     await classTerm.ensureClassTerm();
     if(req.user.role!=='admin')await ensureDepartments();
     await requireEnrollmentManager(req.user,pool,managerStatus);
-    const { name, description, subject, code, management_type, class_kind } = req.body;
+    const { name, description, subject, code, management_type, class_kind, branch } = req.body;
     if (class_kind !== undefined && !['main','enrichment'].includes(class_kind)) return res.status(400).json({message:'Phân loại lớp không hợp lệ'});
     if (management_type !== undefined && !['center', 'external'].includes(management_type)) return res.status(400).json({ message: 'Loại lớp không hợp lệ' });
     if (management_type !== undefined && !isSuperAdmin(req.user)) return res.status(403).json({ message: 'Chỉ admin tối cao được đổi loại lớp' });
+    if (branch !== undefined && !isSuperAdmin(req.user)) {
+      return res.status(403).json({ message: 'Chỉ admin tối cao được đổi chi nhánh lớp.' });
+    }
+    if (branch !== undefined && !['HG', 'EG'].includes(branch)) {
+      return res.status(400).json({ message: 'Chi nhánh không hợp lệ.' });
+    }
     const resolvedSubject = subject || inferSubjectFromClassName(name) || null;
     const classCode = code != null && String(code).trim() ? String(code).trim() : null;
     conn = await pool.getConnection();
@@ -348,12 +354,14 @@ const updateClass = async (req, res) => {
     const [[current]] = await conn.query('SELECT * FROM classes WHERE id=? FOR UPDATE',[req.params.id]);
     if(!current)return res.status(404).json({message:'Không tìm thấy lớp.'});
     if(req.user.role==='teacher'&&current.management_type!=='center')return res.status(403).json({message:'Chỉ admin tối cao được chỉnh lớp ngoài trung tâm.'});
+    const nextBranch = (management_type ?? current.management_type) === 'external'
+      ? null : branch ?? current.branch;
     const kind=class_kind||current.class_kind;
     const fee=classTerm.classFee(req.body.class_fee,kind);
     const term = await classTerm.prepareTerm(pool, req.body.class_term&&fee!=null?{...req.body.class_term,fee}:req.body.class_term, kind, classTerm.decodeTerm(current.class_term));
-    await conn.query('UPDATE classes SET name=?, code=?, description=?, subject=?, management_type=COALESCE(?,management_type), class_kind=COALESCE(?,class_kind), class_term=IF(?,?,class_term),class_fee=IF(?,?,class_fee) WHERE id=?', [
+    await conn.query('UPDATE classes SET name=?, code=?, description=?, subject=?, management_type=COALESCE(?,management_type), class_kind=COALESCE(?,class_kind), class_term=IF(?,?,class_term),class_fee=IF(?,?,class_fee), branch=? WHERE id=?', [
       name, classCode, description, resolvedSubject, management_type ?? null, class_kind ?? null,
-      term!==undefined, term ? JSON.stringify(term) : null, fee!==undefined,fee??null,req.params.id,
+      term!==undefined, term ? JSON.stringify(term) : null, fee!==undefined,fee??null,nextBranch,req.params.id,
     ]);
     await logAction({
       conn, actorId: req.user.id,
@@ -361,7 +369,7 @@ const updateClass = async (req, res) => {
       resourceType: 'class',
       resourceId: Number(req.params.id),
       resourceLabel: name,
-      metadata: { code: classCode },
+      metadata: { code: classCode, previous_branch: current.branch, branch: nextBranch },
     });
     await conn.commit();
     res.json({ message: 'Cập nhật thành công' });
