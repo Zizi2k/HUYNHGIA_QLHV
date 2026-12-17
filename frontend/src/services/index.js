@@ -26,6 +26,7 @@ export const userService = {
 };
 
 export const classService = {
+  getCreationTeachers: branch => api.get('/classes/creation-teachers', { params: { branch } }),
   getManagementAccess: () => api.get('/classes/management-access'),
   setPrice: (id,class_fee) => api.patch(`/classes/${id}/price`,{class_fee}),
   quoteEnrollment: (id, start_date) => api.get(`/classes/${id}/enrollment-quote`, { params: { start_date } }),

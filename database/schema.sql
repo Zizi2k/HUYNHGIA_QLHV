@@ -20,6 +20,7 @@ CREATE TABLE classes (
   code VARCHAR(50),
   description TEXT,
   subject ENUM('chinese', 'english', 'computer', 'vietnamese') NULL,
+  branch ENUM('HG', 'EG') NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

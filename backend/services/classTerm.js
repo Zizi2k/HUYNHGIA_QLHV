@@ -4,7 +4,7 @@ const { listShifts, ensureShifts, resolveWeekly } = require('./studyShifts');
 let schema;
 function ensureClassTerm() {
   if (!schema) schema = (async()=>{
-    for(const definition of ['class_term JSON NULL','class_fee DECIMAL(12,0) NULL']){
+    for(const definition of ['class_term JSON NULL','class_fee DECIMAL(12,0) NULL',"branch ENUM('HG','EG') NULL"]){
       try{await pool.query('ALTER TABLE classes ADD COLUMN '+definition);}
       catch(error){if(error.code!=='ER_DUP_FIELDNAME')throw error;}
     }

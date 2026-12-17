@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { ensureClassTerm } = require('../services/classTerm');
 const {ensureClassArchive}=require('../utils/classArchive');
 const { getUserScope, studentCodeMatchesScope, isSuperAdmin } = require('../utils/adminScope');
 const { teachingStaffRoleSql, isTeachingStaffUser } = require('../utils/teachingStaff');
@@ -22,9 +23,10 @@ async function isClassTeacher(userId, classId) {
   return rows.length > 0;
 }
 
-async function isClassInUserScope(classId, user) {
+async function isClassInUserScope(classId, user, branch) {
   const scope = getUserScope(user);
   if (!scope) return true;
+  if (branch) return branch === scope;
 
   const [students] = await pool.query(
     `SELECT u.code FROM class_members cm
@@ -46,11 +48,12 @@ async function isClassInUserScope(classId, user) {
 
 async function canManageClass(user, classId, {allowArchived=false}={}) {
   await ensureClassArchive();
-  const [[row]] = await pool.query('SELECT management_type,archived_at FROM classes WHERE id = ?', [classId]);
+  await ensureClassTerm();
+  const [[row]] = await pool.query('SELECT management_type,archived_at,branch FROM classes WHERE id = ?', [classId]);
   if (!row || (row.archived_at&&!allowArchived)) return false;
   if (row.management_type === 'external') return isSuperAdmin(user) ||
     (user.role === 'teacher' && await isClassTeacher(user.id, classId));
-  if (!(await isClassInUserScope(classId, user))) return false;
+  if (!(await isClassInUserScope(classId, user, row.branch))) return false;
   if (user.role === 'admin') return true;
   if (isTeachingStaffUser(user)) return isClassTeacher(user.id, classId);
   return false;
@@ -58,11 +61,12 @@ async function canManageClass(user, classId, {allowArchived=false}={}) {
 
 async function canAccessClass(user, classId) {
   await ensureClassArchive();
-  const [[row]] = await pool.query('SELECT management_type,archived_at FROM classes WHERE id = ?', [classId]);
+  await ensureClassTerm();
+  const [[row]] = await pool.query('SELECT management_type,archived_at,branch FROM classes WHERE id = ?', [classId]);
   if (!row || row.archived_at) return false;
   if (row.management_type === 'external') return isSuperAdmin(user) ||
     (['teacher', 'student'].includes(user.role) && await isClassMember(user.id, classId));
-  if (!(await isClassInUserScope(classId, user))) return false;
+  if (!(await isClassInUserScope(classId, user, row.branch))) return false;
   if (user.role === 'admin') return true;
   return isClassMember(user.id, classId);
 }

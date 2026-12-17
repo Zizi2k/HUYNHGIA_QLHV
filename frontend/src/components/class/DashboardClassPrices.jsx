@@ -5,9 +5,15 @@ import {classService} from '../../services';
 import {SUBJECT_OPTIONS} from '../tuition/tuitionConstants';
 import ClassTermFields,{classTermValue} from './ClassTermFields';
 
-const empty={name:'',subject:'',code:'',description:'',class_fee:'',class_kind:'main',class_term:null};
+import { getUserScope } from '../../utils/adminScope';
+import ClassBranchField from './ClassBranchField';
+import ClassTeacherField from './ClassTeacherField';
+
+const empty={name:'',subject:'',code:'',description:'',class_fee:'',class_kind:'main',class_term:null,teacher_id:'',branch:''};
 const label=key=>SUBJECT_OPTIONS.find(item=>item.value===key)?.label||'—';
-export default function DashboardClassPrices({classes,role,onChanged}){
+export default function DashboardClassPrices({classes,user,onChanged}){
+  const role = user?.role;
+  const scope = getUserScope(user);
   const [canEdit,setCanEdit]=useState(false);
   const [draft,setDraft]=useState(null);
   const [busy,setBusy]=useState(false);
@@ -23,7 +29,7 @@ export default function DashboardClassPrices({classes,role,onChanged}){
   const visible=classes.filter(row=>row.management_type==='center'&&
     (row.name+' '+(row.code||'')).toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi')));
   const fee=row=>row.class_kind==='enrichment'?0:row.class_fee??classTermValue(row.class_term)?.fee;
-  const open=row=>{setError('');setDraft(row?{id:row.id,name:row.name,class_fee:fee(row)??''}:{...empty});};
+  const open=row=>{setError('');setDraft(row?{id:row.id,name:row.name,class_fee:fee(row)??''}:{...empty,branch:scope||''});};
   async function save(event){
     event.preventDefault();
     setBusy(true);setError('');
@@ -70,6 +76,10 @@ export default function DashboardClassPrices({classes,role,onChanged}){
             <Form.Control type="number" min={0} max={100000000} step={1} required value={draft.class_fee}
               onChange={event=>setDraft({...draft,class_fee:event.target.value})}/>
           </Form.Group>
+          {!draft.id&&<ClassBranchField value={draft.branch} scope={scope} disabled={busy}
+            onChange={branch=>setDraft(previous=>({...previous,branch,teacher_id:''}))}/>}
+          {!draft.id&&<ClassTeacherField value={draft.teacher_id} disabled={busy} branch={draft.branch}
+            onChange={teacher_id=>setDraft(previous=>({...previous,teacher_id}))}/>}
           {!draft.id&&<ClassTermFields value={draft.class_term} classFee={draft.class_fee}
             onChange={class_term=>setDraft({...draft,class_term})}/>}
         </Modal.Body>

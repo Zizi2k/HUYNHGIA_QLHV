@@ -60,32 +60,32 @@ function appendUserCodeScopeSql(user, userAlias = 'u') {
   };
 }
 
-function classScopeWhereSql(scope, classIdColumn = 'c.id') {
+function classScopeWhereSql(scope) {
   if (!scope) return { sql: '', params: [] };
   const pattern = `${scope}%`;
   return {
-    sql: ` AND (
+    sql: ` AND (c.branch = ? OR (c.branch IS NULL AND (
       (
         NOT EXISTS (
           SELECT 1 FROM class_members cm
           JOIN users u ON cm.user_id = u.id
-          WHERE cm.class_id = ${classIdColumn} AND u.role = 'student'
+          WHERE cm.class_id = c.id AND u.role = 'student'
         )
         AND NOT EXISTS (
-          SELECT 1 FROM tuition_profiles tp WHERE tp.class_id = ${classIdColumn}
+          SELECT 1 FROM tuition_profiles tp WHERE tp.class_id = c.id
         )
       )
       OR EXISTS (
         SELECT 1 FROM class_members cm
         JOIN users u ON cm.user_id = u.id
-        WHERE cm.class_id = ${classIdColumn} AND u.role = 'student' AND UPPER(u.code) LIKE ?
+        WHERE cm.class_id = c.id AND u.role = 'student' AND UPPER(u.code) LIKE ?
       )
       OR EXISTS (
         SELECT 1 FROM tuition_profiles tp
-        WHERE tp.class_id = ${classIdColumn} AND UPPER(tp.student_code) LIKE ?
+        WHERE tp.class_id = c.id AND UPPER(tp.student_code) LIKE ?
       )
-    )`,
-    params: [pattern, pattern],
+    )))`,
+    params: [scope, pattern, pattern],
   };
 }
 
