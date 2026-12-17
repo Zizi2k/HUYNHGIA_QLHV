@@ -104,6 +104,7 @@ export default function ClassesPage() {
       description: cls.description || '',
       subject: cls.subject || '',
       management_type: cls.management_type || 'center',
+      branch: cls.branch || '',
       class_kind:cls.class_kind||'main',
       class_term:classTermValue(cls.class_term),
       class_fee:cls.class_fee??classTermValue(cls.class_term)?.fee??'',
@@ -148,7 +149,10 @@ export default function ClassesPage() {
           class_kind:form.class_kind,
           class_term:form.class_term,
           class_fee:form.class_fee,
-          ...(showSuperFilters ? { management_type: form.management_type } : {}),
+          ...(showSuperFilters ? {
+            management_type: form.management_type,
+            branch: form.management_type === 'center' && form.branch ? form.branch : undefined,
+          } : {}),
         });
         if (form.avatarFile) {
           const fd = new FormData();
@@ -301,8 +305,8 @@ export default function ClassesPage() {
         <Form onSubmit={handleSubmit}>
           <Modal.Body>
             {error && <div className="alert alert-danger py-2">{error}</div>}
-            {!editingId && form.management_type === 'center' && <ClassBranchField value={form.branch}
-              scope={getUserScope(user)} disabled={saving}
+            {(!editingId || showSuperFilters) && form.management_type === 'center' && <ClassBranchField value={form.branch}
+              scope={getUserScope(user)} disabled={saving} editing={!!editingId}
               onChange={branch => setForm(previous => ({ ...previous, branch, teacher_id: '' }))} />}
             {!editingId && showModal && <ClassTeacherField value={form.teacher_id} disabled={saving}
               branch={form.management_type === 'center' ? form.branch : undefined}
