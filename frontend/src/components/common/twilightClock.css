@@ -127,3 +127,29 @@
 .quiz-timer-bar .twilight-clock-dial { width: 4rem; }
 .quiz-timer-bar .twilight-clock-numeral--major { font-size: .59rem; }
 .quiz-timer-bar .twilight-clock-numeral:not(.twilight-clock-numeral--major) { font-size: .38rem; }
+
+.analytics-overview {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 1.65fr) minmax(12rem, 1fr);
+  gap: .75rem;
+  margin-bottom: .75rem;
+}
+.analytics-overview .analytics-clock-row { margin: 0; }
+.analytics-overview .twilight-clock--dashboard {
+  width: 100%;
+  grid-template-columns: 1fr;
+  align-content: center;
+}
+.analytics-overview .twilight-clock-dial { width: min(8.5rem, 70%); }
+.analytics-overview .analytics-panel { border-radius: .8rem; overflow: hidden; }
+.analytics-overview .analytics-column-chart { height: 145px; gap: .35rem; }
+.analytics-overview .analytics-score-list { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 900px) {
+  .analytics-overview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .analytics-overview .analytics-clock-row { grid-column: 1 / -1; }
+  .analytics-overview .twilight-clock--dashboard { grid-template-columns: 6.7rem auto; justify-content: center; }
+  .analytics-overview .twilight-clock-dial { width: 100%; }
+}
+@media (max-width: 560px) {
+  .analytics-overview { grid-template-columns: minmax(0, 1fr); }
+}

@@ -10,16 +10,6 @@ import '../styles/dashboard-analytics.css';
 
 const roleName = { admin: 'Quản trị viên', teacher: 'Giáo viên', student: 'Học viên' };
 
-function KpiCard({ label, value, icon, hint }) {
-  return (
-    <article className="analytics-kpi">
-      <div className="analytics-kpi-head"><span>{label}</span><i className={`bi bi-${icon}`} /></div>
-      <strong>{value}</strong>
-      <small>{hint}</small>
-    </article>
-  );
-}
-
 function Panel({ title, subtitle, children, className = '' }) {
   return (
     <section className={`analytics-panel ${className}`}>
@@ -82,13 +72,6 @@ export default function DashboardPage() {
 
   if (loading) return <div className="analytics-loading"><Spinner animation="border" variant="primary" /></div>;
 
-  const kpis = [
-    { label: 'Lớp học', value: stats?.classCount ?? 0, icon: 'collection', hint: 'Đang hiển thị theo quyền tài khoản' },
-    { label: 'Bài tập', value: stats?.assignmentCount ?? 0, icon: 'journal-check', hint: 'Tổng bài tập trong hệ thống của bạn' },
-    { label: 'Bài kiểm tra', value: stats?.quizCount ?? 0, icon: 'patch-question', hint: 'Quiz thuộc các lớp được truy cập' },
-    { label: user?.role === 'student' ? 'Điểm trung bình' : 'Thành viên lớp', value: user?.role === 'student' ? (stats?.avgScore || '0') : totalMembers, icon: 'graph-up-arrow', hint: user?.role === 'student' ? 'Kết quả học tập hiện tại' : 'Tổng lượt thành viên ở các lớp gần đây' },
-  ];
-
   return (
     <div className="analytics-dashboard">
       <section className="hg-mobile-context">
@@ -107,8 +90,29 @@ export default function DashboardPage() {
         <Link to="/classes" className="analytics-primary-action"><i className="bi bi-grid" /> Xem lớp học</Link>
       </header>
 
-      <div className="analytics-clock-row"><DashboardClock /></div>
-      <div className="analytics-kpi-grid">{kpis.map((item) => <KpiCard key={item.label} {...item} />)}</div>
+      <div className="analytics-overview">
+        <div className="analytics-clock-row"><DashboardClock /></div>
+        <Panel title="Mật độ lớp học" subtitle="So sánh nhanh quy mô các lớp">
+          {classes.length ? <div className="analytics-column-chart">
+            {classes.slice(0, 7).map((cls) => {
+              const count = Number(cls.member_count) || 0;
+              return <div className="analytics-column-item" key={cls.id} title={`${cls.name}: ${count} thành viên`}>
+                <span className="analytics-column-value">{count}</span>
+                <div className="analytics-column"><i style={{ height: `${Math.max(8, (count / maxMembers) * 100)}%` }} /></div>
+                <small>{cls.name}</small>
+              </div>;
+            })}
+          </div> : <div className="analytics-empty">Chưa có dữ liệu lớp học.</div>}
+        </Panel>
+        <Panel title="Chỉ số nhanh">
+          <div className="analytics-score-list">
+            <div><span>Lớp học</span><strong>{stats?.classCount ?? classes.length}</strong></div>
+            <div><span>Thành viên lớp gần đây</span><strong>{totalMembers}</strong></div>
+            <div><span>Bài tập / Kiểm tra</span><strong>{stats?.assignmentCount ?? 0} / {stats?.quizCount ?? 0}</strong></div>
+            {user?.role === 'student' && <div><span>Điểm trung bình</span><strong>{stats?.avgScore || '0'}</strong></div>}
+          </div>
+        </Panel>
+      </div>
 
       <section className="hg-mobile-classes">
         <div className="hg-mobile-class-heading">
@@ -154,37 +158,13 @@ export default function DashboardPage() {
         </Panel>
       </div>
 
-      <div className="analytics-grid">
-        {user?.role === 'student' ? (
+      {user?.role === 'student' && (
           <Panel title="Tiến độ nộp bài" subtitle="Theo dữ liệu bài tập hiện tại">
             <div className="analytics-progress-summary"><strong>{submittedRate}%</strong><span>đã hoàn thành</span></div>
             <div className="analytics-progress"><span style={{ width: `${submittedRate}%` }} /></div>
             <div className="analytics-mini-stats"><span><b>{submitted}</b> Đã nộp</span><span><b>{missing}</b> Còn thiếu</span></div>
           </Panel>
-        ) : (
-          <Panel title="Mật độ lớp học" subtitle="So sánh nhanh quy mô các lớp">
-            <div className="analytics-column-chart">
-              {classes.slice(0, 7).map((cls) => {
-                const count = Number(cls.member_count) || 0;
-                return <div className="analytics-column-item" key={cls.id} title={`${cls.name}: ${count} thành viên`}>
-                  <span className="analytics-column-value">{count}</span>
-                  <div className="analytics-column"><i style={{ height: `${Math.max(8, (count / maxMembers) * 100)}%` }} /></div>
-                  <small>{cls.name}</small>
-                </div>;
-              })}
-            </div>
-          </Panel>
-        )}
-
-        <Panel title="Chỉ số nhanh" subtitle="Tổng hợp dữ liệu hiện có">
-          <div className="analytics-score-list">
-            <div><span>Lớp đang theo dõi</span><strong>{classes.length}</strong></div>
-            <div><span>Tổng lượt thành viên</span><strong>{totalMembers}</strong></div>
-            <div><span>Bài tập / Kiểm tra</span><strong>{stats?.assignmentCount ?? 0} / {stats?.quizCount ?? 0}</strong></div>
-            {user?.role === 'student' && <div><span>Điểm trung bình</span><strong>{stats?.avgScore || '0'}</strong></div>}
-          </div>
-        </Panel>
-      </div>
+      )}
 
       <Panel title="Lớp học gần đây" subtitle="Truy cập nhanh các lớp thuộc phạm vi tài khoản" className="analytics-table-panel">
         {classes.length === 0 ? <div className="analytics-empty">Chưa có lớp học nào.</div> : (
