@@ -6,7 +6,7 @@ const { ensureDepartments, managedBy, managerStatus } = require('../services/sta
 const { PROFILE_SELECT, CENTER_TUITION } = require('../utils/tuitionProfileDb');
 const { applySessionFees, vnMonth, monthField } = require('../services/sessionTuition');
 const { computeDebt, archiveCourse, transferHistory } = require('../utils/tuitionHelpers');
-const { buildReceiptData, receiptCourseProfile } = require('../utils/tuitionReceiptHelpers');
+const { buildReceiptData, receiptCourseProfile, receiptDetails, applyReceiptDetails } = require('../utils/tuitionReceiptHelpers');
 const { buildTuitionReceiptPdf } = require('../utils/tuitionReceiptPdf');
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
@@ -29,8 +29,8 @@ async function scope(user) {
   const [[account]] = await pool.query('SELECT id,role,admin_scope,code,status FROM users WHERE id=?', [user.id]);
   if (!account?.status) fail(403, 'Không có quyền quản lý phiếu thu');
   const filter = appendStudentCodeScopeSql(account);
-  if (isSuperAdmin(account)) return filter;
-  if (account.role === 'admin') return { ...filter, sql: filter.sql + CENTER_TUITION };
+  if (isSuperAdmin(account)) return { ...filter, canEditReceipt: true };
+  if (account.role === 'admin') return { ...filter, sql: filter.sql + CENTER_TUITION, canEditReceipt: true };
   await ensureDepartments();
   if (account.role !== 'teacher' || !await managerStatus(pool, account.id)) fail(403, 'Không có quyền quản lý phiếu thu');
   return {
@@ -147,7 +147,30 @@ async function save(req, res, access) {
 }
 router.post('/profiles/:id/payments', handle(save));
 router.put('/profiles/:id/payments/:paymentId', handle(save));
+async function loadReceipt(req, access) {
+  const row = await profile(pool, req.params.id, access);
+  const payments = await paymentRows(pool, row.id);
+  const payment = payments.find(p => String(p.id) === req.params.paymentId);
+  if (!payment) fail(404, 'Không tìm thấy phiếu thu');
+  return buildReceiptData(payment, receiptCourseProfile(payment, row, payments), { fullname: payment.recorder_name });
+}
+
+router.get('/profiles/:id/payments/:paymentId/draft', handle(async (req, res, access) => {
+  if (!access.canEditReceipt) fail(403, 'Chỉ admin được sửa nội dung phiếu thu.');
+  res.json(await loadReceipt(req, access));
+}));
+
+router.post('/profiles/:id/payments/:paymentId/preview', handle(async (req, res, access) => {
+  if (!access.canEditReceipt) fail(403, 'Chỉ admin được sửa nội dung phiếu thu.');
+  const receipt = applyReceiptDetails(await loadReceipt(req, access), receiptDetails(req.body));
+  res.type('application/pdf').send(await buildTuitionReceiptPdf(receipt));
+}));
+
 router.post('/profiles/:id/payments/:paymentId/send',handle(async(req,res,access)=>{
+  const details = req.body?.details;
+  if (details !== undefined && !access.canEditReceipt) fail(403, 'Chỉ admin được sửa nội dung phiếu thu.');
+  const validated = details === undefined ? null : receiptDetails(details);
+  if (validated) await ensureReceiptBooks();
   const conn=await pool.getConnection();
   try{
     await conn.beginTransaction();
@@ -156,6 +179,7 @@ router.post('/profiles/:id/payments/:paymentId/send',handle(async(req,res,access
     if(!recipient)fail(409,'Hồ sơ chưa liên kết với tài khoản học viên đang hoạt động.');
     const [[payment]]=await conn.query('SELECT id,receipt_no,amount FROM tuition_payments WHERE profile_id=? AND id=?',[row.id,req.params.paymentId]);
     if(!payment)fail(404,'Không tìm thấy phiếu thu trong hồ sơ.');
+    if (validated) await conn.query('UPDATE tuition_payments SET receipt_details=? WHERE id=?', [JSON.stringify(validated), payment.id]);
     const linkPath='/my-receipts?receipt='+payment.id;
     const [[unread]]=await conn.query("SELECT id FROM notifications WHERE user_id=? AND type='tuition_receipt' AND link_path=? AND is_read=0 LIMIT 1",[recipient.id,linkPath]);
     if(!unread)await require('../utils/notificationDb').createNotification(conn,{
@@ -169,12 +193,7 @@ router.post('/profiles/:id/payments/:paymentId/send',handle(async(req,res,access
 }));
 
 router.get('/profiles/:id/payments/:paymentId/pdf', handle(async (req, res, access) => {
-  const row = await profile(pool, req.params.id, access);
-  const payments = await paymentRows(pool,row.id);
-  const payment = payments.find((p) => String(p.id) === req.params.paymentId);
-  if (!payment) fail(404, 'Không tìm thấy phiếu thu');
-  const pdf = await buildTuitionReceiptPdf(buildReceiptData(payment, receiptCourseProfile(payment,row,payments), { fullname: payment.recorder_name }));
-  res.type('application/pdf').send(pdf);
+  res.type('application/pdf').send(await buildTuitionReceiptPdf(await loadReceipt(req, access)));
 }));
 
 module.exports = router;

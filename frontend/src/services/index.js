@@ -197,7 +197,9 @@ export const onlineSessionService = {
 };
 
 export const tuitionService = {
-  sendReceipt: (profileId,paymentId) => api.post(`/tuition/receipt-desk/profiles/${profileId}/payments/${paymentId}/send`),
+  getReceiptDraft: (profileId, paymentId) => api.get(`/tuition/receipt-desk/profiles/${profileId}/payments/${paymentId}/draft`),
+  previewReceiptDraft: (profileId, paymentId, details) => api.post(`/tuition/receipt-desk/profiles/${profileId}/payments/${paymentId}/preview`, details, { responseType: 'blob' }),
+  sendReceipt: (profileId,paymentId,details) => api.post(`/tuition/receipt-desk/profiles/${profileId}/payments/${paymentId}/send`, { details }),
   getDiscounts: () => api.get('/tuition/discounts'),
   createDiscount: (data) => api.post('/tuition/discounts', data),
   updateDiscount: (id, data) => api.put(`/tuition/discounts/${id}`, data),

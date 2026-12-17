@@ -72,12 +72,39 @@ function dateLabel(value){
   return value ? dateKey(value).split('-').reverse().join('/') : '';
 }
 
+const receiptDetailFields = {
+  unitName: 150, unitAddress: 250, payerName: 150, studentCode: 50,
+  studentClass: 120, courseName: 150, courseStart: 30, courseEnd: 30,
+  payerAddress: 250, reason: 300, attachments: 200, originalDocuments: 80,
+  directorName: 150, accountantName: 150, payerSignatureName: 150, treasurerName: 150,
+};
+
+function receiptDetails(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw Object.assign(new Error('Nội dung phiếu thu không hợp lệ.'), { status: 400 });
+  }
+  return Object.fromEntries(Object.entries(input).map(([key, value]) => {
+    if (!Object.hasOwn(receiptDetailFields, key) || typeof value !== 'string' || value.length > receiptDetailFields[key]) {
+      throw Object.assign(new Error('Có trường phiếu thu không hợp lệ hoặc quá dài.'), { status: 400 });
+    }
+    return [key, value.trim()];
+  }));
+}
+
+function applyReceiptDetails(receipt, details) {
+  const { unitName, unitAddress, ...values } = details;
+  return { ...receipt, ...values, org: {
+    unitName: unitName ?? receipt.org.unitName,
+    unitAddress: unitAddress ?? receipt.org.unitAddress,
+  } };
+}
+
 function buildReceiptData(payment, profile, recorder) {
   const org = resolveReceiptOrg(profile.student_code);
   const date = formatReceiptDate(payment.payment_date);
   const amount = Number(payment.amount) || 0;
 
-  return {
+  const receipt = {
     receiptNo: formatReceiptSerial(payment.receipt_no, payment.id),
     bookNo: payment.payment_channel==='outside'&&!payment.book_no?'—':formatBookNo(payment.book_no,payment.payment_date),
     org,
@@ -99,12 +126,16 @@ function buildReceiptData(payment, profile, recorder) {
     studentClass: profile.linked_class_name || profile.class_label,
     courseName: profile.course_name,
   };
+  const saved = payment.receipt_details;
+  return saved ? applyReceiptDetails(receipt, typeof saved === 'string' ? JSON.parse(saved) : saved) : receipt;
 }
 
 module.exports = {
   resolveReceiptOrg,
   paymentReasonLabel,
   buildReceiptData,
+  receiptDetails,
+  applyReceiptDetails,
   receiptCourseProfile,
   formatReceiptDate,
   formatReceiptSerial,
