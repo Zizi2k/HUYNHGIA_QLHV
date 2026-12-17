@@ -120,7 +120,7 @@ export default function DashboardPage() {
         ))}</ul> : <p className="mb-0 mt-2">Chưa có lớp học.</p>}
       </section>
 
-      <DashboardClassPrices classes={allClasses} role={user?.role} onChanged={async()=>{
+      <DashboardClassPrices classes={allClasses} user={user} onChanged={async()=>{
         const [newClasses,newStats]=await Promise.all([classService.getAll(),dashboardService.getStats()]);
         setAllClasses(newClasses.data||[]);setStats(newStats.data||{});
       }}/>

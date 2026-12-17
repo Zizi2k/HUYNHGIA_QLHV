@@ -5,16 +5,18 @@ import { useAuth } from '../context/AuthContext';
 import PageHeader from '../components/layout/PageHeader';
 import FilterPanel from '../components/layout/FilterPanel';
 import ClassTermFields, { classTermValue } from '../components/class/ClassTermFields';
+import ClassBranchField from '../components/class/ClassBranchField';
+import ClassTeacherField from '../components/class/ClassTeacherField';
 import ClassCard, { ClassMediaTile } from '../components/class/ClassCard';
 import { SUBJECT_OPTIONS } from '../components/tuition/tuitionConstants';
-import { isSuperAdmin } from '../utils/adminScope';
+import { getUserScope, isSuperAdmin } from '../utils/adminScope';
 import { getAvatarUrl } from '../utils/avatar';
 import { LESSON_IMAGE_ACCEPT, isLessonImageAllowed } from '../utils/fileTypes';
 import LoadingOverlay from '../components/common/LoadingOverlay';
 import { useSoftLoading } from '../hooks/useSoftLoading';
 import { preserveScrollDuring } from '../utils/scrollPreserve';
 
-const emptyForm = { name: '', code: '', description: '', subject: '', management_type: 'center', class_kind:'main', class_term: null, class_fee:'', avatarFile: null };
+const emptyForm = { name: '', code: '', description: '', subject: '', management_type: 'center', class_kind:'main', class_term: null, class_fee:'', avatarFile: null, teacher_id: '', branch: '' };
 
 const PREFIX_OPTIONS = [
   { value: '', label: 'Tất cả' },
@@ -88,7 +90,7 @@ export default function ClassesPage() {
 
   const openCreateModal = () => {
     setEditingId(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm, branch: getUserScope(user) || prefixFilter });
     setAvatarPreview(null);
     setError('');
     setShowModal(true);
@@ -156,6 +158,8 @@ export default function ClassesPage() {
       } else {
         const res = await classService.create({
           name: form.name,
+          teacher_id: form.teacher_id,
+          branch: form.management_type === 'center' ? form.branch : undefined,
           code: form.code,
           description: form.description,
           subject: form.subject,
@@ -297,9 +301,15 @@ export default function ClassesPage() {
         <Form onSubmit={handleSubmit}>
           <Modal.Body>
             {error && <div className="alert alert-danger py-2">{error}</div>}
+            {!editingId && form.management_type === 'center' && <ClassBranchField value={form.branch}
+              scope={getUserScope(user)} disabled={saving}
+              onChange={branch => setForm(previous => ({ ...previous, branch, teacher_id: '' }))} />}
+            {!editingId && showModal && <ClassTeacherField value={form.teacher_id} disabled={saving}
+              branch={form.management_type === 'center' ? form.branch : undefined}
+              onChange={teacher_id => setForm(previous => ({ ...previous, teacher_id }))} />}
             {showSuperFilters && <Form.Group className="mb-3" controlId="class-management-type">
               <Form.Label>Phân loại lớp</Form.Label>
-              <Form.Select value={form.management_type} onChange={(e) => setForm({ ...form, management_type: e.target.value })}>
+              <Form.Select value={form.management_type} onChange={(e) => setForm({ ...form, management_type: e.target.value, teacher_id: '' })}>
                 <option value="center">Lớp thuộc trung tâm</option>
                 <option value="external">Lớp ngoài trung tâm</option>
               </Form.Select>

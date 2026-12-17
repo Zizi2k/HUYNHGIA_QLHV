@@ -246,34 +246,81 @@ const getClassById = async (req, res) => {
   }
 };
 
+function resolveCreationBranch(user, branch, managementType = 'center') {
+  const scope = getUserScope(user);
+  if (branch != null && branch !== '' && !['HG', 'EG'].includes(branch)) {
+    throw Object.assign(new Error('Chi nhánh không hợp lệ.'), { status: 400 });
+  }
+  if (scope && branch && branch !== scope) {
+    throw Object.assign(new Error('Bạn chỉ được tạo lớp trong chi nhánh của mình.'), { status: 403 });
+  }
+  return managementType === 'external' ? null : branch || scope || null;
+}
+
+async function getClassCreationTeachers(req, res) {
+  try {
+    if (req.user.role !== 'admin') await ensureDepartments();
+    await requireEnrollmentManager(req.user, pool, managerStatus);
+    const [rows] = await pool.query(
+      "SELECT id, fullname, code, role, admin_scope FROM users WHERE role = 'teacher' AND status = TRUE ORDER BY fullname, id"
+    );
+    res.json(filterTeachingStaffByScope(rows, resolveCreationBranch(req.user, req.query.branch)).map(({ id, fullname, code }) => ({
+      id, fullname, code,
+    })));
+  } catch (err) {
+    res.status(err.status || 500).json({ message: err.status ? err.message : 'Không thể tải danh sách giáo viên.' });
+  }
+}
+
 const createClass = async (req, res) => {
   let conn;
   try {
     await classTerm.ensureClassTerm();
     if(req.user.role!=='admin')await ensureDepartments();
     await requireEnrollmentManager(req.user,pool,managerStatus);
-    const { name, description, subject, code, management_type = 'center', class_kind = 'main' } = req.body;
+    const { name, description, subject, code, management_type = 'center', class_kind = 'main', teacher_id } = req.body;
     if (!['main','enrichment'].includes(class_kind)) return res.status(400).json({message:'Phân loại lớp không hợp lệ'});
     if (!['center', 'external'].includes(management_type)) return res.status(400).json({ message: 'Loại lớp không hợp lệ' });
     if (management_type === 'external' && !isSuperAdmin(req.user)) return res.status(403).json({ message: 'Chỉ admin tối cao được phân loại lớp ngoài trung tâm' });
+    const branch = resolveCreationBranch(req.user, req.body.branch, management_type);
     const resolvedSubject = subject || inferSubjectFromClassName(name) || null;
     const classCode = code != null && String(code).trim() ? String(code).trim() : null;
     const fee=classTerm.classFee(req.body.class_fee,class_kind);
     const term = await classTerm.prepareTerm(pool, req.body.class_term&&fee!=null?{...req.body.class_term,fee}:req.body.class_term, class_kind);
     conn = await pool.getConnection();
     await conn.beginTransaction();
+    const memberIds = new Set();
+    if (req.user.role === 'teacher') memberIds.add(Number(req.user.id));
+    if (teacher_id != null && teacher_id !== '') {
+      if (!['string', 'number'].includes(typeof teacher_id) ||
+          !/^[1-9][0-9]*$/.test(String(teacher_id)) || !Number.isSafeInteger(Number(teacher_id))) {
+        return res.status(400).json({ message: 'Giáo viên được chọn không hợp lệ.' });
+      }
+      const [teachers] = await conn.query(
+        "SELECT id, code, role, admin_scope FROM users WHERE id = ? AND role = 'teacher' AND status = TRUE FOR UPDATE",
+        [teacher_id]
+      );
+      if (!filterTeachingStaffByScope(teachers, branch).length) {
+        return res.status(400).json({ message: 'Giáo viên không còn khả dụng. Vui lòng chọn lại.' });
+      }
+      memberIds.add(Number(teachers[0].id));
+    }
     const [result] = await conn.query(
-      'INSERT INTO classes (name, code, description, subject, management_type, class_kind, class_term,class_fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [name, classCode, description, resolvedSubject, management_type, class_kind, term ? JSON.stringify(term) : null, fee??null]
+      'INSERT INTO classes (name, code, description, subject, management_type, class_kind, class_term,class_fee,branch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [name, classCode, description, resolvedSubject, management_type, class_kind, term ? JSON.stringify(term) : null, fee??null, branch]
     );
-    if(req.user.role==='teacher')await conn.query('INSERT INTO class_members(class_id,user_id) VALUES (?,?)',[result.insertId,req.user.id]);
+    if (memberIds.size) {
+      await conn.query('INSERT INTO class_members (class_id, user_id) VALUES ?', [
+        Array.from(memberIds, userId => [result.insertId, userId]),
+      ]);
+    }
     await logAction({
       conn, actorId: req.user.id,
       action: 'create',
       resourceType: 'class',
       resourceId: result.insertId,
       resourceLabel: name,
-      metadata: { code: classCode },
+      metadata: { code: classCode, branch, teacher_id: teacher_id ? Number(teacher_id) : null },
     });
     await conn.commit();
     res.status(201).json({ message: 'Tạo lớp học thành công', id: result.insertId });
@@ -453,7 +500,7 @@ const getNextStudentCodeForClass = async (req, res) => {
 
     const { prefix } = req.query;
     const scope = getUserScope(req.user);
-    const nextCode = await getNextStudentCode(conn, subject, scope || prefix);
+    const nextCode = await getNextStudentCode(conn, subject, classRow.branch || scope || prefix);
     res.json({
       next_code: nextCode,
       subject,
@@ -528,7 +575,7 @@ const createStudentMember = async (req, res) => {
 
     if (!code?.trim()) {
       const scope = getUserScope(req.user);
-      code = await getNextStudentCode(conn, subject, scope);
+      code = await getNextStudentCode(conn, subject, classRow.branch || scope);
     } else {
       code = code.trim().toUpperCase();
       if (!validateStudentCodeFormat(code)) {
@@ -1021,6 +1068,7 @@ const removeTeacher = async (req, res) => {
 const getShareTargetClasses = async (req, res) => {
   try {
     await ensureClassArchive();
+    await classTerm.ensureClassTerm();
     const excludeId = Number(req.query.exclude_class_id) || null;
     const prefix = resolveCodePrefixFilter(req.user, req.query.prefix);
     const scopeFilter = classScopeWhereSql(prefix);
@@ -1170,6 +1218,6 @@ const setMemberFeeRenewal = async (req, res) => {
 module.exports = {
   getClasses, getClassById, createClass, updateClass, uploadClassAvatar, updateClassPrice, quoteClassEnrollment, addMember, removeMember,
   removeAllStudents, deleteClass, getAvailableStudents, getLinkedStudents, createStudentMember, updateStudentMember, syncUsernames,
-  getAvailableTeachers, addTeacher, removeTeacher, getNextStudentCodeForClass, getShareTargetClasses,
+  getClassCreationTeachers, getAvailableTeachers, addTeacher, removeTeacher, getNextStudentCodeForClass, getShareTargetClasses,
   setMemberFeeRenewal,
 };

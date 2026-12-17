@@ -16,6 +16,8 @@ function teachingStaffRoleSql(userAlias = 'u') {
 }
 
 async function getClassStudentScope(classId) {
+  const [[row]] = await pool.query('SELECT branch FROM classes WHERE id = ?', [classId]);
+  if (row?.branch) return row.branch;
   const [students] = await pool.query(
     `SELECT u.code FROM class_members cm
      JOIN users u ON cm.user_id = u.id

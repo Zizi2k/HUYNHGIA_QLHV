@@ -2,7 +2,7 @@ const { ensureTeacherArchive } = require('../utils/teacherAccountArchive');
 const pool = require('../config/db');
 const { assertClassAccess } = require('../middleware/classAccess');
 const { logAction } = require('../utils/auditLog');
-const { isSuperAdmin, getUserScope, studentCodeMatchesScope } = require('../utils/adminScope');
+const { isSuperAdmin, getUserScope, studentCodeMatchesScope, classScopeWhereSql } = require('../utils/adminScope');
 const { teachingStaffRoleSql, filterTeachingStaffByScope, resolveTeachingStaffScope, teachingStaffMatchesScope } = require('../utils/teachingStaff');
 const { saveMulterFile } = require('../utils/fileStorage');
 const { canViewMemberPII } = require('../utils/userProjection');
@@ -153,7 +153,29 @@ const getUsers = async (req, res) => {
     if(req.query.bulk==='1'){
       const [rows]=await pool.query("SELECT id,fullname,username,code,role,admin_scope FROM users WHERE teacher_deleted_at IS NULL ORDER BY fullname,id");
       const scope=getUserScope(req.user);
-      return res.json(rows.filter(row=>userMatchesBranchScope(row,scope)));
+      const candidates = rows.filter(row => userMatchesBranchScope(row, scope));
+      if (!candidates.length) return res.json([]);
+      await require('../services/classTerm').ensureClassTerm();
+      await require('../utils/classArchive').ensureClassArchive();
+      const classScope = classScopeWhereSql(scope);
+      const [memberships] = await pool.query(
+        `SELECT DISTINCT cm.user_id, c.id AS class_id, c.name, c.branch, c.management_type,
+                COALESCE(tp.student_code, CASE WHEN u.role = 'student' THEN u.code END) AS student_code
+         FROM class_members cm
+         JOIN classes c ON c.id = cm.class_id
+         JOIN users u ON u.id = cm.user_id
+         LEFT JOIN tuition_profiles tp ON tp.class_id = c.id AND tp.user_id = cm.user_id AND u.role = 'student'
+         WHERE c.archived_at IS NULL AND u.teacher_deleted_at IS NULL
+           ${scope ? "AND c.management_type = 'center'" : ''}
+           ${classScope.sql}
+         ORDER BY c.name, c.id, student_code`,
+        classScope.params
+      );
+      const classesByUser = new Map(candidates.map(row => [row.id, []]));
+      for (const { user_id, ...membership } of memberships) {
+        classesByUser.get(user_id)?.push(membership);
+      }
+      return res.json(candidates.map(row => ({ ...row, classes: classesByUser.get(row.id) })));
     }
     const classId = req.query.class_id;
     if (!classId) {

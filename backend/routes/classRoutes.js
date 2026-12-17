@@ -2,7 +2,7 @@ const express = require('express');
 const {
   getClasses, getClassById, createClass, updateClass, uploadClassAvatar, updateClassPrice, quoteClassEnrollment, addMember, removeMember,
   removeAllStudents, deleteClass, getAvailableStudents, getLinkedStudents, createStudentMember, updateStudentMember, syncUsernames,
-  getAvailableTeachers, addTeacher, removeTeacher, getNextStudentCodeForClass, getShareTargetClasses,
+  getClassCreationTeachers, getAvailableTeachers, addTeacher, removeTeacher, getNextStudentCodeForClass, getShareTargetClasses,
   setMemberFeeRenewal,
 } = require('../controllers/classController');
 const { importStudents, downloadTemplate } = require('../controllers/importController');
@@ -27,6 +27,7 @@ router.get('/management-access', authorize('admin','teacher'), async (req,res) =
     res.json({canManage:req.user.role==='admin'||await staff.managerStatus(require('../config/db'),req.user.id)});
   } catch { res.status(500).json({message:'Không thể kiểm tra quyền quản lý lớp.'}); }
 });
+router.get('/creation-teachers', authorize('admin', 'teacher'), getClassCreationTeachers);
 router.post('/', authorize('admin','teacher'), createClass);
 router.use('/:id', requireClassMember('id'));
 
