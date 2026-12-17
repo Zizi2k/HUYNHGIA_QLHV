@@ -129,8 +129,8 @@ function buildTuitionReceiptPdf(receipt) {
       {
         columnGap: 18,
         columns: [
-          labelLine('Kèm theo:', '................................................', 49),
-          { ...labelLine('Chứng từ gốc:', '........................', 65), width: 185 },
+          labelLine('Kèm theo:', receipt.attachments || '................................................', 49),
+          { ...labelLine('Chứng từ gốc:', receipt.originalDocuments || '........................', 65), width: 185 },
         ],
         margin: [0, 0, 0, 16],
       },
@@ -141,8 +141,8 @@ function buildTuitionReceiptPdf(receipt) {
           {
             columnGap: 8,
             columns: [
-              signature('Giám đốc', '(Ký, họ tên, đóng dấu)'),
-              signature('Kế toán trưởng', '(Ký, họ tên)'),
+              signature('Giám đốc', '(Ký, họ tên, đóng dấu)', receipt.directorName),
+              signature('Kế toán trưởng', '(Ký, họ tên)', receipt.accountantName),
               signature('Người nộp tiền', '(Ký, họ tên)', receipt.payerSignatureName),
               signature('Thủ quỹ', '(Ký, họ tên)', receipt.treasurerName),
             ],

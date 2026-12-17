@@ -7,7 +7,7 @@ let ready;
 function ensureReceiptBooks() {
   if (!ready) ready = (async () => {
     for (const [column, definition] of [
-      ['payment_channel','VARCHAR(20) NULL'], ['course_snapshot','JSON NULL'],
+      ['payment_channel','VARCHAR(20) NULL'], ['course_snapshot','JSON NULL'], ['receipt_details','JSON NULL'],
     ]) {
       try { await pool.query('ALTER TABLE tuition_payments ADD COLUMN '+column+' '+definition); }
       catch (error) { if (error.code !== 'ER_DUP_FIELDNAME') throw error; }
