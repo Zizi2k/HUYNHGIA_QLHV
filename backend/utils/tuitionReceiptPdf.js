@@ -14,148 +14,146 @@ pdfmake.setFonts({
   },
 });
 
-function dottedLine(width = '*') {
-  return { text: '........................................................................................', width, fontSize: 9, color: '#333333' };
+const ink = '#182635';
+const rule = '#D7DFE7';
+
+function labelLine(label, value, labelWidth = 130) {
+  return {
+    columnGap: 8,
+    columns: [
+      { text: label, width: labelWidth, bold: true },
+      { ...(typeof value === 'object' && value !== null ? value : { text: value ?? '' }), width: '*' },
+    ],
+    margin: [0, 0, 0, 7],
+  };
 }
 
-function labelLine(label, value, width = '*') {
+function signature(title, instruction, name) {
   return {
-    columns: [
-      { text: label, width: 'auto', fontSize: 10 },
-      { text: value || '', width, fontSize: 10, margin: [4, 0, 0, 0] },
+    width: '*',
+    alignment: 'center',
+    stack: [
+      { text: title, bold: true },
+      { text: instruction, italics: true, fontSize: 8, margin: [0, 3, 0, 42] },
+      { text: name || ' ', bold: true },
     ],
-    margin: [0, 0, 0, 6],
   };
 }
 
 function buildTuitionReceiptPdf(receipt) {
   const { org, paymentDate, receiptNo, bookNo } = receipt;
+  const divider = () => ({
+    canvas: [{ type: 'line', x1: 0, y1: 0, x2: 495.28, y2: 0, lineWidth: 0.7, lineColor: rule }],
+  });
 
   const docDefinition = {
     pageSize: 'A4',
-    pageMargins: [50, 40, 50, 40],
-    defaultStyle: { font: 'Roboto', fontSize: 10 },
+    pageMargins: [50, 42, 50, 42],
+    defaultStyle: { font: 'Roboto', fontSize: 10, color: ink, lineHeight: 1.12 },
     content: [
       {
+        columnGap: 18,
         columns: [
           {
             width: '*',
             stack: [
-              { text: 'Đơn vị:', bold: true, fontSize: 10 },
-              { text: org.unitName, margin: [0, 2, 0, 6] },
-              { text: 'Địa chỉ:', bold: true, fontSize: 10 },
-              { text: org.unitAddress, margin: [0, 2, 0, 0] },
+              labelLine('Đơn vị:', org.unitName, 34),
+              labelLine('Địa chỉ:', org.unitAddress, 34),
             ],
           },
           {
-            width: 200,
+            width: 175,
+            alignment: 'right',
             stack: [
-              { text: 'Mẫu số 01 – TT', alignment: 'center', bold: true, fontSize: 10 },
+              { text: 'Mẫu số 01 – TT', bold: true },
               {
                 text: '(Ban hành theo Thông tư số 132/2018/TT-BTC\nngày 28/12/2018 của Bộ Tài chính)',
-                alignment: 'center',
                 fontSize: 8,
                 italics: true,
-                margin: [0, 2, 0, 0],
+                margin: [0, 3, 0, 0],
               },
             ],
           },
         ],
-        margin: [0, 0, 0, 16],
+        margin: [0, 0, 0, 10],
       },
+      divider(),
       {
         columns: [
+          { text: '', width: 110 },
           {
             width: '*',
+            alignment: 'center',
             stack: [
-              { text: 'PHIẾU THU', alignment: 'center', bold: true, fontSize: 18, margin: [0, 0, 0, 8] },
-              {
-                text: `Ngày ${paymentDate.day} tháng ${paymentDate.month} năm ${paymentDate.year}`,
-                alignment: 'center',
-                fontSize: 10,
-              },
+              { text: 'PHIẾU THU', bold: true, fontSize: 24, margin: [0, 0, 0, 4] },
+              { text: `Ngày ${paymentDate.day} tháng ${paymentDate.month} năm ${paymentDate.year}`, italics: true },
             ],
           },
           {
-            width: 120,
-            stack: [
-              labelLine('Quyển số:', bookNo, '*'),
-              labelLine('Số:', receiptNo, '*'),
-            ],
+            width: 110,
+            stack: [labelLine('Quyển số:', bookNo, 49), labelLine('Số:', receiptNo, 49)],
           },
         ],
-        margin: [0, 0, 0, 18],
+        margin: [0, 20, 0, 22],
       },
       labelLine('Họ và tên người nộp tiền:', receipt.payerName),
-      labelLine('Mã học sinh:', receipt.studentCode || ''),
+      labelLine('Mã học sinh:', receipt.studentCode),
       ...(receipt.studentClass || receipt.courseName ? [labelLine('Lớp / Khóa học:', [receipt.studentClass, receipt.courseName].filter(Boolean).join(' · '))] : []),
-      ...(receipt.courseStart || receipt.courseEnd ? [labelLine('Thời gian khóa học:', 'Từ '+(receipt.courseStart||'—')+' đến '+(receipt.courseEnd||'—'))] : []),
+      ...(receipt.courseStart || receipt.courseEnd ? [labelLine('Thời gian khóa học:', `Từ ${receipt.courseStart || '—'} đến ${receipt.courseEnd || '—'}`)] : []),
       ...(receipt.method ? [labelLine('Hình thức thu:', receipt.method)] : []),
       ...(receipt.periodMonth ? [labelLine('Tháng áp dụng:', receipt.periodMonth)] : []),
       labelLine('Địa chỉ:', receipt.payerAddress || '........................................................'),
       labelLine('Lý do nộp:', receipt.reason),
       {
-        columns: [
-          { text: 'Số tiền:', width: 'auto', fontSize: 10 },
-          {
-            text: `${receipt.amountFormatted} đ`,
-            bold: true,
-            width: 120,
-            margin: [4, 0, 0, 0],
-          },
-          { text: '(Viết bằng chữ):', width: 'auto', margin: [12, 0, 0, 0] },
-          { text: receipt.amountInWords, width: '*', italics: true, margin: [4, 0, 0, 0] },
-        ],
-        margin: [0, 0, 0, 6],
-      },
-      dottedLine(),
-      {
-        columns: [
-          { text: 'Kèm theo:', width: 'auto' },
-          { text: '................................................', width: '*' },
-          { text: 'Chứng từ gốc:', width: 'auto', margin: [8, 0, 0, 0] },
-        ],
-        margin: [0, 10, 0, 24],
-      },
-      {
-        columns: [
-          {
-            width: '*',
+        table: {
+          widths: ['*'],
+          body: [[{
             stack: [
-              { text: 'Giám đốc', bold: true, alignment: 'center' },
-              { text: '(Ký, họ tên, đóng dấu)', alignment: 'center', fontSize: 8, italics: true, margin: [0, 2, 0, 40] },
+              labelLine('Số tiền:', { text: `${receipt.amountFormatted} đ`, bold: true, fontSize: 13 }),
+              { ...labelLine('(Viết bằng chữ):', { text: receipt.amountInWords, italics: true }), margin: 0 },
             ],
-          },
-          {
-            width: '*',
-            stack: [
-              { text: 'Kế toán trưởng', bold: true, alignment: 'center' },
-              { text: '(Ký, họ tên)', alignment: 'center', fontSize: 8, italics: true, margin: [0, 2, 0, 40] },
-            ],
-          },
-          {
-            width: '*',
-            stack: [
-              { text: 'Người nộp tiền', bold: true, alignment: 'center' },
-              { text: '(Ký, họ tên)', alignment: 'center', fontSize: 8, italics: true, margin: [0, 2, 0, 8] },
-              { text: receipt.payerSignatureName, alignment: 'center', bold: true },
-            ],
-          },
-          {
-            width: '*',
-            stack: [
-              { text: 'Thủ quỹ', bold: true, alignment: 'center' },
-              { text: '(Ký, họ tên)', alignment: 'center', fontSize: 8, italics: true, margin: [0, 2, 0, 8] },
-              { text: receipt.treasurerName, alignment: 'center', bold: true },
-            ],
-          },
-        ],
+          }]],
+        },
+        layout: {
+          hLineWidth: () => 0.7,
+          vLineWidth: () => 0,
+          hLineColor: () => rule,
+          fillColor: () => '#F4F7FA',
+          paddingLeft: () => 0,
+          paddingRight: () => 8,
+          paddingTop: () => 8,
+          paddingBottom: () => 8,
+        },
+        margin: [0, 6, 0, 14],
       },
       {
-        text: `Đã nhận đủ số tiền (viết bằng chữ): ${receipt.amountInWords}`,
-        margin: [0, 20, 0, 0],
-        fontSize: 9,
-        italics: true,
+        columnGap: 18,
+        columns: [
+          labelLine('Kèm theo:', '................................................', 49),
+          { ...labelLine('Chứng từ gốc:', '........................', 65), width: 185 },
+        ],
+        margin: [0, 0, 0, 16],
+      },
+      divider(),
+      {
+        unbreakable: true,
+        stack: [
+          {
+            columnGap: 8,
+            columns: [
+              signature('Giám đốc', '(Ký, họ tên, đóng dấu)'),
+              signature('Kế toán trưởng', '(Ký, họ tên)'),
+              signature('Người nộp tiền', '(Ký, họ tên)', receipt.payerSignatureName),
+              signature('Thủ quỹ', '(Ký, họ tên)', receipt.treasurerName),
+            ],
+            margin: [0, 15, 0, 16],
+          },
+          {
+            text: `Đã nhận đủ số tiền (viết bằng chữ): ${receipt.amountInWords}`,
+            fontSize: 9,
+            italics: true,
+          },
+        ],
       },
     ],
   };
