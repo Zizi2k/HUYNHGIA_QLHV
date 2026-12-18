@@ -49,9 +49,9 @@ function ClassSizeChart({ classes, maximum }) {
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const studio = useBranding().systemAppearance.dashboard === 'studio';
-  const [appearance, setAppearance] = useState('default');
-  const paper = user?.role === 'admin' && appearance === 'paper';
+  const { dashboard } = useBranding().systemAppearance;
+  const studio = dashboard === 'studio';
+  const paper = dashboard === 'paper';
   const [stats, setStats] = useState(null);
   const [allClasses,setAllClasses]=useState([]);
   const classes=useMemo(()=>allClasses.slice(0,8),[allClasses]);
@@ -90,14 +90,7 @@ export default function DashboardPage() {
             <span className="hg-mobile-greeting">Xin chào, {user?.fullname}</span></h1>
           <p className="hg-desktop-dashboard-title">Xin chào <strong>{user?.fullname}</strong> · {roleName[user?.role] || user?.role}</p>
         </div>
-        <div className="d-flex flex-wrap align-items-center gap-2">
-          {user?.role === 'admin' && <select className="form-select form-select-sm w-auto"
-            aria-label="Giao diện Tổng quan" value={appearance} onChange={event => setAppearance(event.target.value)}>
-            <option value="default">Giao diện hiện tại</option>
-            <option value="paper">Thử giao diện nền giấy</option>
-          </select>}
-          <Link to="/classes" className="analytics-primary-action"><i className="bi bi-grid" /> Xem lớp học</Link>
-        </div>
+        <Link to="/classes" className="analytics-primary-action"><i className="bi bi-grid" /> Xem lớp học</Link>
       </header>
 
       <div className="analytics-overview">

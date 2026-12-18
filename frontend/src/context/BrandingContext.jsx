@@ -11,7 +11,7 @@ export function BrandingProvider({children}){
   const refresh=useCallback(async()=>{
     const [l,w,a]=await Promise.allSettled([api.get('/auth/login-branding',{timeout:8000}),api.get('/auth/sidebar-watermark',{timeout:8000}),api.get('/auth/system-appearance',{timeout:8000})]);
     if(l.status==='fulfilled')setLogo(l.value.data.logo||DEFAULT_LOGO);
-    if(a.status==='fulfilled')setSystemAppearance({login:a.value.data.login==='cinematic'?'cinematic':'classic',dashboard:['midnight','studio'].includes(a.value.data.dashboard)?a.value.data.dashboard:'classic'});
+    if(a.status==='fulfilled')setSystemAppearance({login:a.value.data.login==='cinematic'?'cinematic':'classic',dashboard:['midnight','studio','paper'].includes(a.value.data.dashboard)?a.value.data.dashboard:'classic'});
     if(w.status==='fulfilled')setWatermark(w.value.data.watermark||DEFAULT_WATERMARK);
   },[]);
   useEffect(()=>{void refresh();const update=()=>void refresh();window.addEventListener('focus',update);return()=>window.removeEventListener('focus',update);},[refresh]);
