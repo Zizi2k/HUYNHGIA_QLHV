@@ -7,6 +7,7 @@ import { dashboardService, classService } from '../services';
 import { BrandLogo, useBranding } from '../context/BrandingContext';
 import { useAuth } from '../context/AuthContext';
 import '../styles/dashboard-analytics.css';
+import '../styles/dashboard-paper.css';
 
 const roleName = { admin: 'Quản trị viên', teacher: 'Giáo viên', student: 'Học viên' };
 
@@ -49,6 +50,8 @@ function ClassSizeChart({ classes, maximum }) {
 export default function DashboardPage() {
   const { user } = useAuth();
   const studio = useBranding().systemAppearance.dashboard === 'studio';
+  const [appearance, setAppearance] = useState('default');
+  const paper = user?.role === 'admin' && appearance === 'paper';
   const [stats, setStats] = useState(null);
   const [allClasses,setAllClasses]=useState([]);
   const classes=useMemo(()=>allClasses.slice(0,8),[allClasses]);
@@ -73,7 +76,7 @@ export default function DashboardPage() {
   if (loading) return <div className="analytics-loading"><Spinner animation="border" variant="primary" /></div>;
 
   return (
-    <div className="analytics-dashboard">
+    <div className={`analytics-dashboard${paper ? ' dashboard-paper' : ''}`}>
       <section className="hg-mobile-context">
         <BrandLogo alt="" className="hg-mobile-context-logo" />
         <div><small>{roleName[user?.role] || 'Tài khoản Huỳnh Gia'}</small>
@@ -82,17 +85,24 @@ export default function DashboardPage() {
       </section>
       <header className="analytics-titlebar">
         <div>
-          <span className="analytics-eyebrow">HUỲNH GIA • DASHBOARD</span>
+          <span className="analytics-eyebrow">{paper ? 'Trung tâm Ngoại ngữ – Tin học Huỳnh Gia' : 'HUỲNH GIA • DASHBOARD'}</span>
           <h1><span className="hg-desktop-dashboard-title">{studio ? 'Tổng quan hệ thống' : 'Tổng quan hoạt động'}</span>
             <span className="hg-mobile-greeting">Xin chào, {user?.fullname}</span></h1>
           <p className="hg-desktop-dashboard-title">Xin chào <strong>{user?.fullname}</strong> · {roleName[user?.role] || user?.role}</p>
         </div>
-        <Link to="/classes" className="analytics-primary-action"><i className="bi bi-grid" /> Xem lớp học</Link>
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          {user?.role === 'admin' && <select className="form-select form-select-sm w-auto"
+            aria-label="Giao diện Tổng quan" value={appearance} onChange={event => setAppearance(event.target.value)}>
+            <option value="default">Giao diện hiện tại</option>
+            <option value="paper">Thử giao diện nền giấy</option>
+          </select>}
+          <Link to="/classes" className="analytics-primary-action"><i className="bi bi-grid" /> Xem lớp học</Link>
+        </div>
       </header>
 
       <div className="analytics-overview">
         <div className="analytics-clock-row"><DashboardClock /></div>
-        <Panel title="Mật độ lớp học" subtitle="So sánh nhanh quy mô các lớp">
+        <Panel title="Mật độ lớp học" subtitle={paper ? 'Số thành viên theo lớp gần đây' : 'So sánh nhanh quy mô các lớp'}>
           {classes.length ? <div className="analytics-column-chart">
             {classes.slice(0, 7).map((cls) => {
               const count = Number(cls.member_count) || 0;
@@ -104,13 +114,23 @@ export default function DashboardPage() {
             })}
           </div> : <div className="analytics-empty">Chưa có dữ liệu lớp học.</div>}
         </Panel>
-        <Panel title="Chỉ số nhanh">
+        <Panel title="Chỉ số nhanh" subtitle={paper ? undefined : "Tổng hợp dữ liệu hiện có"}>
+          {paper ? (
+          <dl className="dashboard-paper-metrics">
+            <div><dt>Lớp học</dt><dd>{stats?.classCount ?? classes.length}</dd></div>
+            <div><dt>Thành viên lớp gần đây</dt><dd>{totalMembers}</dd></div>
+            <div><dt>Bài tập</dt><dd>{stats?.assignmentCount ?? 0}</dd></div>
+            <div><dt>Bài kiểm tra</dt><dd>{stats?.quizCount ?? 0}</dd></div>
+            {user?.role === 'student' && <div><dt>Điểm trung bình</dt><dd>{stats?.avgScore ?? '—'}</dd></div>}
+          </dl>
+          ) : (
           <div className="analytics-score-list">
             <div><span>Lớp học</span><strong>{stats?.classCount ?? classes.length}</strong></div>
             <div><span>Thành viên lớp gần đây</span><strong>{totalMembers}</strong></div>
             <div><span>Bài tập / Kiểm tra</span><strong>{stats?.assignmentCount ?? 0} / {stats?.quizCount ?? 0}</strong></div>
             {user?.role === 'student' && <div><span>Điểm trung bình</span><strong>{stats?.avgScore || '0'}</strong></div>}
           </div>
+          )}
         </Panel>
       </div>
 
@@ -166,7 +186,7 @@ export default function DashboardPage() {
           </Panel>
       )}
 
-      <Panel title="Lớp học gần đây" subtitle="Truy cập nhanh các lớp thuộc phạm vi tài khoản" className="analytics-table-panel">
+      <Panel title="Lớp học gần đây" subtitle={paper ? undefined : "Truy cập nhanh các lớp thuộc phạm vi tài khoản"} className="analytics-table-panel">
         {classes.length === 0 ? <div className="analytics-empty">Chưa có lớp học nào.</div> : (
           <div className="table-responsive">
             <table className="analytics-table">
