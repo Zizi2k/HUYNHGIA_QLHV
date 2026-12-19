@@ -4,14 +4,20 @@ function fail(message, status = 400) { throw Object.assign(new Error(message), {
 function validScore(value, max = 1000) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max && Math.round(value * 100) === Number((value * 100).toFixed(6));
 }
+// Imported images use UUID references, so their markup does not consume the written text limit.
+const examImageMarkup = /(?:\r?\n){0,2}```hg-image\r?\n[0-9a-f-]{36}\r?\n```(?:\r?\n){0,2}/gi;
+function validQuestionText(value, textLimit) {
+  return typeof value === 'string' && value.trim() &&
+    value.length <= textLimit + 30000 && value.replace(examImageMarkup, '').length <= textLimit;
+}
 function validateQuestions(items) {
   if (!Array.isArray(items) || !items.length || items.length > 100) fail('Đề cần từ 1 đến 100 câu.');
   return items.map((q, i) => {
-    if (!q || typeof q.prompt !== 'string' || !q.prompt.trim() || q.prompt.length > 8000 ||
+    if (!q || !validQuestionText(q.prompt, 8000) ||
         !['choice', 'essay'].includes(q.kind) || !validScore(q.maxPoints) || q.maxPoints <= 0 ||
         !Number.isInteger(q.seconds) || q.seconds < 5 || q.seconds > 3600) fail('Thông tin câu ' + (i + 1) + ' không hợp lệ.');
     if (q.kind === 'choice' && (!Array.isArray(q.options) || q.options.length < 2 || q.options.length > 6 ||
-        q.options.some(o => typeof o !== 'string' || !o.trim() || o.length > 2000) ||
+        q.options.some(o => !validQuestionText(o, 2000)) ||
         !Number.isInteger(q.correct) || q.correct < 0 || q.correct >= q.options.length)) fail('Kiểm tra đáp án câu ' + (i + 1));
     return { id: randomUUID(), kind: q.kind, prompt: q.prompt.trim(), maxPoints: q.maxPoints, seconds: q.seconds,
       ...(q.kind === 'choice' ? { options: q.options, correct: q.correct } : q.workbook ? { workbook: validateWorkbook(q.workbook) } : {}) };

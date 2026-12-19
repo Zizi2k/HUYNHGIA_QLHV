@@ -1,6 +1,9 @@
 const JSZip = require('jszip');
 const { XMLParser } = require('fast-xml-parser');
 const { generateQuizSampleDocx } = require('./quizDocxParser');
+const DOCX_IMAGE_LIMIT = 500;
+const DOCX_UPLOAD_MB = 30;
+const DOCX_UPLOAD_BYTES = DOCX_UPLOAD_MB * 1024 * 1024;
 const parser = new XMLParser({ preserveOrder:true, ignoreAttributes:false, trimValues:false, parseTagValue:false });
 const key = node => Object.keys(node || {}).find(k=>k!==':@');
 const name = node => key(node)?.split(':').pop();
@@ -73,7 +76,7 @@ async function parseLiveDocx(buffer,{storeImages}={}){
   if(!body)throw Error('Thiếu nội dung DOCX.');
   const result=[];let current=null;
   const refs=[];
-  const registerImage=storeImages?(id)=>{if(refs.length>=30)throw Error('Tối đa 30 ảnh nhúng trong một file Word.');refs.push(id);return '[[HG_IMAGE_'+(refs.length-1)+']]';}:null;
+  const registerImage=storeImages?(id)=>{if(refs.length>=DOCX_IMAGE_LIMIT)throw Error(`Tối đa ${DOCX_IMAGE_LIMIT} ảnh nhúng trong một file Word.`);refs.push(id);return '[[HG_IMAGE_'+(refs.length-1)+']]';}:null;
 
   function finish(){
     if(!current)return;
@@ -109,18 +112,26 @@ async function parseLiveDocx(buffer,{storeImages}={}){
     const relationships=parser.parse(relXml).find(n=>name(n)==='Relationships');
     const map=new Map(children(relationships).filter(n=>name(n)==='Relationship').map(n=>[n[':@']?.['@_Id'],n[':@']]));
     const buffers=[];
-    for(const id of refs){
+    const indices = new Map();
+    let totalBytes = 0;
+    for(const id of new Set(refs)){
       const rel=map.get(id),target=rel?.['@_Target'];
       if(!rel?.['@_Type']?.endsWith('/image')||rel['@_TargetMode']==='External'||typeof target!=='string'||!/^media\/[a-zA-Z0-9_.-]+$/.test(target))throw Error('Ảnh Word phải được nhúng trực tiếp trong tài liệu.');
       const image=zip.file('word/'+target);
       if(!image||image._data?.uncompressedSize>1024*1024)throw Error('Mỗi ảnh Word tối đa 1 MB.');
+      if (totalBytes + image._data?.uncompressedSize > DOCX_UPLOAD_BYTES) {
+        throw Error(`Tổng dung lượng ảnh nhúng tối đa ${DOCX_UPLOAD_MB} MB.`);
+      }
       const bytes=await image.async('nodebuffer');
       if(bytes.length>1024*1024)throw Error('Mỗi ảnh Word tối đa 1 MB.');
+      totalBytes += bytes.length;
+      if (totalBytes > DOCX_UPLOAD_BYTES) throw Error(`Tổng dung lượng ảnh nhúng tối đa ${DOCX_UPLOAD_MB} MB.`);
+      indices.set(id, buffers.length);
       buffers.push(bytes);
     }
     // Keep multiple embedded image references in the same order as the document.
     const ids=await storeImages(buffers);
-    const replace=text=>text.replace(/\[\[HG_IMAGE_(\d+)\]\]/g,(_,i)=>'\n\n```hg-image\n'+ids[Number(i)]+'\n```\n\n');
+    const replace=text=>text.replace(/\[\[HG_IMAGE_(\d+)\]\]/g,(_,i)=>'\n\n```hg-image\n'+ids[indices.get(refs[Number(i)])]+'\n```\n\n');
     for(const q of result){q.prompt=replace(q.prompt);q.options=q.options.map(replace);}
   }
   return result;
@@ -134,4 +145,4 @@ async function sampleLiveDocx(){
   zip.file('word/document.xml',xml);
   return zip.generateAsync({type:'nodebuffer'});
 }
-module.exports={parseLiveDocx,sampleLiveDocx};
+module.exports={parseLiveDocx,sampleLiveDocx,DOCX_IMAGE_LIMIT,DOCX_UPLOAD_MB,DOCX_UPLOAD_BYTES};

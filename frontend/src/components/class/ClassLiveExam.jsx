@@ -214,7 +214,7 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
         <strong>Tổng điểm: {number(totalPoints/100)}/10</strong> · Trắc nghiệm {number(pointCents('choice')/100)} · Tự luận {number(pointCents('essay')/100)}.
         {!validTotal&&<div>{totalPoints<1000?'Còn thiếu '+number((1000-totalPoints)/100)+' điểm.':'Vượt '+number((totalPoints-1000)/100)+' điểm.'} Hãy chỉnh điểm từng câu để tổng bằng 10 trước khi mở đề.</div>}
       </Alert>
-      <p className="small text-body-secondary">Mỗi câu trong DOCX bắt đầu “Câu 1: …”, đáp án A–D mỗi dòng; tô vàng đáp án đúng. Dùng [Tự luận] cho câu tự luận. Công thức Word Equation được chuyển sang ký hiệu toán hiển thị trực tiếp. Có thể nhúng tối đa 30 ảnh PNG, JPEG hoặc WebP (1 MB/ảnh) trong file DOCX. Kiểm tra lại nội dung và đáp án trước khi mở đề.</p>
+      <p className="small text-body-secondary">Mỗi câu trong DOCX bắt đầu “Câu 1: …”, đáp án A–D mỗi dòng; tô vàng đáp án đúng. Dùng [Tự luận] cho câu tự luận. Công thức Word Equation được chuyển sang ký hiệu toán hiển thị trực tiếp. Có thể nhúng tối đa 500 ảnh PNG, JPEG hoặc WebP. Giới hạn 1 MB mỗi ảnh, 30 MB cho file DOCX và tổng dung lượng ảnh nhúng. Kiểm tra lại nội dung và đáp án trước khi mở đề.</p>
       {appendTo&&<Alert variant="info">Các câu trắc nghiệm và điểm đã ghi nhận được giữ nguyên. Học viên làm xong phần hiện tại sẽ được chuyển tới câu tự luận mới.</Alert>}
       <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
         {!appendTo&&<Button type="button" variant="outline-primary" disabled={busy||importing||questions.length>=limit} onClick={()=>add('choice')}>
