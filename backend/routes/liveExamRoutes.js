@@ -3,8 +3,10 @@ const {randomUUID}=require('node:crypto');
 const pool = require('../config/db');
 const { canManageClass } = require('../middleware/classAccess');
 const exam = require('../services/liveExam');
-const { parseLiveDocx, sampleLiveDocx } = require('../utils/liveExamDocx');
+const { parseLiveDocx, sampleLiveDocx, DOCX_IMAGE_LIMIT, DOCX_UPLOAD_MB, DOCX_UPLOAD_BYTES } = require('../utils/liveExamDocx');
 const upload = require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+const docxUpload = require('multer')({ limits: { fileSize: DOCX_UPLOAD_BYTES, files: 1, fields: 0 } });
+const managerAssetLimit = DOCX_IMAGE_LIMIT * 6;
 const router = express.Router();
 let schema;
 function ensureSchema() {
@@ -47,7 +49,7 @@ router.post('/assets',(req,res,next)=>imageUpload.single('file')(req,res,error=>
   const mime=imageMime(req.file?.buffer);
   if(!mime)return res.status(400).json({message:'Chỉ hỗ trợ PNG, JPEG và WebP.'});
   const [[quota]]=await pool.query('SELECT COUNT(*) AS count FROM live_exam_assets WHERE class_id=? AND owner_id=?',[req.classId,req.user.id]);
-  if(Number(quota.count)>=300)return res.status(409).json({message:'Đã đạt giới hạn ảnh của lớp.'});
+  if(Number(quota.count)>=(manage ? managerAssetLimit : 300))return res.status(409).json({message:'Đã đạt giới hạn ảnh của lớp.'});
   const id=randomUUID();
   await pool.query('INSERT INTO live_exam_assets(id,class_id,owner_id,shared,mime,content) VALUES(?,?,?,?,?,?)',[id,req.classId,req.user.id,manage,mime,req.file.buffer]);
   res.json({id});
@@ -87,8 +89,8 @@ router.get('/template',wrap(async (req,res,manage)=>{
   teacher(manage);
   res.type('application/vnd.openxmlformats-officedocument.wordprocessingml.document').attachment('Mau_de_kiem_tra.docx').send(await sampleLiveDocx());
 }));
-router.post('/import',(req,res,next)=>upload.single('file')(req,res,error=>{
-  if(error)return res.status(400).json({message:'File DOCX không hợp lệ hoặc vượt 5 MB.'});
+router.post('/import',(req,res,next)=>docxUpload.single('file')(req,res,error=>{
+  if(error)return res.status(400).json({message:`File DOCX không hợp lệ hoặc vượt ${DOCX_UPLOAD_MB} MB.`});
   next();
 }),wrap(async (req,res,manage)=>{
   teacher(manage);
@@ -102,9 +104,25 @@ router.post('/import',(req,res,next)=>upload.single('file')(req,res,error=>{
         await conn.beginTransaction();
         await conn.query('SELECT id FROM classes WHERE id=? FOR UPDATE',[req.classId]);
         const [[quota]]=await conn.query('SELECT COUNT(*) AS count FROM live_exam_assets WHERE class_id=? AND owner_id=?',[req.classId,req.user.id]);
-        if(Number(quota.count)+images.length>300)throw Error('Đã đạt giới hạn ảnh của lớp.');
+        if(Number(quota.count)+images.length>managerAssetLimit)throw Error('Đã đạt giới hạn ảnh của lớp.');
         const ids=[];
-        for(const {buffer,mime} of images){const id=randomUUID();await conn.query('INSERT INTO live_exam_assets(id,class_id,owner_id,shared,mime,content) VALUES(?,?,?,?,?,?)',[id,req.classId,req.user.id,true,mime,buffer]);ids.push(id);}
+        const batches = [];
+        let batch = [], batchBytes = 0;
+        for (const {buffer, mime} of images) {
+          if (batchBytes + buffer.length > 2 * 1024 * 1024 || batch.length >= 50) {
+            batches.push(batch);
+            batch = [];
+            batchBytes = 0;
+          }
+          const id = randomUUID();
+          ids.push(id);
+          batch.push([id, req.classId, req.user.id, true, mime, buffer]);
+          batchBytes += buffer.length;
+        }
+        if (batch.length) batches.push(batch);
+        for (const values of batches) {
+          await conn.query('INSERT INTO live_exam_assets(id,class_id,owner_id,shared,mime,content) VALUES ?', [values]);
+        }
         await conn.commit();return ids;
       }finally{await conn.rollback();conn.release();}
     }}));
