@@ -4,7 +4,7 @@ const {
   getCourses, createCourse, updateCourse, deleteCourse,
 } = require('../controllers/trainingCourseController');
 const {
-  getOverview, getNextCode, createEnrollment, updateEnrollment, transferStudent,
+  getOverview, exportCenterExcel, getNextCode, createEnrollment, updateEnrollment, transferStudent,
   reconcileDuplicates,changeReservation,
 } = require('../controllers/studentManagementController');
 
@@ -22,6 +22,7 @@ router.put('/courses/:id', updateCourse);
 router.delete('/courses/:id', deleteCourse);
 
 router.get('/overview', getOverview);
+router.get('/export/excel', exportCenterExcel);
 router.post('/reconcile-duplicates', reconcileDuplicates);
 router.get('/next-code', getNextCode);
 router.post('/enroll', createEnrollment);

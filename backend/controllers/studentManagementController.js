@@ -59,61 +59,66 @@ async function fetchPaymentsForProfiles(profileIds) {
   return map;
 }
 
+async function loadEnrollmentOverview(user, filters) {
+  const { subject, class_id, search, enrollment_status, code_prefix } = filters;
+  let sql = `${PROFILE_SELECT} WHERE 1=1${CENTER_TUITION}`;
+  const params = [];
+
+  if (subject) {
+    sql += ' AND tp.subject = ?';
+    params.push(subject);
+  }
+  if (class_id) {
+    sql += ' AND tp.class_id = ?';
+    params.push(class_id);
+  }
+  if (search?.trim()) {
+    sql += ' AND (tp.student_code LIKE ? OR tp.fullname LIKE ? OR tp.phone LIKE ?)';
+    const q = `%${search.trim()}%`;
+    params.push(q, q, q);
+  }
+  if (code_prefix?.trim()) {
+    const effectivePrefix = resolveCodePrefixFilter(user, code_prefix);
+    if (effectivePrefix) {
+      sql += ' AND UPPER(tp.student_code) LIKE ?';
+      params.push(`${effectivePrefix}%`);
+    }
+  } else {
+    const scopeFilter = appendStudentCodeScopeSql(user);
+    sql += scopeFilter.sql;
+    params.push(...scopeFilter.params);
+  }
+  sql += ' ORDER BY tp.subject, tp.start_date DESC, tp.fullname';
+
+  const [rows] = await pool.query(sql, params);
+  const paymentMap = await fetchPaymentsForProfiles(rows.map((r) => r.id));
+
+  const study=require('../services/courseStudyPlan');await study.ensureStudyPlans();
+  const plans=await study.overviewPlans(pool,rows);
+  const effectiveRows=(await require("../services/sessionTuition").applySessionFees(pool,rows)).map(row=>({...row,planned_sessions:plans.get(Number(row.id))?.planned_sessions||null,actual_sessions:plans.get(Number(row.id))?.actual??null}));
+  let result = effectiveRows.map((row) => {
+    const enriched = enrichProfile(row, paymentMap[row.id] || []);
+    const enrollment = row.reservation ? {key:'reserved',label:'Bảo lưu'} : getEnrollmentStatus(row.end_date);
+    const { _payments, monthPaid, ...rest } = enriched;
+    return {
+      ...rest,
+      reservation:reservationService.reservation(row.reservation),
+      subject_label: SUBJECTS[row.subject],
+      enrollment_status: enrollment.key,
+      enrollment_status_label: enrollment.label,
+    };
+  });
+
+  if (enrollment_status) {
+    result = result.filter((r) => r.enrollment_status === enrollment_status);
+  }
+
+  return result;
+}
+
 const getOverview = async (req, res) => {
   try {
-    const { subject, class_id, search, enrollment_status, code_prefix } = req.query;
-    let sql = `${PROFILE_SELECT} WHERE 1=1${CENTER_TUITION}`;
-    const params = [];
-
-    if (subject) {
-      sql += ' AND tp.subject = ?';
-      params.push(subject);
-    }
-    if (class_id) {
-      sql += ' AND tp.class_id = ?';
-      params.push(class_id);
-    }
-    if (search?.trim()) {
-      sql += ' AND (tp.student_code LIKE ? OR tp.fullname LIKE ? OR tp.phone LIKE ?)';
-      const q = `%${search.trim()}%`;
-      params.push(q, q, q);
-    }
-    if (code_prefix?.trim()) {
-      const effectivePrefix = resolveCodePrefixFilter(req.user, code_prefix);
-      if (effectivePrefix) {
-        sql += ' AND UPPER(tp.student_code) LIKE ?';
-        params.push(`${effectivePrefix}%`);
-      }
-    } else {
-      const scopeFilter = appendStudentCodeScopeSql(req.user);
-      sql += scopeFilter.sql;
-      params.push(...scopeFilter.params);
-    }
-    sql += ' ORDER BY tp.subject, tp.start_date DESC, tp.fullname';
-
-    const [rows] = await pool.query(sql, params);
-    const paymentMap = await fetchPaymentsForProfiles(rows.map((r) => r.id));
-
-    const study=require('../services/courseStudyPlan');await study.ensureStudyPlans();
-    const plans=await study.overviewPlans(pool,rows);
-    const effectiveRows=(await require("../services/sessionTuition").applySessionFees(pool,rows)).map(row=>({...row,planned_sessions:plans.get(Number(row.id))?.planned_sessions||null,actual_sessions:plans.get(Number(row.id))?.actual??null}));
-    let result = effectiveRows.map((row) => {
-      const enriched = enrichProfile(row, paymentMap[row.id] || []);
-      const enrollment = row.reservation ? {key:'reserved',label:'Bảo lưu'} : getEnrollmentStatus(row.end_date);
-      const { _payments, monthPaid, ...rest } = enriched;
-      return {
-        ...rest,
-        reservation:reservationService.reservation(row.reservation),
-        subject_label: SUBJECTS[row.subject],
-        enrollment_status: enrollment.key,
-        enrollment_status_label: enrollment.label,
-      };
-    });
-
-    if (enrollment_status) {
-      result = result.filter((r) => r.enrollment_status === enrollment_status);
-    }
-
+    const result = await loadEnrollmentOverview(req.user, req.query);
     const summary = {
       total: result.length,
       active: result.filter((r) => r.enrollment_status === 'active').length,
@@ -125,6 +130,25 @@ const getOverview = async (req, res) => {
   } catch (err) {
     console.error('Students overview failed:',err.code||err.name);
     res.status(500).json({ message: 'Lỗi hệ thống', error: err.message });
+  }
+};
+
+const exportCenterExcel = async (req, res) => {
+  try {
+    const branch = req.query.branch ?? 'all';
+    if (!['HG', 'EG', 'all'].includes(branch)) {
+      return res.status(400).json({ message: 'Chi nhánh xuất Excel không hợp lệ.' });
+    }
+    const userScope = getUserScope(req.user);
+    if (userScope && branch !== 'all' && branch !== userScope) {
+      return res.status(403).json({ message: 'Bạn chỉ được xuất dữ liệu chi nhánh của mình.' });
+    }
+    const scope = userScope || (branch === 'all' ? null : branch);
+    const rows = await loadEnrollmentOverview(req.user, { code_prefix: scope });
+    await require('../utils/centerEnrollmentExcel').sendCenterEnrollmentExcel(res, rows, scope);
+  } catch (err) {
+    console.error('Center enrollment export failed:', err.code || err.name);
+    res.status(500).json({ message: 'Không thể xuất Excel dữ liệu trung tâm.' });
   }
 };
 
@@ -727,6 +751,7 @@ const reconcileDuplicates = async (_req, res) => {
 
 module.exports = {
   getOverview,
+  exportCenterExcel,
   getNextCode,
   createEnrollment,
   updateEnrollment,

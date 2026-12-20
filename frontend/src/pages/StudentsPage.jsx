@@ -1,7 +1,7 @@
 import { useBranding } from '../context/BrandingContext';
 import { useEffect, useState } from 'react';
 import {
-  Row, Col, Form, Button, Spinner, Badge,
+  Row, Col, Form, Button, Spinner, Badge, Alert, Modal,
 } from 'react-bootstrap';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -45,6 +45,10 @@ export default function StudentsPage() {
   const currentPage = Math.min(page, pages);
   const offset = (currentPage - 1) * 10;
 
+  const [showExport, setShowExport] = useState(false);
+  const [exportBranch, setExportBranch] = useState('all');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [showCourses, setShowCourses] = useState(false);
   const [editStudent, setEditStudent] = useState(null);
@@ -105,6 +109,26 @@ export default function StudentsPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  const handleCenterExport = async () => {
+    setExporting(true);
+    setExportError('');
+    try {
+      const branch = scopedPrefix || exportBranch;
+      const { data } = await studentService.exportCenterExcel(branch);
+      const url = URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `du-lieu-${branch === 'all' ? 'toan-trung-tam' : branch.toLowerCase()}.xlsx`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setShowExport(false);
+    } catch {
+      setExportError('Không thể xuất Excel. Vui lòng thử lại.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleTransfer = (student) => {
     setTransferStudent(student);
   };
@@ -141,6 +165,10 @@ export default function StudentsPage() {
         subtitle="Tổng quan học viên theo môn, khóa học, lớp và học phí."
         actions={(
           <div className="d-flex gap-2 flex-wrap">
+            <Button variant="outline-success" size="sm" onClick={() => { setExportError(''); setShowExport(true); }} disabled={exporting}>
+              <i className="bi bi-file-earmark-excel me-1" aria-hidden="true" />
+              {exporting ? 'Đang xuất Excel…' : scopeLocked ? 'Xuất Excel chi nhánh' : 'Xuất Excel toàn trung tâm'}
+            </Button>
             <Button variant="outline-primary" size="sm" onClick={() => setShowCourses(true)}>
               <i className="bi bi-journal-bookmark me-1" />
               Khóa học
@@ -152,6 +180,32 @@ export default function StudentsPage() {
           </div>
         )}
       />
+      <Modal show={showExport} onHide={() => setShowExport(false)} centered
+        backdrop={exporting ? 'static' : true} keyboard={!exporting} aria-labelledby="student-export-title">
+        <Form onSubmit={(event) => { event.preventDefault(); handleCenterExport(); }}>
+          <Modal.Header closeButton={!exporting}>
+            <Modal.Title id="student-export-title">Xuất Excel hồ sơ học viên</Modal.Title>
+          </Modal.Header>
+          <Modal.Body>
+            {exportError && <Alert variant="danger">{exportError}</Alert>}
+            <Form.Group controlId="student-export-branch">
+              <Form.Label>Chi nhánh</Form.Label>
+              <Form.Select value={scopedPrefix || exportBranch} disabled={scopeLocked || exporting}
+                onChange={(event) => setExportBranch(event.target.value)}>
+                <option value="all">Cả hai chi nhánh (HG và EG)</option>
+                <option value="HG">LHG (HG)</option>
+                <option value="EG">EGC (EG)</option>
+              </Form.Select>
+            </Form.Group>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button type="button" variant="secondary" disabled={exporting} onClick={() => setShowExport(false)}>Hủy</Button>
+            <Button type="submit" variant="success" disabled={exporting}>
+              {exporting ? 'Đang xuất…' : 'Tải file Excel'}
+            </Button>
+          </Modal.Footer>
+        </Form>
+      </Modal>
 
       <StatCardGrid>
         <StatCard icon="people" tone="blue" label="Tổng học viên" value={summary.total} />
