@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Button, Card, Modal, Form, Alert, Badge, Spinner, Table,
 } from 'react-bootstrap';
@@ -42,14 +42,14 @@ export default function ClassAssignmentsTab({
   const [shareTarget, setShareTarget] = useState(null);
   const [accessTarget, setAccessTarget] = useState(null);
   const [groups, setGroups] = useState([]);
-  const [groupFilter, setGroupFilter] = useState('all');
+  const [openGroupId, setOpenGroupId] = useState(null);
   const [groupDraft, setGroupDraft] = useState(null);
   const [groupBusy, setGroupBusy] = useState(false);
   const [groupError, setGroupError] = useState('');
   useEffect(() => {
     const request = new AbortController();
     setGroups([]);
-    setGroupFilter('all');
+    setOpenGroupId(null);
     setGroupDraft(null);
     setGroupError('');
     assignmentService.getGroups(classId, request.signal).then(({ data }) => {
@@ -62,7 +62,7 @@ export default function ClassAssignmentsTab({
   const sections = [...groups, { id: 'none', name: 'Chưa phân loại' }].map((group) => ({
     ...group, items: assignments.filter((item) => groupOf(item) === String(group.id)),
   }));
-  const selectedGroup = groups.find((group) => String(group.id) === groupFilter);
+  const selectedGroup = groups.find((group) => String(group.id) === openGroupId);
   async function changeGroup(action, refreshAssignments = false) {
     setGroupBusy(true);
     setGroupError('');
@@ -296,14 +296,7 @@ export default function ClassAssignmentsTab({
         </Button>
       )}
       <div className="d-flex flex-wrap align-items-end gap-2 mb-3">
-        <Form.Group controlId="assignment-group-filter">
-          <Form.Label>Nhóm bài tập</Form.Label>
-          <Form.Select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
-            <option value="all">Tất cả bài tập</option>
-            {sections.filter((section) => isTeacher || section.items.length > 0).map((section) =>
-              <option key={section.id} value={section.id}>{section.name} ({section.items.length})</option>)}
-          </Form.Select>
-        </Form.Group>
+        <h3 className="h6 mb-0 me-auto align-self-center">Nhóm bài tập</h3>
         {isTeacher && <>
           <Button variant="outline-primary" disabled={groupBusy} onClick={() => { setGroupError(''); setGroupDraft({ name: '' }); }}>Tạo nhóm</Button>
           {selectedGroup && <>
@@ -313,7 +306,7 @@ export default function ClassAssignmentsTab({
               void changeGroup(async () => {
                 await assignmentService.deleteGroup(classId, selectedGroup.id);
                 setGroups((rows) => rows.filter((row) => row.id !== selectedGroup.id));
-                setGroupFilter('all');
+                setOpenGroupId(null);
               }, true);
             }}>Xóa nhóm</Button>
           </>}
@@ -321,12 +314,24 @@ export default function ClassAssignmentsTab({
       </div>
       {groupError && !groupDraft && <Alert variant="danger">{groupError}</Alert>}
 
-      {assignments.length === 0 && groupFilter === 'all' ? (
-        <Alert variant="light">Chưa có bài tập nào.</Alert>
-      ) : (
-        sections.filter((section) => groupFilter === 'all' ? section.items.length > 0 : String(section.id) === groupFilter).map((section) =>
-          <Fragment key={section.id}>
-            <h4 className="h6 mt-3 mb-2"><i className="bi bi-folder me-2" />{section.name} <Badge bg="secondary">{section.items.length}</Badge></h4>
+      {assignments.length === 0 && groups.length === 0 && <Alert variant="light">Chưa có bài tập nào.</Alert>}
+      {sections.filter(section => section.items.length > 0 || (isTeacher && section.id !== 'none')).map(section => {
+        const id = String(section.id);
+        const expanded = openGroupId === id;
+        const panelId = `assignment-group-${classId}-${id}`;
+        return (
+          <section key={id} className="mb-2">
+            <Button type="button" variant={expanded ? 'primary' : 'outline-secondary'}
+              className="w-100 d-flex align-items-center gap-2 text-start"
+              aria-expanded={expanded} aria-controls={panelId}
+              onClick={() => setOpenGroupId(expanded ? null : id)}>
+              <i className={expanded ? 'bi bi-folder2-open' : 'bi bi-folder2'} aria-hidden="true" />
+              <span className="flex-grow-1 text-break">{section.name}</span>
+              <Badge bg={expanded ? 'light' : 'secondary'} text={expanded ? 'dark' : undefined}>{section.items.length}</Badge>
+              <i className={expanded ? 'bi bi-chevron-up' : 'bi bi-chevron-down'} aria-hidden="true" />
+            </Button>
+            <div id={panelId} hidden={!expanded} className="pt-2">
+              {expanded && <>
             {!section.items.length && <Alert variant="light">Nhóm này chưa có bài tập.</Alert>}
             {section.items.map((a) => {
           const visibility = getContentVisibilityStatus(a);
@@ -431,8 +436,12 @@ export default function ClassAssignmentsTab({
             </Card.Body>
           </Card>
           );
-        })}</Fragment>)
-      )}
+        })}
+              </>}
+            </div>
+          </section>
+        );
+      })}
       <Modal show={Boolean(groupDraft)} centered onHide={() => { if (!groupBusy) setGroupDraft(null); }}>
         <Form onSubmit={(e) => {
           e.preventDefault();
@@ -440,7 +449,7 @@ export default function ClassAssignmentsTab({
           void changeGroup(async () => {
             const { data } = await assignmentService.saveGroup(classId, groupDraft);
             setGroups((rows) => [...rows.filter((row) => row.id !== data.id), data].sort((a, b) => a.name.localeCompare(b.name, 'vi')));
-            setGroupFilter(String(data.id));
+            setOpenGroupId(String(data.id));
             setGroupDraft(null);
           });
         }}>
