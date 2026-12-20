@@ -40,6 +40,7 @@ CREATE TABLE lessons (
   description TEXT,
   file_url TEXT,
   file_type VARCHAR(20),
+  cover_url TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
 );

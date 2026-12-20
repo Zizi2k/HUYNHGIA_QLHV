@@ -376,6 +376,12 @@ async function ensureSchema() {
   }
 
   try {
+    await pool.query('ALTER TABLE lessons ADD COLUMN cover_url TEXT NULL');
+  } catch (err) {
+    if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+  }
+
+  try {
     await pool.query('ALTER TABLE classes ADD COLUMN avatar_url TEXT NULL');
   } catch (err) {
     if (err.code !== 'ER_DUP_FIELDNAME') throw err;

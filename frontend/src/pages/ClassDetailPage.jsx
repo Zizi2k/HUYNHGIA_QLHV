@@ -3,7 +3,7 @@ import { getAdminScope } from '../utils/adminScope';
 import { lazy, Suspense, useEffect, useState, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import {
-  Tab, Card, Button, Form, Modal, Spinner, Badge, ListGroup, Alert,
+  Tab, Card, Button, Form, Modal, Spinner, Alert,
 } from 'react-bootstrap';
 import {
   classService, lessonService, assignmentService, quizService, discussionService,
@@ -12,12 +12,11 @@ import { useAuth } from '../context/AuthContext';
 import {
   LESSON_IMAGE_ACCEPT,
   isLessonImageAllowed,
-  getLessonIcon, getLessonResourceUrl, getLessonBadge, isImageLesson,
 } from '../utils/fileTypes';
 import {
   emptyAttachmentDraft, hasAttachmentDraftContent,
   appendAttachmentsToFormData, buildAttachmentJsonPayload,
-  shouldUseMultipartForAttachments, getItemAttachments,
+  shouldUseMultipartForAttachments,
 } from '../utils/attachmentHelpers';
 import ClassMembersTab from '../components/class/ClassMembersTab';
 import ClassAttendanceTab from '../components/class/ClassAttendanceTab';
@@ -29,7 +28,7 @@ import ClassDiscussionsTab from '../components/class/ClassDiscussionsTab';
 import ClassGradeTools from '../components/class/ClassGradeTools';
 import ShareContentModal from '../components/class/ShareContentModal';
 import AttachmentManager from '../components/common/AttachmentManager';
-import AttachmentList from '../components/common/AttachmentList';
+import ClassLessonCards from '../components/class/ClassLessonCards';
 import { notifyDeleteResult } from '../utils/deleteHelpers';
 import { ClassMediaTile } from '../components/class/ClassCard';
 import ModuleTabs from '../components/layout/ModuleTabs';
@@ -281,7 +280,6 @@ export default function ClassDetailPage() {
     refreshData();
   };
 
-  const getLessonFileUrl = (fileUrl) => getLessonResourceUrl(fileUrl, API_BASE);
 
   if (loading && !classData) {
     return (
@@ -405,76 +403,18 @@ export default function ClassDetailPage() {
                 <i className="bi bi-upload me-1" />Đăng tài liệu
               </Button>
             )}
-            {lessons.length === 0 ? (
-              <Alert variant="light">Chưa có bài giảng nào.</Alert>
-            ) : (
-              <ListGroup>
-                {lessons.map((lesson) => {
-                  const attachments = getItemAttachments(lesson);
-                  const primary = attachments[0];
-                  const badge = primary ? getLessonBadge(primary) : getLessonBadge(lesson);
-                  const resourceUrl = primary ? getLessonFileUrl(primary.file_url) : '';
-                  const showThumb = primary && isImageLesson(primary);
-                  return (
-                  <ListGroup.Item key={lesson.id} className="d-flex justify-content-between align-items-center gap-3">
-                    <div className="d-flex align-items-center gap-3">
-                      {showThumb ? (
-                        <img
-                          src={resourceUrl}
-                          alt={lesson.title}
-                          className="rounded border"
-                          style={{ width: 52, height: 52, objectFit: 'cover' }}
-                          onError={(e) => { e.target.style.display = 'none'; }}
-                        />
-                      ) : (
-                        <i className={`bi ${getLessonIcon(primary || lesson)} fs-3 text-primary`} />
-                      )}
-                      <div>
-                        <strong>{lesson.title}</strong>
-                        {lesson.description && (
-                          <div className="text-muted small">{lesson.description}</div>
-                        )}
-                        {attachments.length > 1 && (
-                          <Badge bg="secondary" className="mt-1">{attachments.length} tài liệu</Badge>
-                        )}
-                        {badge && (
-                          <Badge bg={badge.variant} className="mt-1 ms-1">{badge.text}</Badge>
-                        )}
-                        {!attachments.length && (
-                          <Badge bg="warning" text="dark" className="mt-1">
-                            Chưa có tệp — vui lòng tải lên lại
-                          </Badge>
-                        )}
-                        <AttachmentList item={lesson} apiBase={API_BASE} defaultExpanded={false} />
-                      </div>
-                    </div>
-                    <div className="d-flex gap-2 flex-shrink-0">
-                      {canManageClass && (
-                        <>
-                          <Button
-                            variant="outline-secondary"
-                            size="sm"
-                            title="Chia sẻ sang lớp khác"
-                            onClick={() => setShareLessonTarget({ id: lesson.id, title: lesson.title })}
-                          >
-                            <i className="bi bi-share" />
-                          </Button>
-                          <Button
-                            variant="outline-danger"
-                            size="sm"
-                            onClick={() => handleDeleteLesson(lesson.id)}
-                            title="Xóa bài giảng"
-                          >
-                            <i className="bi bi-trash" />
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </ListGroup.Item>
-                  );
-                })}
-              </ListGroup>
-            )}
+            <ClassLessonCards
+              key={id}
+              lessons={lessons}
+              canManage={canManageClass}
+              onShare={setShareLessonTarget}
+              onDelete={handleDeleteLesson}
+              onCoverChange={(lessonId, coverUrl) => {
+                setLessons((items) => items.map((lesson) => (
+                  lesson.id === lessonId ? { ...lesson, cover_url: coverUrl } : lesson
+                )));
+              }}
+            />
           </Tab.Pane>
 
           <Tab.Pane eventKey="assignments">
