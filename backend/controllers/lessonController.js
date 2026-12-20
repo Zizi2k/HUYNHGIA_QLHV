@@ -2,7 +2,7 @@ const pool = require('../config/db');
 const { assertClassAccess } = require('../middleware/classAccess');
 const { handleDeletion } = require('../utils/deletionPolicy');
 const { logAction } = require('../utils/auditLog');
-const { getUploadedFiles } = require('../utils/fileStorage');
+const { getUploadedFiles, persistUploadedFile } = require('../utils/fileStorage');
 const {
   resolveNewAttachments,
   syncLegacyColumns,
@@ -95,4 +95,48 @@ const deleteLesson = async (req, res) => {
   }
 };
 
-module.exports = { getLessons, createLesson, deleteLesson };
+const updateLessonCover = async (req, res) => {
+  let conn;
+  try {
+    const [rows] = await pool.query('SELECT class_id FROM lessons WHERE id = ?', [req.params.id]);
+    if (!rows.length) return res.status(404).json({ message: 'Không tìm thấy bài giảng' });
+    const { class_id: classId } = rows[0];
+    if (!(await assertClassAccess(req.user, classId, res, { manage: true }))) return;
+
+    const data = req.file?.buffer;
+    const header = data?.subarray(0, 12).toString('latin1') || '';
+    let extension;
+    if (header.startsWith('\xff\xd8\xff')) extension = 'jpg';
+    else if (header.startsWith('\x89PNG\r\n\x1a\n')) extension = 'png';
+    else if (/^GIF8[79]a/.test(header)) extension = 'gif';
+    else if (header.startsWith('RIFF') && header.slice(8) === 'WEBP') extension = 'webp';
+
+    if (req.method !== 'DELETE' && !extension) {
+      return res.status(400).json({ message: 'Chọn ảnh JPG, PNG, GIF hoặc WebP.' });
+    }
+
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
+    const cover = extension
+      ? await persistUploadedFile({ buffer: data, originalname: `lesson-cover.${extension}` }, conn)
+      : null;
+    const coverUrl = cover?.file_url || null;
+    const [result] = await conn.query(
+      'UPDATE lessons SET cover_url = ? WHERE id = ? AND class_id = ?',
+      [coverUrl, req.params.id, classId],
+    );
+    if (!result.affectedRows) {
+      await conn.rollback();
+      return res.status(404).json({ message: 'Không tìm thấy bài giảng' });
+    }
+    await conn.commit();
+    return res.json({ cover_url: coverUrl });
+  } catch (err) {
+    if (conn) await conn.rollback();
+    return res.status(500).json({ message: 'Không thể lưu ảnh bìa bài giảng.' });
+  } finally {
+    conn?.release();
+  }
+};
+
+module.exports = { getLessons, createLesson, deleteLesson, updateLessonCover };

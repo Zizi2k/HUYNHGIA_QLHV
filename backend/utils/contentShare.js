@@ -50,8 +50,8 @@ async function shareLesson(user, lessonId, targetClassIds) {
 
   for (const classId of validation.targets) {
     const [result] = await pool.query(
-      'INSERT INTO lessons (class_id, title, description, file_url, file_type) VALUES (?, ?, ?, NULL, NULL)',
-      [classId, lesson.title, lesson.description],
+      'INSERT INTO lessons (class_id, title, description, file_url, file_type, cover_url) VALUES (?, ?, ?, NULL, NULL, ?)',
+      [classId, lesson.title, lesson.description, lesson.cover_url || null],
     );
     const newId = result.insertId;
     await duplicateAttachmentsForResource('lesson', lesson.id, 'lesson', newId);

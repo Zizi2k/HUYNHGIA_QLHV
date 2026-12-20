@@ -73,6 +73,8 @@ export const notificationService = {
 export const lessonService = {
   getByClass: (classId) => api.get(`/lessons/${classId}`),
   create: (classId, data) => api.post(`/lessons/${classId}`, data),
+  updateCover: (id, data) => api.put(`/lessons/${id}/cover`, data),
+  removeCover: (id) => api.delete(`/lessons/${id}/cover`),
   delete: (id) => api.delete(`/lessons/${id}`),
   share: (id, targetClassIds) => api.post(`/lessons/${id}/share`, { target_class_ids: targetClassIds }),
 };

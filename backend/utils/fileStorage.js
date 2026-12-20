@@ -33,7 +33,7 @@ function resolveStoredFileType(file) {
   return (mime || 'application/octet-stream').slice(0, 127);
 }
 
-async function persistUploadedFile(file) {
+async function persistUploadedFile(file, executor = pool) {
   if (!file?.buffer) {
     throw new Error('Không có dữ liệu tệp để lưu');
   }
@@ -42,7 +42,7 @@ async function persistUploadedFile(file) {
   const originalName = file.originalname || 'file';
   const mimeType = resolveStoredFileType(file);
 
-  await pool.query(
+  await executor.query(
     'INSERT INTO file_assets (token, original_name, mime_type, data) VALUES (?, ?, ?, ?)',
     [token, originalName, mimeType, file.buffer]
   );
