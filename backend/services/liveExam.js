@@ -265,13 +265,15 @@ function close(exam, now = Date.now()) {
   }
   exam.phase = 'grading';
 }
-function grade(exam, studentId, questionId, score) {
+function grade(exam, studentId, questionId, score, feedback) {
   if (exam.phase === 'published') fail('Điểm đã công bố.', 409);
   const i = exam.questions.findIndex(q => q.id === questionId);
   const q = exam.questions[i];
   const answer = exam.attempts.find(a => a.student.id === studentId)?.answers[i];
   if (!q || q.kind !== 'essay' || !answer || answer.answer == null || !validScore(score, q.maxPoints)) fail('Điểm tự luận không hợp lệ.');
+  if (feedback !== undefined && (typeof feedback !== 'string' || feedback.length > 3000)) fail('Nhận xét tự luận không hợp lệ.');
   answer.score = score;
+  if (feedback !== undefined) answer.feedback = feedback.trim();
 }
 function ranking(exam) {
   const cents = n => Math.round((n ?? 0) * 100);
@@ -305,6 +307,7 @@ function view(exam, user, manage, now = Date.now()) {
     return {
       id: question.id, kind: question.kind, prompt: question.prompt, maxPoints: question.maxPoints, workbook: question.workbook,
       answer: record?.answer ?? null, score: record?.score ?? null,
+      ...(question.kind === 'essay' && record?.feedback ? { feedback: record.feedback } : {}),
       ...(question.kind === 'choice' ? { options: question.options, correct: question.correct } : {}),
     };
   }) : null;

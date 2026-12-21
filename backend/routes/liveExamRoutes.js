@@ -243,6 +243,31 @@ router.post('/start',wrap(async(req,res,manage)=>{
     res.json({manage,exam:data,serverNow:Date.now()});
   }finally{await conn.rollback();conn.release();}
 }));
+router.post('/:examId/essay-suggestion',wrap(async(req,res,manage)=>{
+  teacher(manage);
+  const { studentId, questionId, rubric = '' } = req.body || {};
+  if (!Number.isSafeInteger(studentId) || typeof questionId !== 'string' ||
+      typeof rubric !== 'string' || rubric.length > 3000) {
+    return res.status(400).json({message:'Thông tin chấm tự luận không hợp lệ.'});
+  }
+  const [[row]] = await pool.query(
+    'SELECT data FROM live_exam_sessions WHERE id=? AND class_id=?',
+    [req.params.examId, req.classId],
+  );
+  if (!row) return res.status(404).json({message:'Không tìm thấy đề.'});
+  const data = parse(row.data);
+  if (!['open','grading'].includes(data.phase)) {
+    return res.status(409).json({message:'Đề hiện không ở trạng thái chấm điểm.'});
+  }
+  const index = data.questions.findIndex(question => question.id === questionId);
+  const question = data.questions[index];
+  const record = data.attempts.find(attempt => attempt.student.id === studentId)?.answers[index];
+  if (question?.kind !== 'essay' || record?.answer == null) {
+    return res.status(404).json({message:'Không tìm thấy câu tự luận đã nộp.'});
+  }
+  const { suggestEssayGrade } = require('../services/liveExamAiGrade');
+  res.json(await suggestEssayGrade(pool, req.classId, studentId, question, record.answer, rubric.trim()));
+}));
 router.post('/:examId/action',wrap(async(req,res,manage)=>{
   const conn=await pool.getConnection();
   try{
@@ -267,7 +292,7 @@ router.post('/:examId/action',wrap(async(req,res,manage)=>{
       else if(body.action==='cancelSchedule')exam.cancelSchedule(data);
       else if(body.action==='appendEssays')exam.appendEssays(data,body);
       else if(body.action==='close')exam.close(data);
-      else if(body.action==='grade')exam.grade(data,body.studentId,body.questionId,body.score);
+      else if(body.action==='grade')exam.grade(data,body.studentId,body.questionId,body.score,body.feedback);
       else if(body.action==='publish')exam.publish(data);
       else return res.status(400).json({message:'Thao tác không hợp lệ.'});
     }

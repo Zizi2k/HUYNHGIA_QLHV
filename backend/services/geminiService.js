@@ -24,6 +24,9 @@ async function askGemini({
   message,
   history = [],
   systemInstruction = "",
+  images = [],
+  responseMimeType,
+  messageLimit = 5000,
 }) {
   const apiKey = process.env.GEMINI_API_KEY;
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
@@ -43,9 +46,9 @@ async function askGemini({
     throw error;
   }
 
-  if (cleanMessage.length > 5000) {
+  if (cleanMessage.length > messageLimit) {
     const error = new Error(
-      "Nội dung câu hỏi không được vượt quá 5000 ký tự"
+      `Nội dung câu hỏi không được vượt quá ${messageLimit} ký tự`
     );
     error.status = 400;
     throw error;
@@ -61,12 +64,13 @@ async function askGemini({
       ...normalizeHistory(history),
       {
         role: "user",
-        parts: [{ text: cleanMessage }],
+        parts: [{ text: cleanMessage }, ...images.map(inlineData => ({ inlineData }))],
       },
     ],
     generationConfig: {
       temperature: 0.3,
       maxOutputTokens: 1200,
+      ...(responseMimeType && { responseMimeType }),
     },
   };
 
