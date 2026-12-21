@@ -25,17 +25,33 @@ const documentComponents = {pre:({node,children,...props})=>{
   if(language==='language-hg-image')return <ExamImage id={source}/>;
   return <pre {...props}>{children}</pre>;
 }};
-const Document = memo(function Document({ children }) {
+const Document = memo(function Document({ children, onRemoveImage, imageControlsDisabled }) {
+  const components = onRemoveImage ? {
+    ...documentComponents,
+    pre: props => {
+      const code = props.node?.children?.[0];
+      const { start, end } = props.node?.position || {};
+      const content = documentComponents.pre(props);
+      if (code?.properties?.className?.[0] !== 'language-hg-image' ||
+          !Number.isInteger(start?.offset) || !Number.isInteger(end?.offset)) return content;
+      return <div className="mb-3">
+        {content}
+        <Button type="button" size="sm" variant="outline-danger" disabled={imageControlsDisabled}
+          onClick={()=>onRemoveImage(start.offset,end.offset)}>Xóa ảnh này</Button>
+      </div>;
+    },
+  } : documentComponents;
   return <div className="text-break overflow-auto exam-rich-document">
     <ReactMarkdown skipHtml disallowedElements={disallowed} unwrapDisallowed
       remarkPlugins={markdownPlugins} rehypePlugins={renderPlugins}
-      components={documentComponents}>{children}</ReactMarkdown>
+      components={components}>{children}</ReactMarkdown>
     <ExamImageExport value={children}/>
   </div>;
 });
 
 function Editor({ label, value, onChange, maxLength = 8000, essay = false, onUploadChange, staffOnly = false }) {
   const area = useRef(null);
+  const imagePicker = useRef(null);
   const classId=useContext(ExamClassContext);
   const [tool,setTool]=useState('');
   const [uploading,setUploading]=useState(false);
@@ -53,11 +69,16 @@ function Editor({ label, value, onChange, maxLength = 8000, essay = false, onUpl
     const items=[...files].filter(Boolean);
     if(!items.length||!classId||uploadLock.current)return;
     if(items.length>10){setPasteMessage('Chọn tối đa 10 ảnh mỗi lần.');return;}
+    if(staffOnly&&[...value.matchAll(/\x60\x60\x60hg-image\s+[0-9a-f-]{36}\s+\x60\x60\x60/gi)].length+items.length>10){
+      setPasteMessage('Mỗi lời giải mẫu có tối đa 10 ảnh. Hãy xóa ảnh thừa trước khi thêm.');
+      return;
+    }
     if(items.some(f=>!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>1024*1024)){setPasteMessage('Mỗi ảnh phải là PNG, JPEG hoặc WebP, tối đa 1 MB.');return;}
     if(value.length+items.length*60>maxLength){setPasteMessage('Nội dung vượt giới hạn ký tự.');return;}
     uploadLock.current=true;setUploading(true);onUploadChange?.(true);setPasteMessage('');
     let refs='';
-    const start=area.current?.selectionStart??value.length,end=area.current?.selectionEnd??value.length;
+    const start=staffOnly?value.length:(area.current?.selectionStart??value.length);
+    const end=staffOnly?value.length:(area.current?.selectionEnd??value.length);
     try{
       for(const file of items){
         refs+=await uploadExamImage(classId,file,staffOnly);
@@ -136,9 +157,13 @@ function Editor({ label, value, onChange, maxLength = 8000, essay = false, onUpl
           disabled={uploading} onClick={() => insert(before, after, example)}>{name}</Button>)}
       <Button type="button" size="sm" variant="outline-primary" disabled={uploading} onClick={()=>setTool('formula')}>∑ Soạn công thức</Button>
       <Button type="button" size="sm" variant="outline-primary" disabled={uploading} onClick={()=>setTool('geometry')}>△ Bảng trắng hình học</Button>
-      {classId&&<label className="btn btn-sm btn-outline-primary mb-0">{uploading?'Đang tải ảnh…':'Chèn nhiều ảnh'}
-        <input type="file" multiple accept="image/png,image/jpeg,image/webp" className="visually-hidden" disabled={uploading} onChange={e=>{void uploadImages(e.target.files||[]);e.target.value='';}}/>
-      </label>}
+      {classId&&<>
+        <Button type="button" size="sm" variant="outline-primary" disabled={uploading} onClick={()=>imagePicker.current?.click()}>
+          {uploading?'Đang tải ảnh…':staffOnly?'Thêm ảnh':'Chèn nhiều ảnh'}
+        </Button>
+        <input ref={imagePicker} type="file" multiple accept="image/png,image/jpeg,image/webp" hidden disabled={uploading}
+          onChange={e=>{void uploadImages(e.target.files||[]);e.target.value='';}}/>
+      </>}
     </Stack>
     {!uploading&&tool==='formula'&&<FormulaDialog onClose={()=>setTool('')} onInsert={insertContent}/>}
     {!uploading&&tool==='geometry'&&<GeometryDialog onClose={()=>setTool('')} onInsert={insertContent}/>}
@@ -152,7 +177,10 @@ function Editor({ label, value, onChange, maxLength = 8000, essay = false, onUpl
       </div>
       {(essay||value) && <div className={essay?'live-essay-preview border rounded p-3':'bg-body-tertiary border rounded p-3 mt-2'}>
         <div className="small text-body-secondary fw-semibold mb-2">Xem trước bài làm</div>
-        {value?<Document>{value}</Document>:<p className="text-body-secondary small">Nội dung bạn nhập sẽ hiển thị ở đây.</p>}
+        {value?<Document imageControlsDisabled={uploading} onRemoveImage={staffOnly?(start,end)=>{
+          onChange(value.slice(0,start)+value.slice(end));
+          setPasteMessage('');
+        }:undefined}>{value}</Document>:<p className="text-body-secondary small">Nội dung bạn nhập sẽ hiển thị ở đây.</p>}
       </div>}
     </div>
   </Form.Group>;
