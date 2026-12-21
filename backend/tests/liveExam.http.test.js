@@ -40,8 +40,9 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
     }
     if(sql.startsWith('SELECT COUNT(*) AS count FROM live_exam_assets'))return rows([{count:[...assets.values()].filter(a=>a.owner===p[1]).length}]);
     if(sql.startsWith('INSERT INTO live_exam_assets')){assets.set(p[0],{owner:p[2],shared:p[3],mime:p[4],content:p[5]});return rows([]);}
+    if(sql.startsWith('SELECT id FROM live_exam_assets'))return rows(p[1].filter(id=>assets.get(id)?.shared===2).map(id=>({id})));
     if(sql.startsWith('SELECT id, owner_id, shared, mime, content FROM live_exam_assets'))return rows(p[1].flatMap(id=>{const asset=assets.get(id);return asset&&(asset.shared||asset.owner===p[2])?[{...asset,id,owner_id:asset.owner}]:[];}));
-    if(sql.startsWith('SELECT mime,content FROM live_exam_assets')){const a=assets.get(p[0]);return rows(a&&(a.shared||a.owner===p[2]||p[3]===1)?[a]:[]);}
+    if(sql.startsWith('SELECT mime,content FROM live_exam_assets')){const a=assets.get(p[0]);return rows(a&&(a.shared===1||(a.shared===0&&a.owner===p[2])||p[3]===1)?[a]:[]);}
     throw Error('Unexpected SQL '+sql);
   };
   // Simulate the real database transaction's mutually exclusive FOR UPDATE lock.
@@ -66,6 +67,11 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   const teacherImage=await json('/assets',teacher,image());
   const studentImage=await json('/assets',a,image());
   const secondImage=await json('/assets',a,image());
+  const solutionImage=await json('/solution-assets',teacher,image());
+  await request('/solution-assets',a,image(),403);
+  await request('/assets/'+solutionImage.id,a,undefined,404);
+  await request('/assets/export',a,{ids:[solutionImage.id]},404);
+  const modelAnswer='Lời giải ban đầu\n\n'+String.fromCharCode(96).repeat(3)+'hg-image\n'+solutionImage.id+'\n'+String.fromCharCode(96).repeat(3);
   const zipResponse=await request('/assets/export',a,{ids:[studentImage.id,secondImage.id,studentImage.id]});
   const zip=await require('jszip').loadAsync(await zipResponse.arrayBuffer());
   assert.deepEqual(Object.keys(zip.files),['anh-01.png','anh-02.png']);
@@ -83,9 +89,13 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   await request('/assets',a,fake,400);
   const {exam}=await json('/start',teacher,{title:'Đề chung',timing:'shared',totalSeconds:120,questions:[
     {kind:'choice',prompt:'2+2',options:['3','4'],correct:1,maxPoints:4,seconds:60},
-    {kind:'essay',prompt:'Giải',maxPoints:6,seconds:60}
+    {kind:'essay',prompt:'Giải',maxPoints:6,seconds:60,solution:modelAnswer}
   ]});
   const q=exam.questions,action='/'+exam.id+'/action';
+  assert.equal(q[1].solution,modelAnswer);
+  const editedSolution='Lời giải đã sửa'+modelAnswer.slice('Lời giải ban đầu'.length);
+  await request(action,a,{action:'updateSolution',questionId:q[1].id,solution:editedSolution},403);
+  await json(action,teacher,{action:'updateSolution',questionId:q[1].id,solution:editedSolution});
   const archive='/history/'+exam.id+'/archive';
   await request(archive,admin,{},409);
   await request(archive,teacher,{},403);
@@ -99,6 +109,7 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   assert.equal(av.drafts[q[1].id].answer,answer);
   assert.equal(bv.drafts[q[1].id],undefined);
   assert.equal(av.questions[0].correct,undefined);
+  assert.equal(av.questions[1].solution,undefined);
   await Promise.all([
     json(action,a,{action:'submitAll',updates:[{questionId:q[0].id,answer:0,version:3}]}),
     json(action,b,{action:'submitAll',updates:[]})
@@ -114,8 +125,10 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   const gemini = require('../services/geminiService');
   t.mock.method(gemini,'askGemini',async({message,images})=>{
     assert.equal(JSON.parse(message).maxPoints,6);
+    assert.match(JSON.parse(message).referenceSolution,/Lời giải đã sửa/);
+    assert.equal(JSON.parse(message).solutionImageCount,1);
     assert.equal(JSON.parse(message).teacherRubric,'Chấm theo phương pháp');
-    assert.deepEqual(images.map(image=>image.data),[png.toString('base64'),png.toString('base64')]);
+    assert.deepEqual(images.map(image=>image.data),[png.toString('base64'),png.toString('base64'),png.toString('base64')]);
     return JSON.stringify({score:4,feedback:'Đúng phương pháp.'});
   });
   const aiRoute='/'+exam.id+'/essay-suggestion';
@@ -136,6 +149,7 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   const student=(await json('/',a)).exam;
   assert.equal(student.review[1].answer,answer);
   assert.equal(student.review[1].score,5);
+  assert.equal(student.review[1].solution,undefined);
   assert.equal(student.review[1].feedback,'Nhận xét đã duyệt.');
   assert.equal(student.ranking.length,2);
 

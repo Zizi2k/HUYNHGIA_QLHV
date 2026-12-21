@@ -34,7 +34,7 @@ const Document = memo(function Document({ children }) {
   </div>;
 });
 
-function Editor({ label, value, onChange, maxLength = 8000, essay = false, onUploadChange }) {
+function Editor({ label, value, onChange, maxLength = 8000, essay = false, onUploadChange, staffOnly = false }) {
   const area = useRef(null);
   const classId=useContext(ExamClassContext);
   const [tool,setTool]=useState('');
@@ -60,7 +60,7 @@ function Editor({ label, value, onChange, maxLength = 8000, essay = false, onUpl
     const start=area.current?.selectionStart??value.length,end=area.current?.selectionEnd??value.length;
     try{
       for(const file of items){
-        refs+=await uploadExamImage(classId,file);
+        refs+=await uploadExamImage(classId,file,staffOnly);
         if(!mounted.current)break;
         // Commit each completed upload into the existing draft, even if a later upload fails.
         onChange(value.slice(0,start)+refs+value.slice(end));
