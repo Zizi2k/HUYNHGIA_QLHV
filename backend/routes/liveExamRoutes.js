@@ -42,16 +42,19 @@ function imageMime(b){
   if(b?.length>12&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP')return 'image/webp';
   return null;
 }
-router.post('/assets',(req,res,next)=>imageUpload.single('file')(req,res,error=>{
+router.post(['/assets','/solution-assets'],(req,res,next)=>imageUpload.single('file')(req,res,error=>{
   if(error)return res.status(400).json({message:'Ảnh tối đa 1 MB.'});next();
 }),wrap(async(req,res,manage)=>{
+  const solution = req.path.replace(/\/$/, '').toLowerCase() === '/solution-assets';
+  if (solution) teacher(manage);
   if(!manage&&req.user.role!=='student')return res.status(403).json({message:'Không có quyền tải ảnh.'});
   const mime=imageMime(req.file?.buffer);
   if(!mime)return res.status(400).json({message:'Chỉ hỗ trợ PNG, JPEG và WebP.'});
   const [[quota]]=await pool.query('SELECT COUNT(*) AS count FROM live_exam_assets WHERE class_id=? AND owner_id=?',[req.classId,req.user.id]);
   if(Number(quota.count)>=(manage ? managerAssetLimit : 300))return res.status(409).json({message:'Đã đạt giới hạn ảnh của lớp.'});
   const id=randomUUID();
-  await pool.query('INSERT INTO live_exam_assets(id,class_id,owner_id,shared,mime,content) VALUES(?,?,?,?,?,?)',[id,req.classId,req.user.id,manage,mime,req.file.buffer]);
+  // Visibility: 0 = student-owned, 1 = class-shared, 2 = staff-only solution.
+  await pool.query('INSERT INTO live_exam_assets(id,class_id,owner_id,shared,mime,content) VALUES(?,?,?,?,?,?)',[id,req.classId,req.user.id,solution ? 2 : Number(manage),mime,req.file.buffer]);
   res.json({id});
 }));
 router.post('/assets/export',wrap(async(req,res,manage)=>{
@@ -60,7 +63,7 @@ router.post('/assets/export',wrap(async(req,res,manage)=>{
   const zip=new (require('jszip'))();
   const unique=[...new Set(ids)];
   for(let i=0;i<unique.length;i++){
-    const [[row]]=await pool.query('SELECT mime,content FROM live_exam_assets WHERE id=? AND class_id=? AND (shared=1 OR owner_id=? OR ?=1)',[unique[i],req.classId,req.user.id,manage?1:0]);
+    const [[row]]=await pool.query('SELECT mime,content FROM live_exam_assets WHERE id=? AND class_id=? AND (shared=1 OR (shared=0 AND owner_id=?) OR ?=1)',[unique[i],req.classId,req.user.id,manage?1:0]);
     if(!row)return res.status(404).json({message:'Không tìm thấy ảnh hoặc không có quyền xem.'});
     const extension={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[row.mime];
     if(!extension)return res.status(400).json({message:'Định dạng ảnh không hợp lệ.'});
@@ -69,7 +72,7 @@ router.post('/assets/export',wrap(async(req,res,manage)=>{
   res.type('application/zip').attachment('hinh-anh-tu-luan.zip').send(await zip.generateAsync({type:'nodebuffer'}));
 }));
 router.get('/assets/:id',wrap(async(req,res,manage)=>{
-  const [[row]]=await pool.query('SELECT mime,content FROM live_exam_assets WHERE id=? AND class_id=? AND (shared=1 OR owner_id=? OR ?=1)',[req.params.id,req.classId,req.user.id,manage?1:0]);
+  const [[row]]=await pool.query('SELECT mime,content FROM live_exam_assets WHERE id=? AND class_id=? AND (shared=1 OR (shared=0 AND owner_id=?) OR ?=1)',[req.params.id,req.classId,req.user.id,manage?1:0]);
   if(!row)return res.status(404).json({message:'Không tìm thấy ảnh.'});
   res.set('X-Content-Type-Options','nosniff').type(row.mime).send(row.content);
 }));
@@ -219,6 +222,15 @@ router.get('/',wrap(async(req,res,manage)=>{
   const current = exam.view(data, req.user, manage, now);
   res.json({ manage, exam: current, exams: exams.map(item => current?.id === item.id ? { ...item, phase: current.phase } : item), serverNow: now });
 }));
+async function validateSolutionImages(conn, classId, questions) {
+  const ids = [...new Set(questions.flatMap(q => exam.solutionImageIds(q.solution || '')))];
+  if (!ids.length) return;
+  const [rows] = await conn.query(
+    'SELECT id FROM live_exam_assets WHERE class_id=? AND shared=2 AND id IN (?)',
+    [classId, ids],
+  );
+  if (rows.length !== ids.length) throw Object.assign(new Error('Hãy tải ảnh bằng nút chèn ảnh trong phần lời giải mẫu.'), {status:400});
+}
 router.post('/start',wrap(async(req,res,manage)=>{
   teacher(manage);
   const conn=await pool.getConnection();
@@ -236,6 +248,7 @@ router.post('/start',wrap(async(req,res,manage)=>{
     }
     const students = await classStudents(conn, req.classId);
     const data = exam.createExam({ ...req.body, entryRequired: true }, students);
+    await validateSolutionImages(conn, req.classId, data.questions);
     data.createdBy = Number(req.user.id);
     if (typeof requestId === 'string' && /^[0-9a-f-]{36}$/i.test(requestId)) data.createRequestId = requestId;
     await conn.query('INSERT INTO live_exam_sessions (id,class_id,started_at,data) VALUES (?,?,?,?)',[data.id,req.classId,Date.now(),JSON.stringify(data)]);
@@ -290,7 +303,15 @@ router.post('/:examId/action',wrap(async(req,res,manage)=>{
       }
       else if(body.action==='reschedule')exam.reschedule(data,body.scheduledAt);
       else if(body.action==='cancelSchedule')exam.cancelSchedule(data);
-      else if(body.action==='appendEssays')exam.appendEssays(data,body);
+      else if(body.action==='appendEssays'){
+        const previousCount = data.questions.length;
+        exam.appendEssays(data,body);
+        await validateSolutionImages(conn, req.classId, data.questions.slice(previousCount));
+      }
+      else if(body.action==='updateSolution'){
+        const question = exam.updateSolution(data, body.questionId, body.solution);
+        await validateSolutionImages(conn, req.classId, [question]);
+      }
       else if(body.action==='close')exam.close(data);
       else if(body.action==='grade')exam.grade(data,body.studentId,body.questionId,body.score,body.feedback);
       else if(body.action==='publish')exam.publish(data);

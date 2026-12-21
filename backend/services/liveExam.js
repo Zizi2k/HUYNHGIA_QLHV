@@ -10,6 +10,21 @@ function validQuestionText(value, textLimit) {
   return typeof value === 'string' && value.trim() &&
     value.length <= textLimit + 30000 && value.replace(examImageMarkup, '').length <= textLimit;
 }
+function solutionImageIds(text) {
+  return [...text.matchAll(/\x60\x60\x60hg-image\s+([0-9a-f-]{36})\s+\x60\x60\x60/gi)].map(match => match[1].toLowerCase());
+}
+function validateSolution(value = '') {
+  if (typeof value !== 'string' || value.length > 8000 || solutionImageIds(value).length > 10) {
+    fail('Lời giải mẫu tối đa 8.000 ký tự và 10 ảnh.');
+  }
+  return value.trim();
+}
+function updateSolution(exam, questionId, solution) {
+  const question = exam.questions.find(item => item.id === questionId && item.kind === 'essay');
+  if (!question) fail('Không tìm thấy câu tự luận.', 404);
+  question.solution = validateSolution(solution);
+  return question;
+}
 function validateQuestions(items) {
   if (!Array.isArray(items) || !items.length || items.length > 100) fail('Đề cần từ 1 đến 100 câu.');
   return items.map((q, i) => {
@@ -20,7 +35,7 @@ function validateQuestions(items) {
         q.options.some(o => !validQuestionText(o, 2000)) ||
         !Number.isInteger(q.correct) || q.correct < 0 || q.correct >= q.options.length)) fail('Kiểm tra đáp án câu ' + (i + 1));
     return { id: randomUUID(), kind: q.kind, prompt: q.prompt.trim(), maxPoints: q.maxPoints, seconds: q.seconds,
-      ...(q.kind === 'choice' ? { options: q.options, correct: q.correct } : q.workbook ? { workbook: validateWorkbook(q.workbook) } : {}) };
+      ...(q.kind === 'choice' ? { options: q.options, correct: q.correct } : { solution: validateSolution(q.solution), ...(q.workbook && { workbook: validateWorkbook(q.workbook) }) }) };
   });
 }
 function ensureTenPoints(questions) {
@@ -323,4 +338,4 @@ function view(exam, user, manage, now = Date.now()) {
     completed:a.answers.map((r,i)=>({id:exam.questions[i].id, submitted:r.answer!=null})),
     review, ranking:exam.phase==='published'?exam.ranking:null };
 }
-module.exports = { selectStudents, grantStudents, startAttempt, createExam, submit, saveDraft, submitAll, refresh, close, grade, publish, view, expire, appendEssays, activate, reschedule, cancelSchedule };
+module.exports = { updateSolution, solutionImageIds, selectStudents, grantStudents, startAttempt, createExam, submit, saveDraft, submitAll, refresh, close, grade, publish, view, expire, appendEssays, activate, reschedule, cancelSchedule };

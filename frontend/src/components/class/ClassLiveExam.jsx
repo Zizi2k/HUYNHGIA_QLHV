@@ -266,6 +266,14 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
             <Form.Group className="col-md-4"><Form.Label>Điểm tối đa</Form.Label><Form.Control type="number" min={0.01} max={10} step="0.01" value={q.maxPoints} onChange={e=>update({maxPoints:e.target.value})}/></Form.Group>
           </div>
           <Editor key={active} essay={q.kind==='essay'} onUploadChange={setImageUploading} label="Nội dung câu hỏi" value={q.prompt} onChange={prompt=>update({prompt})}/>
+          {q.kind==='essay'&&<details key={'solution:'+active} className="border rounded p-3 mb-3">
+            <summary className="fw-semibold">{q.solution ? 'Sửa lời giải mẫu cho AI' : 'Thêm lời giải mẫu cho AI'}</summary>
+            <div className="mt-2">
+              <Editor staffOnly essay label="Lời giải mẫu" value={q.solution||''}
+                onChange={solution=>update({solution})} onUploadChange={setImageUploading}/>
+              <Form.Text>Dán lời giải hoặc chèn ảnh. Chỉ người quản lý lớp được xem.</Form.Text>
+            </div>
+          </details>}
           {q.kind==='essay'&&<div className="border rounded p-2 mb-3">
             <Form.Label>Đính kèm mẫu bảng tính XLSX (tùy chọn)</Form.Label>
             <Form.Control type="file" accept=".xlsx" disabled={importing||busy} onChange={async event=>{
@@ -456,6 +464,48 @@ function DraftRecovery({exam,classId,userId}) {
       const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ban-nhap-'+exam.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }}>Tải bản nháp dự phòng</Button></Alert>;
 }
+function ExamSolutionEditor({exam,Editor,Document,save,busy}){
+  const [editing,setEditing]=useState(null);
+  const [draft,setDraft]=useState('');
+  const [uploading,setUploading]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState('');
+  const questions=exam.questions.filter(q=>q.kind==='essay');
+  if(!questions.length)return null;
+
+  return <details className="border rounded p-3 my-3">
+    <summary className="fw-semibold">Lời giải mẫu cho AI</summary>
+    <ul className="list-unstyled mb-0 mt-2">
+      {questions.map(q=><li key={q.id} className="d-flex gap-2 align-items-center mb-2">
+        <span>Câu {exam.questions.indexOf(q)+1} · {q.maxPoints} điểm</span>
+        <Button type="button" size="sm" variant="outline-primary" disabled={busy}
+          onClick={()=>{setError('');setDraft(q.solution||'');setEditing(q);}}>
+          {q.solution?'Sửa lời giải':'Bổ sung lời giải'}
+        </Button>
+      </li>)}
+    </ul>
+    {editing&&<Modal show onHide={uploading||saving?undefined:()=>setEditing(null)} size="lg" scrollable>
+      <Modal.Header closeButton={!uploading&&!saving}><Modal.Title>Lời giải mẫu · Câu {exam.questions.findIndex(q=>q.id===editing.id)+1}</Modal.Title></Modal.Header>
+      <Modal.Body>
+        <Document>{editing.prompt}</Document>
+        {error&&<Alert variant="danger">{error}</Alert>}
+        <fieldset disabled={saving}>
+          <Editor staffOnly essay label="Lời giải mẫu" value={draft} onChange={setDraft} onUploadChange={setUploading}/>
+        </fieldset>
+        <Form.Text>Dán lời giải hoặc chèn tối đa 10 ảnh (1 MB/ảnh). Chỉ người quản lý lớp được xem.</Form.Text>
+      </Modal.Body>
+      <Modal.Footer>
+        <Button variant="secondary" disabled={saving||uploading} onClick={()=>setEditing(null)}>Hủy</Button>
+        <Button disabled={busy||saving||uploading} onClick={async()=>{
+          setSaving(true);setError('');
+          try{await save(editing.id,draft);setEditing(null);}
+          catch(err){setError(errorText(err));}
+          finally{setSaving(false);}
+        }}>{saving?'Đang lưu…':'Lưu lời giải'}</Button>
+      </Modal.Footer>
+    </Modal>}
+  </details>;
+}
 function EssayGrade({record,q,student,grade,suggest,busy,Document}){
   const [score,setScore]=useState(record.score??'');
   const [feedback,setFeedback]=useState(record.feedback??'');
@@ -485,7 +535,7 @@ function EssayGrade({record,q,student,grade,suggest,busy,Document}){
         <Form.Label>Tiêu chí chấm cho AI (tùy chọn)</Form.Label>
         <Form.Control as="textarea" rows={2} maxLength={3000} value={rubric} disabled={aiBusy}
           onChange={e=>{setRubric(e.target.value);setSuggestion(null);}}/>
-        <Form.Text>Gửi đề bài, bài làm và ảnh đính kèm đến Gemini để lấy gợi ý.</Form.Text>
+        <Form.Text>Gửi đề bài, lời giải mẫu (nếu có), bài làm và ảnh đính kèm đến Gemini để lấy gợi ý.</Form.Text>
       </Form.Group>
       <Button type="button" variant="outline-primary" disabled={busy||aiBusy} onClick={()=>void requestSuggestion()}>
         {aiBusy?'AI đang phân tích…':'Chấm bằng AI'}
@@ -724,6 +774,9 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
         <Answer key={exam.id+q.id} base={base} draft={exam.draft} q={q} examId={exam.id} classId={classId} studentId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submit={answer=>act('submit',{questionId:q.id,answer})}/>
       </div>:<Alert variant="success" className="mt-3">{exam.submitMethod==='timeout'?'Hết giờ. Hệ thống đã nộp bản làm đã lưu.':'Đã hoàn tất lượt làm bài.'} Vui lòng chờ giáo viên công bố điểm.</Alert>)}
       {!state.manage&&exam?.timing==='shared'&&!exam.questions?.length&&<DraftRecovery exam={exam} classId={classId} userId={userId}/>}
+      {state.manage&&exam&&!hiddenReview&&<ExamSolutionEditor key={'solutions:'+exam.id}
+        exam={exam} busy={busy} Editor={Editor} Document={Document}
+        save={(questionId,solution)=>act('updateSolution',{questionId,solution})}/>}
       {exam&&!hiddenReview&&['grading','published'].includes(exam.phase)&&(state.manage||exam.review)&&
         <ReviewDisclosure key={'current-review:'+exam.id} exam={exam} Document={Document} manage={state.manage}/>}
       {state.manage&&exam&&!hiddenReview&&['open','grading','published'].includes(exam.phase)&&<SubmissionList key={'current-submissions:'+exam.id} exam={exam} Document={Document}/>}
@@ -745,6 +798,12 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
         </Form.Group>
         {past&&past.id===pastId&&past.id!==exam?.id&&<>
           {['grading','published'].includes(past.phase)&&<ReviewDisclosure key={'history-review:'+past.id} exam={past} Document={Document} manage/>}
+          <ExamSolutionEditor key={'history-solutions:'+past.id} exam={past} busy={historyBusy} Editor={Editor} Document={Document}
+            save={async(questionId,solution)=>{
+              const id=past.id;
+              const {data}=await api.post(base+'/'+id+'/action',{action:'updateSolution',questionId,solution});
+              setPast(current=>current?.id===id?data.exam:current);
+            }}/>
           <SubmissionList key={'history-submissions:'+past.id} exam={past} Document={Document}/>
           {past.ranking&&<Ranking rows={past.ranking}/>}
         </>}

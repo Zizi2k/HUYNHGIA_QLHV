@@ -73,10 +73,10 @@ export function FormulaDialog({onClose,onInsert}){
     <div className="border rounded p-3 mt-3 overflow-auto">{valid?<div dangerouslySetInnerHTML={{__html:html}}/>:<small>Nhập công thức hợp lệ để xem trước.</small>}</div>
   </div><div className="d-flex flex-wrap gap-2 mt-3"><Button type="button" variant="secondary" onClick={onClose}>Hủy</Button><Button type="button" disabled={!valid} onClick={()=>onInsert(display?'\n\n$$\n'+latex+'\n$$\n\n':'$'+latex+'$')}>Chèn công thức</Button></div></section>;
 }
-export async function uploadExamImage(classId,file){
+export async function uploadExamImage(classId,file,staffOnly=false){
   if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>1024*1024)throw Error('Chọn ảnh PNG, JPEG hoặc WebP tối đa 1 MB.');
   const form=new FormData();form.append('file',file);
-  const {data}=await api.post('/classes/'+classId+'/live-exam/assets',form,{timeout:20000});
+  const {data}=await api.post('/classes/'+classId+'/live-exam/'+(staffOnly?'solution-assets':'assets'),form,{timeout:20000});
   return '\n\n```hg-image\n'+data.id+'\n```\n\n';
 }
 
