@@ -15,9 +15,9 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   const query=async(sql,p=[])=>{
     if(sql.startsWith('ALTER TABLE users ADD COLUMN teacher_deleted_at'))return rows([]);
     if(sql.startsWith('SELECT status FROM users'))return rows([{status:1}]);
-    if(sql.startsWith('ALTER TABLE classes ADD COLUMN archived_at'))return rows([]);
+    if(sql.startsWith('ALTER TABLE classes ADD COLUMN '))return rows([]);
     if(sql.startsWith('CREATE TABLE'))return rows([]);
-    if(sql.startsWith('SELECT management_type,archived_at FROM classes'))return rows([{management_type:'center'}]);
+    if(sql.startsWith('SELECT management_type,archived_at,branch FROM classes'))return rows([{management_type:'center'}]);
     if(sql.startsWith('SELECT id FROM class_members'))return rows(p[0]==='7'&&[1,2,3].includes(p[1])?[{id:p[1]}]:[]);
     if(sql.startsWith('SELECT cm.id FROM class_members'))return rows(p[0]==='7'&&p[1]===1?[{id:1}]:[]);
     if(sql.startsWith('SELECT id FROM classes'))return rows([{id:7}]);
@@ -40,6 +40,7 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
     }
     if(sql.startsWith('SELECT COUNT(*) AS count FROM live_exam_assets'))return rows([{count:[...assets.values()].filter(a=>a.owner===p[1]).length}]);
     if(sql.startsWith('INSERT INTO live_exam_assets')){assets.set(p[0],{owner:p[2],shared:p[3],mime:p[4],content:p[5]});return rows([]);}
+    if(sql.startsWith('SELECT id, owner_id, shared, mime, content FROM live_exam_assets'))return rows(p[1].flatMap(id=>{const asset=assets.get(id);return asset&&(asset.shared||asset.owner===p[2])?[{...asset,id,owner_id:asset.owner}]:[];}));
     if(sql.startsWith('SELECT mime,content FROM live_exam_assets')){const a=assets.get(p[0]);return rows(a&&(a.shared||a.owner===p[2]||p[3]===1)?[a]:[]);}
     throw Error('Unexpected SQL '+sql);
   };
@@ -110,7 +111,19 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   assert.equal((await json('/',a)).exam.review[1].answer,answer);
   assert.equal((await json('/',b)).exam.review[1].answer,null);
   await request(archive,admin,{},409);
-  await json(action,teacher,{action:'grade',studentId:a.id,questionId:q[1].id,score:5});
+  const gemini = require('../services/geminiService');
+  t.mock.method(gemini,'askGemini',async({message,images})=>{
+    assert.equal(JSON.parse(message).maxPoints,6);
+    assert.equal(JSON.parse(message).teacherRubric,'Chấm theo phương pháp');
+    assert.deepEqual(images.map(image=>image.data),[png.toString('base64'),png.toString('base64')]);
+    return JSON.stringify({score:4,feedback:'Đúng phương pháp.'});
+  });
+  const aiRoute='/'+exam.id+'/essay-suggestion';
+  const gradingInput={studentId:a.id,questionId:q[1].id,rubric:'Chấm theo phương pháp'};
+  await request(aiRoute,a,gradingInput,403);
+  assert.deepEqual(await json(aiRoute,teacher,gradingInput),{score:4,feedback:'Đúng phương pháp.'});
+  assert.equal((await json('/history/'+exam.id,teacher)).attempts[0].answers[1].score,null);
+  await json(action,teacher,{action:'grade',studentId:a.id,questionId:q[1].id,score:5,feedback:'Nhận xét đã duyệt.'});
   await json(action,teacher,{action:'publish'});
   await request(archive,teacher,{},403);
   await request('/history/not-this-exam/archive',admin,{},404);
@@ -123,6 +136,7 @@ test('HTTP shared exam: independent concurrent submissions, image permissions, h
   const student=(await json('/',a)).exam;
   assert.equal(student.review[1].answer,answer);
   assert.equal(student.review[1].score,5);
+  assert.equal(student.review[1].feedback,'Nhận xét đã duyệt.');
   assert.equal(student.ranking.length,2);
 
   const input={title:'Đề riêng',studentIds:[a.id],questions:[

@@ -456,19 +456,64 @@ function DraftRecovery({exam,classId,userId}) {
       const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ban-nhap-'+exam.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }}>Tải bản nháp dự phòng</Button></Alert>;
 }
-function EssayGrade({record,q,student,grade,busy,Document}){
+function EssayGrade({record,q,student,grade,suggest,busy,Document}){
   const [score,setScore]=useState(record.score??'');
+  const [feedback,setFeedback]=useState(record.feedback??'');
+  const [rubric,setRubric]=useState('');
+  const [suggestion,setSuggestion]=useState(null);
+  const [aiBusy,setAiBusy]=useState(false);
+  const [aiError,setAiError]=useState('');
+
+  async function requestSuggestion(){
+    setAiBusy(true);
+    setAiError('');
+    setSuggestion(null);
+    try {
+      setSuggestion(await suggest(student.id,q.id,rubric));
+    } catch (error) {
+      setAiError(error.response?.data?.message || 'Không thể lấy gợi ý từ AI. Vui lòng thử lại.');
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
   return <div className="border rounded p-3 mb-2">
     <strong>{student.fullname} · {q.maxPoints} điểm</strong><Document>{q.prompt}</Document>
     <div className="border rounded p-3 mb-3 live-exam-essay-text"><EssayContent q={q} answer={record.answer} Document={Document}/></div>
-    <Form className="d-flex gap-2 align-items-end" onSubmit={e=>{e.preventDefault();void grade(student.id,q.id,Number(score));}}>
-      <Form.Group><Form.Label>Điểm tự luận</Form.Label><Form.Control required type="number" min={0} max={q.maxPoints} step="0.01" value={score} onChange={e=>setScore(e.target.value)}/></Form.Group>
-      <Button type="submit" disabled={busy}>Lưu điểm</Button>
-      {record.score!=null&&<Badge bg="success">Đã chấm {record.score}</Badge>}
+    <div className="border rounded p-3 mb-3">
+      <Form.Group controlId={'essay-rubric-'+q.id} className="mb-2">
+        <Form.Label>Tiêu chí chấm cho AI (tùy chọn)</Form.Label>
+        <Form.Control as="textarea" rows={2} maxLength={3000} value={rubric} disabled={aiBusy}
+          onChange={e=>{setRubric(e.target.value);setSuggestion(null);}}/>
+        <Form.Text>Gửi đề bài, bài làm và ảnh đính kèm đến Gemini để lấy gợi ý.</Form.Text>
+      </Form.Group>
+      <Button type="button" variant="outline-primary" disabled={busy||aiBusy} onClick={()=>void requestSuggestion()}>
+        {aiBusy?'AI đang phân tích…':'Chấm bằng AI'}
+      </Button>
+      {aiError&&<Alert variant="warning" className="mt-2 mb-0">{aiError}</Alert>}
+      {suggestion&&<Alert variant="info" className="mt-2 mb-0">
+        <strong>{suggestion.score===null?'AI cần giáo viên kiểm tra bài làm':`AI đề xuất ${suggestion.score}/${q.maxPoints} điểm`}</strong>
+        <p className="my-2" style={{whiteSpace:'pre-wrap'}}>{suggestion.feedback}</p>
+        <Button type="button" size="sm" variant="outline-primary" disabled={busy} onClick={()=>{
+          if(suggestion.score!==null)setScore(suggestion.score);
+          setFeedback(suggestion.feedback);
+        }}>Đưa gợi ý vào bản chấm</Button>
+      </Alert>}
+    </div>
+    <Form onSubmit={e=>{e.preventDefault();void grade(student.id,q.id,Number(score),feedback);}}>
+      <Form.Group controlId={'essay-feedback-'+q.id} className="mb-2">
+        <Form.Label>Nhận xét của giáo viên</Form.Label>
+        <Form.Control as="textarea" rows={2} maxLength={3000} value={feedback} onChange={e=>setFeedback(e.target.value)}/>
+      </Form.Group>
+      <div className="d-flex flex-wrap gap-2 align-items-end">
+        <Form.Group controlId={'essay-score-'+q.id}><Form.Label>Điểm tự luận</Form.Label><Form.Control required type="number" min={0} max={q.maxPoints} step="0.01" value={score} onChange={e=>setScore(e.target.value)}/></Form.Group>
+        <Button type="submit" disabled={busy}>Duyệt và lưu điểm</Button>
+        {record.score!=null&&<Badge bg="success">Đã chấm {record.score}</Badge>}
+      </div>
     </Form>
   </div>;
 }
-function EssayGradingPanel({exam,busy,Document,grade}) {
+function EssayGradingPanel({exam,busy,Document,grade,suggest}) {
   const [studentId,setStudentId]=useState('');
   const submissions=exam.attempts.map(attempt=>({
     ...attempt, essays:attempt.answers.flatMap((record,index)=>exam.questions[index]?.kind==='essay'&&record.answer!=null?[{record,index}]:[]),
@@ -492,7 +537,7 @@ function EssayGradingPanel({exam,busy,Document,grade}) {
     {selected&&!selected.essays.length&&<p className="small mt-2">Học viên chưa có câu tự luận để chấm.</p>}
     {selected&&<div className="mt-3">{selected.essays.map(({record,index})=><EssayGrade
       key={selected.student.id+':'+index} record={record} q={exam.questions[index]} student={selected.student}
-      busy={busy} Document={Document} grade={grade}/>)}</div>}
+      busy={busy} Document={Document} grade={grade} suggest={suggest}/>)}</div>}
   </section>;
 }
 function ExamReview({questions,Document,manage}) {
@@ -519,6 +564,7 @@ function ExamReview({questions,Document,manage}) {
       </>:!manage&&<>
         <strong>Bài làm của bạn</strong>
         {q.answer==null?<p className="text-body-secondary mb-0">Chưa nộp.</p>:<div className="live-exam-essay-text"><EssayContent q={q} answer={q.answer} Document={Document}/></div>}
+        {q.feedback&&<p className="mt-2 mb-0" style={{whiteSpace:'pre-wrap'}}><strong>Nhận xét:</strong> {q.feedback}</p>}
       </>}
     </section>)}
   </div>;
@@ -543,7 +589,7 @@ function SubmissionList({exam,Document}) {
       <option value="">— Chọn học viên để xem bài —</option>
       {exam.attempts.map(a=><option key={a.student.id} value={a.student.id}>{a.student.fullname} · {submissionStatus(a,exam.questions.length)}</option>)}
     </Form.Select>
-    {selected&&<ExamReview questions={exam.questions.map((q,i)=>({...q,answer:selected.answers[i]?.answer??null,score:selected.answers[i]?.score??null}))} Document={Document} manage={false}/>}
+    {selected&&<ExamReview questions={exam.questions.map((q,i)=>({...q,answer:selected.answers[i]?.answer??null,score:selected.answers[i]?.score??null,feedback:selected.answers[i]?.feedback}))} Document={Document} manage={false}/>}
 
   </section>;
 }
@@ -669,7 +715,8 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
         <Table responsive size="sm"><thead><tr><th>Học viên</th><th>Tiến độ</th><th>Phần đang làm</th><th>Còn lại</th><th>Trắc nghiệm</th><th>Chờ chấm</th></tr></thead><tbody>{exam.attempts.map(a=><tr key={a.student.id}><td>{a.student.fullname}</td><td>{exam.timing==='shared'&&a.deadline!=null?Object.values(a.drafts||{}).filter(x=>x.answer!=null&&x.answer!=='').length:a.index}/{exam.questions.length}</td><td>{exam.timing==='shared'&&a.deadline!=null?'Tự do chuyển câu':a.waitingToStart&&a.index===0?'Chưa bắt đầu':exam.questions[a.index]?.kind==='essay'?'Tự luận':exam.questions[a.index]?'Trắc nghiệm':submissionStatus(a,exam.questions.length)}</td><td>{a.deadline==null?'—':Math.max(0,Math.ceil((a.deadline-clock-(state.offset||0))/1000))+' giây'}</td><td>{number(a.answers.reduce((s,r,i)=>s+(exam.questions[i].kind==='choice'?(r.score||0):0),0))}</td><td>{a.answers.filter(r=>r.score==null).length}</td></tr>)}</tbody></Table>
         {exam.phase==='open'&&<Button variant="outline-danger" disabled={busy} onClick={()=>{if(window.confirm('Kết thúc đề cho tất cả học viên? Bản nháp đã lưu của đề thời gian chung sẽ được tự nộp; câu trống tính 0 điểm.'))void safeAct('close');}}>Kết thúc đề</Button>}
         {exam.questions.some(q=>q.kind==='essay')&&<EssayGradingPanel key={exam.id}
-          exam={exam} busy={busy} Document={Document} grade={(studentId,questionId,score)=>safeAct('grade',{studentId,questionId,score})}/>}
+          exam={exam} busy={busy} Document={Document} grade={(studentId,questionId,score,feedback)=>safeAct('grade',{studentId,questionId,score,feedback})}
+          suggest={async(studentId,questionId,rubric)=>(await api.post(base+'/'+exam.id+'/essay-suggestion',{studentId,questionId,rubric})).data}/>}
         {exam.phase==='grading'&&<Button disabled={busy||exam.attempts.some(a=>a.answers.some(r=>r.score==null))} onClick={()=>void safeAct('publish')}>Công bố điểm tổng và xếp hạng</Button>}
       </>}
       {!state.manage&&exam&&['open','grading'].includes(exam.phase)&&(exam.waitingToStart ? <Alert variant="info" className="mt-3"><p>Thời gian từng câu bắt đầu khi bạn vào làm bài.</p><Button disabled={busy} onClick={()=>void safeAct('startAttempt')}>Bắt đầu làm bài</Button></Alert> : exam.timing==='shared'&&exam.questions?.length?<SharedExamAnswer key={exam.id} exam={exam} base={base} classId={classId} userId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submitAll={updates=>act('submitAll',{updates})}/>:q?<div className="live-exam-taking">
