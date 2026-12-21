@@ -643,6 +643,57 @@ function SubmissionList({exam,Document}) {
 
   </section>;
 }
+function attemptQuestionProgress(attempt, question, index) {
+  const submitted = attempt.answers[index];
+  const draft = attempt.drafts?.[question.id]?.answer;
+  const answer = submitted ? submitted.answer : draft;
+  if (answer == null || answer === '') return { answer: null, status: submitted ? 'Bỏ trống khi nộp' : 'Chưa có bài làm' };
+  return { answer, status: submitted ? 'Đã nộp' : 'Bản nháp đã đồng bộ' };
+}
+
+function AttemptProgressModal({exam,attempt,remaining,connectionError,Document,onClose}) {
+  const [selectedIndex,setSelectedIndex]=useState(null);
+  const progress=exam.questions.map((q,index)=>attemptQuestionProgress(attempt,q,index));
+  const answered=progress.filter(item=>item.answer!==null).length;
+  const firstAnswered=progress.findIndex(item=>item.answer!==null);
+  const currentIndex=exam.timing!=='shared'&&attempt.index<exam.questions.length ? attempt.index : Math.max(firstAnswered,0);
+  const index=selectedIndex??currentIndex;
+  const question=exam.questions[index];
+  const current=progress[index];
+
+  return <Modal show onHide={onClose} size="lg" scrollable aria-labelledby="attempt-progress-title">
+    <Modal.Header closeButton>
+      <Modal.Title id="attempt-progress-title">Tiến độ làm bài · {attempt.student.fullname}</Modal.Title>
+    </Modal.Header>
+    <Modal.Body>
+      <div className="d-flex flex-wrap gap-2 mb-2">
+        <Badge bg="primary">{answered}/{exam.questions.length} câu có bài làm</Badge>
+        <Badge bg="secondary">{submissionStatus(attempt,exam.questions.length)}</Badge>
+        {remaining!==null&&<Badge bg="secondary">Còn {remaining} giây</Badge>}
+      </div>
+      <p className="small text-body-secondary">
+        Dữ liệu tự cập nhật khi hệ thống nhận bài nộp hoặc bản nháp từ học viên.
+      </p>
+      {connectionError&&<Alert variant="warning">Đang hiển thị dữ liệu từ lần đồng bộ gần nhất.</Alert>}
+      <Form.Group controlId="attempt-progress-question">
+        <Form.Label>Chọn câu để xem</Form.Label>
+        <Form.Select value={index} onChange={event=>setSelectedIndex(Number(event.target.value))}>
+          {exam.questions.map((q,i)=><option key={q.id} value={i}>Câu {i+1} · {q.kind==='choice'?'Trắc nghiệm':'Tự luận'} · {progress[i].status}</option>)}
+        </Form.Select>
+      </Form.Group>
+      {question&&<section className="border rounded p-3 mt-3">
+        <strong>Câu {index+1}</strong>
+        <Document>{question.prompt}</Document>
+        <div className="fw-semibold mt-3 mb-1">{current.status}</div>
+        {current.answer!==null&&(question.kind==='choice'?
+          <div className="d-flex gap-2"><strong>{String.fromCharCode(65+current.answer)}.</strong>
+            <Document>{question.options[current.answer]}</Document>
+          </div>:<EssayContent q={question} answer={current.answer} Document={Document}/>)}
+      </section>}
+    </Modal.Body>
+    <Modal.Footer><Button variant="secondary" onClick={onClose}>Đóng</Button></Modal.Footer>
+  </Modal>;
+}
 function Ranking({rows}){
   return <Table responsive hover className="live-exam-ranking"><thead><tr><th>Hạng</th><th>Học viên</th><th>Trắc nghiệm</th><th>Tự luận</th><th>Điểm tổng</th></tr></thead>
     <tbody>{rows.map((r,i)=><tr key={i}><td><span className={'live-exam-rank rank-'+r.rank}>{r.rank}</span></td><td>{r.name}</td><td>{number(r.choice)}</td><td>{number(r.essay)}</td><td><strong>{number(r.total)}/{number(r.max)}</strong></td></tr>)}</tbody></Table>;
@@ -653,6 +704,7 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
   const [state,setState]=useState(null),[builder,setBuilder]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[clock,setClock]=useState(Date.now()),[history,setHistory]=useState(null),[connectionError,setConnectionError]=useState('');
   const [newSchedule,setNewSchedule]=useState('');
   const [selectedExamId, setSelectedExamId] = useState('');
+  const [progressTarget,setProgressTarget]=useState(null);
   const [granting, setGranting] = useState(false);
   const [past,setPast]=useState(null),[pastId,setPastId]=useState('');
   const [historyBusy,setHistoryBusy]=useState(false);
@@ -660,6 +712,8 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
   const historyRequest=useRef(0);
   const locked=useRef(false),generation=useRef(0);
   const exam=selectedExamId && state?.exam?.id !== selectedExamId ? null : state?.exam;
+  const progressAttempt=state?.manage&&progressTarget&&progressTarget.examId===exam?.id
+    ? exam.attempts.find(attempt=>attempt.student.id===progressTarget.studentId) : null;
   const q=exam?.question;
   const exams=state?.exams || [];
   const availableExamIds = exams.map((item) => item.id);
@@ -762,7 +816,10 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
           <Badge bg="success">{exam.attempts.filter(a=>a.index===exam.questions.length).length}/{exam.attempts.length} hoàn thành</Badge>
           <Badge bg="secondary">{exam.phase==='scheduled'?'Chờ đến giờ':exam.phase==='open'?'Đang làm bài':'Đang chấm điểm'}</Badge>
         </div>
-        <Table responsive size="sm"><thead><tr><th>Học viên</th><th>Tiến độ</th><th>Phần đang làm</th><th>Còn lại</th><th>Trắc nghiệm</th><th>Chờ chấm</th></tr></thead><tbody>{exam.attempts.map(a=><tr key={a.student.id}><td>{a.student.fullname}</td><td>{exam.timing==='shared'&&a.deadline!=null?Object.values(a.drafts||{}).filter(x=>x.answer!=null&&x.answer!=='').length:a.index}/{exam.questions.length}</td><td>{exam.timing==='shared'&&a.deadline!=null?'Tự do chuyển câu':a.waitingToStart&&a.index===0?'Chưa bắt đầu':exam.questions[a.index]?.kind==='essay'?'Tự luận':exam.questions[a.index]?'Trắc nghiệm':submissionStatus(a,exam.questions.length)}</td><td>{a.deadline==null?'—':Math.max(0,Math.ceil((a.deadline-clock-(state.offset||0))/1000))+' giây'}</td><td>{number(a.answers.reduce((s,r,i)=>s+(exam.questions[i].kind==='choice'?(r.score||0):0),0))}</td><td>{a.answers.filter(r=>r.score==null).length}</td></tr>)}</tbody></Table>
+        <Table responsive size="sm"><thead><tr><th>Học viên</th><th>Tiến độ</th><th>Phần đang làm</th><th>Còn lại</th><th>Trắc nghiệm</th><th>Chờ chấm</th><th>Xem bài</th></tr></thead><tbody>{exam.attempts.map(a=><tr key={a.student.id}><td>{a.student.fullname}</td><td>{exam.timing==='shared'&&a.deadline!=null?Object.values(a.drafts||{}).filter(x=>x.answer!=null&&x.answer!=='').length:a.index}/{exam.questions.length}</td><td>{exam.timing==='shared'&&a.deadline!=null?'Tự do chuyển câu':a.waitingToStart&&a.index===0?'Chưa bắt đầu':exam.questions[a.index]?.kind==='essay'?'Tự luận':exam.questions[a.index]?'Trắc nghiệm':submissionStatus(a,exam.questions.length)}</td><td>{a.deadline==null?'—':Math.max(0,Math.ceil((a.deadline-clock-(state.offset||0))/1000))+' giây'}</td><td>{number(a.answers.reduce((s,r,i)=>s+(exam.questions[i].kind==='choice'?(r.score||0):0),0))}</td><td>{a.answers.filter(r=>r.score==null).length}</td><td>
+          <Button type="button" size="sm" variant="outline-primary" onClick={()=>setProgressTarget({examId:exam.id,studentId:a.student.id})}
+            aria-label={'Xem tiến độ của '+a.student.fullname}>Xem tiến độ</Button>
+        </td></tr>)}</tbody></Table>
         {exam.phase==='open'&&<Button variant="outline-danger" disabled={busy} onClick={()=>{if(window.confirm('Kết thúc đề cho tất cả học viên? Bản nháp đã lưu của đề thời gian chung sẽ được tự nộp; câu trống tính 0 điểm.'))void safeAct('close');}}>Kết thúc đề</Button>}
         {exam.questions.some(q=>q.kind==='essay')&&<EssayGradingPanel key={exam.id}
           exam={exam} busy={busy} Document={Document} grade={(studentId,questionId,score,feedback)=>safeAct('grade',{studentId,questionId,score,feedback})}
@@ -774,6 +831,10 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
         <Answer key={exam.id+q.id} base={base} draft={exam.draft} q={q} examId={exam.id} classId={classId} studentId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submit={answer=>act('submit',{questionId:q.id,answer})}/>
       </div>:<Alert variant="success" className="mt-3">{exam.submitMethod==='timeout'?'Hết giờ. Hệ thống đã nộp bản làm đã lưu.':'Đã hoàn tất lượt làm bài.'} Vui lòng chờ giáo viên công bố điểm.</Alert>)}
       {!state.manage&&exam?.timing==='shared'&&!exam.questions?.length&&<DraftRecovery exam={exam} classId={classId} userId={userId}/>}
+      {progressAttempt&&<AttemptProgressModal key={exam.id+':'+progressAttempt.student.id}
+        exam={exam} attempt={progressAttempt} Document={Document} connectionError={connectionError}
+        remaining={progressAttempt.deadline==null?null:Math.max(0,Math.ceil((progressAttempt.deadline-clock-(state.offset||0))/1000))}
+        onClose={()=>setProgressTarget(null)}/>}
       {state.manage&&exam&&!hiddenReview&&<ExamSolutionEditor key={'solutions:'+exam.id}
         exam={exam} busy={busy} Editor={Editor} Document={Document}
         save={(questionId,solution)=>act('updateSolution',{questionId,solution})}/>}
