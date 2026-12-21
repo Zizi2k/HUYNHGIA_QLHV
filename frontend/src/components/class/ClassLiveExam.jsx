@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Form, Modal, Table, Stack } from 'react-bootstrap';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -12,6 +12,20 @@ function Spreadsheet({ workbook, value, onChange }) {
     <Workbook workbook={workbook} value={value} onChange={onChange}/>
   </Suspense>;
 }
+function ExamPanel({title,icon,defaultOpen=false,children}) {
+  const [open,setOpen]=useState(defaultOpen);
+  const id=useId();
+  return <section className="live-exam-panel">
+    <button type="button" className="live-exam-panel-trigger" aria-expanded={open} aria-controls={id}
+      onClick={()=>setOpen(value=>!value)}>
+      <i className={`bi ${icon} live-exam-panel-icon`} aria-hidden="true"/>
+      <span>{title}</span>
+      <i className="bi bi-chevron-down live-exam-panel-chevron" aria-hidden="true"/>
+    </button>
+    <div id={id} className="live-exam-panel-body" hidden={!open}>{children}</div>
+  </section>;
+}
+
 function EssayContent({ q, answer, Document }) {
   return q.workbook ? <Spreadsheet workbook={q.workbook} value={answer}/> : <Document>{answer}</Document>;
 }
@@ -167,7 +181,7 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
   const validTotal=totalPoints===1000;
   const valid=questions.every(q=>q.prompt.trim()&&Number(q.maxPoints)>0&&Number(q.maxPoints)<=10&&Math.abs(Number(q.maxPoints)*100-Math.round(Number(q.maxPoints)*100))<1e-6&&(shared||(Number(q.seconds)>=5&&Number(q.seconds)<=3600))&&
     (q.kind==='essay'||(q.options.every(o=>o.trim())&&Number.isInteger(q.correct)&&q.correct>=0&&q.correct<q.options.length)));
-  return <Modal show onHide={busy||importing||imageUploading?undefined:onClose} size="xl" scrollable>
+  return <Modal show onHide={busy||importing||imageUploading?undefined:onClose} size="xl" scrollable dialogClassName="live-exam-builder-dialog">
     <Modal.Header closeButton={!imageUploading}><Modal.Title>{appendTo?'Bổ sung phần tự luận':'Tạo đề kiểm tra trực tuyến'}</Modal.Title></Modal.Header>
     <Modal.Body><fieldset disabled={imageUploading}>
       {error&&<Alert variant="danger">{error}</Alert>}
@@ -359,7 +373,7 @@ function Answer({q,examId,classId,studentId,remaining,submit,busy,Document,Edito
   const valid=answer!==null&&(typeof answer!=='string'||answer.trim());
   return <Form onSubmit={async e=>{e.preventDefault();if(busy||imageUploading||!remaining||!valid)return;try{await submit(answer);try{localStorage.removeItem(key);}catch{/* already submitted */}}catch{/* parent displays error */}}}>
     <fieldset disabled={busy||remaining===0}>
-      <div className="live-exam-question-text"><Document>{q.prompt}</Document></div>
+      <div key={q.id} className="live-exam-question-text live-exam-question-enter"><Document>{q.prompt}</Document></div>
       {q.kind==='choice'?q.options.map((option,i)=><label className={'live-exam-answer '+(answer===i?'selected':'')} key={i}>
         <input type="radio" name="exam-answer" checked={answer===i} onChange={()=>update(i)}/>
         <strong>{String.fromCharCode(65+i)}.</strong><div><Document>{option}</Document></div>
@@ -424,7 +438,7 @@ function SharedExamAnswer({exam,base,classId,userId,remaining,busy,Document,Edit
   },[exam.drafts,storageKey]);
   const move=i=>{if(!imageUploading)setIndex(i);};
   return <div className="live-exam-taking">
-    <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div className="live-exam-taking-header">
       <div><Badge bg="primary">Câu {index+1}/{exam.count}</Badge> <Badge bg="success">{answered}/{exam.count} đã trả lời</Badge>
         <p className="mt-2 mb-0">Thời gian chung toàn đề · được chuyển và sửa câu tự do</p></div>
       <ExamCountdown remaining={remaining} duration={exam.totalSeconds}/>
@@ -434,7 +448,7 @@ function SharedExamAnswer({exam,base,classId,userId,remaining,busy,Document,Edit
     </div>
     <fieldset disabled={busy||!remaining}>
       <Badge bg="secondary">{q.kind==='choice'?'Trắc nghiệm':'Tự luận'} · {q.maxPoints} điểm</Badge>
-      <div className="live-exam-question-text"><Document>{q.prompt}</Document></div>
+      <div key={q.id} className="live-exam-question-text live-exam-question-enter"><Document>{q.prompt}</Document></div>
       {q.kind==='choice'?q.options.map((option,i)=><label className={'live-exam-answer '+(current===i?'selected':'')} key={i}>
         <input type="radio" name="shared-answer" checked={current===i} onChange={()=>setAnswer(i)}/><strong>{String.fromCharCode(65+i)}.</strong><div><Document>{option}</Document></div>
       </label>):q.workbook?<Spreadsheet key={q.id} workbook={q.workbook} value={current} onChange={setAnswer}/>:<Editor key={q.id} essay onUploadChange={setImageUploading} label="Bài làm tự luận" value={current} onChange={setAnswer} maxLength={20000}/>}
@@ -473,8 +487,7 @@ function ExamSolutionEditor({exam,Editor,Document,save,busy}){
   const questions=exam.questions.filter(q=>q.kind==='essay');
   if(!questions.length)return null;
 
-  return <details className="border rounded p-3 my-3">
-    <summary className="fw-semibold">Lời giải mẫu cho AI</summary>
+  return <ExamPanel title="Lời giải mẫu cho AI" icon="bi-lightbulb">
     <ul className="list-unstyled mb-0 mt-2">
       {questions.map(q=><li key={q.id} className="d-flex gap-2 align-items-center mb-2">
         <span>Câu {exam.questions.indexOf(q)+1} · {q.maxPoints} điểm</span>
@@ -504,7 +517,7 @@ function ExamSolutionEditor({exam,Editor,Document,save,busy}){
         }}>{saving?'Đang lưu…':'Lưu lời giải'}</Button>
       </Modal.Footer>
     </Modal>}
-  </details>;
+  </ExamPanel>;
 }
 function EssayGrade({record,q,student,grade,suggest,busy,Document}){
   const [score,setScore]=useState(record.score??'');
@@ -570,9 +583,9 @@ function EssayGradingPanel({exam,busy,Document,grade,suggest}) {
   })).filter(attempt=>attempt.index===exam.questions.length||attempt.essays.length);
   const selected=submissions.find(attempt=>String(attempt.student.id)===studentId);
   const pending=submissions.reduce((sum,attempt)=>sum+attempt.essays.filter(item=>item.record.score==null).length,0);
-  return <section className="border rounded p-3 my-3">
-    <div className="d-flex align-items-center gap-2 mb-2">
-      <h3 className="h6 mb-0">Chấm bài tự luận</h3><Badge bg={pending?'warning':'success'} text={pending?'dark':undefined}>{pending} câu chờ chấm</Badge>
+  return <ExamPanel title="Chấm bài tự luận" icon="bi-pencil-square">
+    <div className="mb-2">
+      <Badge bg={pending?'warning':'success'} text={pending?'dark':undefined}>{pending} câu chờ chấm</Badge>
     </div>
     <Form.Group>
       <Form.Label>Chọn học viên để xem và chấm</Form.Label>
@@ -588,7 +601,7 @@ function EssayGradingPanel({exam,busy,Document,grade,suggest}) {
     {selected&&<div className="mt-3">{selected.essays.map(({record,index})=><EssayGrade
       key={selected.student.id+':'+index} record={record} q={exam.questions[index]} student={selected.student}
       busy={busy} Document={Document} grade={grade} suggest={suggest}/>)}</div>}
-  </section>;
+  </ExamPanel>;
 }
 function ExamReview({questions,Document,manage}) {
   return <div className="mt-3">
@@ -631,17 +644,18 @@ function ReviewDisclosure({exam,Document,manage}) {
   </section>;
 }
 function SubmissionList({exam,Document}) {
+  const studentFieldId=useId();
   const [studentId,setStudentId]=useState('');
   const selected=exam.attempts.find(a=>String(a.student.id)===studentId);
-  return <section className="border rounded p-3 mt-3">
-    <Form.Label className="fw-semibold">Danh sách bài làm học viên</Form.Label>
-    <Form.Select value={studentId} onChange={e=>setStudentId(e.target.value)}>
+  return <ExamPanel title="Danh sách bài làm học viên" icon="bi-file-earmark-text">
+    <Form.Label htmlFor={studentFieldId}>Chọn học viên</Form.Label>
+    <Form.Select id={studentFieldId} value={studentId} onChange={e=>setStudentId(e.target.value)}>
       <option value="">— Chọn học viên để xem bài —</option>
       {exam.attempts.map(a=><option key={a.student.id} value={a.student.id}>{a.student.fullname} · {submissionStatus(a,exam.questions.length)}</option>)}
     </Form.Select>
     {selected&&<ExamReview questions={exam.questions.map((q,i)=>({...q,answer:selected.answers[i]?.answer??null,score:selected.answers[i]?.score??null,feedback:selected.answers[i]?.feedback}))} Document={Document} manage={false}/>}
 
-  </section>;
+  </ExamPanel>;
 }
 function attemptQuestionProgress(attempt, question, index) {
   const submitted = attempt.answers[index];
@@ -669,8 +683,11 @@ function AttemptProgressModal({exam,attempt,remaining,connectionError,Document,o
       <div className="d-flex flex-wrap gap-2 mb-2">
         <Badge bg="primary">{answered}/{exam.questions.length} câu có bài làm</Badge>
         <Badge bg="secondary">{submissionStatus(attempt,exam.questions.length)}</Badge>
-        {remaining!==null&&<Badge bg="secondary">Còn {remaining} giây</Badge>}
+
       </div>
+      {remaining!==null&&<div className="live-exam-progress-clock">
+        <ExamCountdown remaining={remaining} duration={exam.timing==='shared'?exam.totalSeconds:exam.questions[attempt.index]?.seconds}/>
+      </div>}
       <p className="small text-body-secondary">
         Dữ liệu tự cập nhật khi hệ thống nhận bài nộp hoặc bản nháp từ học viên.
       </p>
@@ -816,18 +833,22 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
           <Badge bg="success">{exam.attempts.filter(a=>a.index===exam.questions.length).length}/{exam.attempts.length} hoàn thành</Badge>
           <Badge bg="secondary">{exam.phase==='scheduled'?'Chờ đến giờ':exam.phase==='open'?'Đang làm bài':'Đang chấm điểm'}</Badge>
         </div>
-        <Table responsive size="sm"><thead><tr><th>Học viên</th><th>Tiến độ</th><th>Phần đang làm</th><th>Còn lại</th><th>Trắc nghiệm</th><th>Chờ chấm</th><th>Xem bài</th></tr></thead><tbody>{exam.attempts.map(a=><tr key={a.student.id}><td>{a.student.fullname}</td><td>{exam.timing==='shared'&&a.deadline!=null?Object.values(a.drafts||{}).filter(x=>x.answer!=null&&x.answer!=='').length:a.index}/{exam.questions.length}</td><td>{exam.timing==='shared'&&a.deadline!=null?'Tự do chuyển câu':a.waitingToStart&&a.index===0?'Chưa bắt đầu':exam.questions[a.index]?.kind==='essay'?'Tự luận':exam.questions[a.index]?'Trắc nghiệm':submissionStatus(a,exam.questions.length)}</td><td>{a.deadline==null?'—':Math.max(0,Math.ceil((a.deadline-clock-(state.offset||0))/1000))+' giây'}</td><td>{number(a.answers.reduce((s,r,i)=>s+(exam.questions[i].kind==='choice'?(r.score||0):0),0))}</td><td>{a.answers.filter(r=>r.score==null).length}</td><td>
+        <ExamPanel key={exam.id} title="Theo dõi tiến độ" icon="bi-activity" defaultOpen>
+        <Table responsive hover className="live-exam-monitor-table"><thead><tr><th>Học viên</th><th>Tiến độ</th><th>Phần đang làm</th><th>Còn lại</th><th>Trắc nghiệm</th><th>Chờ chấm</th><th>Xem bài</th></tr></thead><tbody>{exam.attempts.map(a=><tr key={a.student.id}><td>{a.student.fullname}</td><td>{exam.timing==='shared'&&a.deadline!=null?Object.values(a.drafts||{}).filter(x=>x.answer!=null&&x.answer!=='').length:a.index}/{exam.questions.length}</td><td>{exam.timing==='shared'&&a.deadline!=null?'Tự do chuyển câu':a.waitingToStart&&a.index===0?'Chưa bắt đầu':exam.questions[a.index]?.kind==='essay'?'Tự luận':exam.questions[a.index]?'Trắc nghiệm':submissionStatus(a,exam.questions.length)}</td><td>{a.deadline==null?'—':Math.max(0,Math.ceil((a.deadline-clock-(state.offset||0))/1000))+' giây'}</td><td>{number(a.answers.reduce((s,r,i)=>s+(exam.questions[i].kind==='choice'?(r.score||0):0),0))}</td><td>{a.answers.filter(r=>r.score==null).length}</td><td>
           <Button type="button" size="sm" variant="outline-primary" onClick={()=>setProgressTarget({examId:exam.id,studentId:a.student.id})}
             aria-label={'Xem tiến độ của '+a.student.fullname}>Xem tiến độ</Button>
         </td></tr>)}</tbody></Table>
+        </ExamPanel>
+        <div className="live-exam-actions">
         {exam.phase==='open'&&<Button variant="outline-danger" disabled={busy} onClick={()=>{if(window.confirm('Kết thúc đề cho tất cả học viên? Bản nháp đã lưu của đề thời gian chung sẽ được tự nộp; câu trống tính 0 điểm.'))void safeAct('close');}}>Kết thúc đề</Button>}
+        {exam.phase==='grading'&&<Button disabled={busy||exam.attempts.some(a=>a.answers.some(r=>r.score==null))} onClick={()=>void safeAct('publish')}>Công bố điểm tổng và xếp hạng</Button>}
+        </div>
         {exam.questions.some(q=>q.kind==='essay')&&<EssayGradingPanel key={exam.id}
           exam={exam} busy={busy} Document={Document} grade={(studentId,questionId,score,feedback)=>safeAct('grade',{studentId,questionId,score,feedback})}
           suggest={async(studentId,questionId,rubric)=>(await api.post(base+'/'+exam.id+'/essay-suggestion',{studentId,questionId,rubric})).data}/>}
-        {exam.phase==='grading'&&<Button disabled={busy||exam.attempts.some(a=>a.answers.some(r=>r.score==null))} onClick={()=>void safeAct('publish')}>Công bố điểm tổng và xếp hạng</Button>}
       </>}
       {!state.manage&&exam&&['open','grading'].includes(exam.phase)&&(exam.waitingToStart ? <Alert variant="info" className="mt-3"><p>Thời gian từng câu bắt đầu khi bạn vào làm bài.</p><Button disabled={busy} onClick={()=>void safeAct('startAttempt')}>Bắt đầu làm bài</Button></Alert> : exam.timing==='shared'&&exam.questions?.length?<SharedExamAnswer key={exam.id} exam={exam} base={base} classId={classId} userId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submitAll={updates=>act('submitAll',{updates})}/>:q?<div className="live-exam-taking">
-        <div className="d-flex flex-wrap align-items-center justify-content-between gap-3"><div><Badge bg="primary">Câu {exam.index+1}/{exam.count}</Badge> <Badge bg="secondary">{q.kind==='choice'?'Phần I · Trắc nghiệm':'Phần II · Tự luận'} · {q.maxPoints} điểm</Badge></div><ExamCountdown remaining={remaining} duration={q.seconds}/></div>
+        <div className="live-exam-taking-header"><div><Badge bg="primary">Câu {exam.index+1}/{exam.count}</Badge> <Badge bg="secondary">{q.kind==='choice'?'Phần I · Trắc nghiệm':'Phần II · Tự luận'} · {q.maxPoints} điểm</Badge></div><ExamCountdown remaining={remaining} duration={q.seconds}/></div>
         <Answer key={exam.id+q.id} base={base} draft={exam.draft} q={q} examId={exam.id} classId={classId} studentId={userId} remaining={remaining} busy={busy} Document={Document} Editor={Editor} submit={answer=>act('submit',{questionId:q.id,answer})}/>
       </div>:<Alert variant="success" className="mt-3">{exam.submitMethod==='timeout'?'Hết giờ. Hệ thống đã nộp bản làm đã lưu.':'Đã hoàn tất lượt làm bài.'} Vui lòng chờ giáo viên công bố điểm.</Alert>)}
       {!state.manage&&exam?.timing==='shared'&&!exam.questions?.length&&<DraftRecovery exam={exam} classId={classId} userId={userId}/>}
@@ -844,9 +865,9 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
       {exam?.phase==='published'&&!hiddenReview&&<section className="mt-3"><h3 className="h5">Bảng xếp hạng buổi kiểm tra</h3><Ranking rows={exam.ranking}/></section>}
       {state.manage&&user?.role==='admin'&&exam&&!hiddenReview&&['published','cancelled'].includes(exam.phase)&&
         <Button variant="outline-danger" size="sm" className="mt-3 me-2" disabled={historyBusy} onClick={()=>void archiveReview(exam)}><i className="bi bi-trash me-1"/>Xóa mục đề này</Button>}
-      {state.manage&&<Button className="mt-3" variant="outline-secondary" size="sm" disabled={historyBusy}
+      {state.manage&&<Button className="live-exam-panel-trigger live-exam-history-trigger" variant="outline-secondary" disabled={historyBusy}
         aria-expanded={history!==null} onClick={async()=>{if(history){historyRequest.current++;setHistory(null);setPast(null);setPastId('');return;}setHistoryBusy(true);try{setHistory((await api.get(base+'/history')).data);}catch(err){setError(errorText(err));}finally{setHistoryBusy(false);}}}>
-        <i className={'bi me-2 '+(history?'bi-chevron-up':'bi-chevron-down')}/>{history?'Ẩn lịch sử':'Lịch sử đáp án và đề kiểm tra'}{history&&' ('+oldExams.length+')'}
+        <i className="bi bi-clock-history live-exam-panel-icon" aria-hidden="true"/><span>Lịch sử đáp án và đề kiểm tra{history&&' ('+oldExams.length+')'}</span><i className="bi bi-chevron-down live-exam-panel-chevron" aria-hidden="true"/>
       </Button>}
       {history&&<section className="border rounded p-3 mt-2">
         <Form.Group><Form.Label>Chọn đề kiểm tra đã làm</Form.Label>
