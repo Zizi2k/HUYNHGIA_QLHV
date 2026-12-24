@@ -47,6 +47,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/classes', classRoutes);
 app.use('/api/community', require('./routes/communityRoutes'));
+app.use('/api/event-hub', require('./routes/eventHubRoutes'));
 app.use('/api/teaching-payroll', require('./routes/teachingPayrollRoutes'));
 app.use('/api/staff-departments', require('./routes/staffDepartmentRoutes'));
 app.use('/api/staff-rota', require('./routes/staffRotaRoutes'));

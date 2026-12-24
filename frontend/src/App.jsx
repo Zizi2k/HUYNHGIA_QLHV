@@ -20,6 +20,7 @@ import TuitionReceiptDeskPage from './pages/TuitionReceiptDeskPage';
 import FeeDebtPage from './pages/FeeDebtPage';
 import StudentsPage from './pages/StudentsPage';
 import CommunityPage from './pages/CommunityPage';
+import EventHubPage from './pages/EventHubPage';
 import CourseStudyPlansPage from './pages/CourseStudyPlansPage';
 import AdminStaffPage from './pages/AdminStaffPage';
 import AuditPage from './pages/AuditPage';
@@ -39,6 +40,7 @@ function App() {
             <Route path="/" element={<DashboardPage />} />
             <Route path="/classes" element={<ClassesPage />} />
             <Route path="/community" element={<CommunityPage />} />
+            <Route path="/event-hub" element={<EventHubPage />} />
             <Route path="/classes/:id" element={<ClassDetailPage />} />
             <Route path="/quizzes/:id" element={<QuizPage />} />
             <Route path="/users" element={<UsersPage />} />
