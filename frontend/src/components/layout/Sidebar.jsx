@@ -48,6 +48,7 @@ export default function Sidebar({ collapsed, inMobileMenu, onNavigate }) {
           <NavItem to="/" icon="speedometer2" label="Tổng quan" end />
           <NavItem to="/classes" icon="collection" label="Lớp học" />
           <NavItem to="/community" icon="chat-square-text" label="Cộng đồng chia sẻ" />
+          <NavItem to="/event-hub" icon="calendar2-check" label="Bảng tin & Sự kiện" />
           <NavItem to="/course-study-plans" icon="calendar-week" label="Lịch học & tiến độ" />
           <NavItem to="/promo" icon="mortarboard" label="Khóa học" />
           <NavItem to="/honor" icon="trophy" label="Bảng vinh danh" />
