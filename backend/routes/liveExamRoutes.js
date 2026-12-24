@@ -256,6 +256,48 @@ router.post('/start',wrap(async(req,res,manage)=>{
     res.json({manage,exam:data,serverNow:Date.now()});
   }finally{await conn.rollback();conn.release();}
 }));
+router.post('/:examId/copy', wrap(async (req, res, manage) => {
+  teacher(manage);
+  const sourceClassId = Number(req.classId);
+  const targetClassId = req.body?.targetClassId;
+  const requestId = req.body?.requestId;
+  if (!Number.isSafeInteger(targetClassId) || targetClassId < 1 ||
+      typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(requestId)) {
+    return res.status(400).json({ message: 'Thông tin sao chép đề không hợp lệ.' });
+  }
+  if (!(await canManageClass(req.user, String(targetClassId)))) {
+    return res.status(403).json({ message: 'Bạn không quản lý lớp nhận đề.' });
+  }
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query('SELECT id FROM classes WHERE id=? FOR UPDATE', [targetClassId]);
+    const [[previous]] = await conn.query(
+      `SELECT id FROM live_exam_sessions WHERE class_id=?
+       AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.createRequestId'))=?
+       AND JSON_EXTRACT(data,'$.createdBy')=? LIMIT 1`,
+      [targetClassId, requestId, req.user.id],
+    );
+    if (previous) return res.json({ id: previous.id });
+    const [[row]] = await conn.query('SELECT data FROM live_exam_sessions WHERE id=? AND class_id=?', [req.params.examId, sourceClassId]);
+    if (!row) return res.status(404).json({ message: 'Không tìm thấy đề gốc.' });
+    const original = parse(row.data);
+    if (sourceClassId === targetClassId && !['grading', 'published'].includes(original.phase)) {
+      return res.status(409).json({ message: 'Chỉ mở lượt làm lại khi đề gốc đã kết thúc.' });
+    }
+    const { copyExam } = require('../services/liveExamCopy');
+    const now = Date.now();
+    const fresh = await copyExam(conn, original, sourceClassId, targetClassId, await classStudents(conn, targetClassId), req.user.id, now);
+    fresh.createRequestId = requestId;
+    await conn.query('INSERT INTO live_exam_sessions (id,class_id,started_at,data) VALUES (?,?,?,?)',
+      [fresh.id, targetClassId, now, JSON.stringify(fresh)]);
+    await conn.commit();
+    res.status(201).json({ id: fresh.id });
+  } finally {
+    await conn.rollback();
+    conn.release();
+  }
+}));
 router.post('/:examId/essay-suggestion',wrap(async(req,res,manage)=>{
   teacher(manage);
   const { studentId, questionId, rubric = '' } = req.body || {};

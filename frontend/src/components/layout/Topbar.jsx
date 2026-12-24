@@ -28,7 +28,7 @@ export default function Topbar({ onToggleSidebar, appearance, onAppearanceChange
   const isSuper = isSuperAdmin(user);
   const adminScope = getAdminScope(user);
   const modules = [
-    ['Tổng quan', '/'], ['Lớp học', '/classes'], ['Lịch học và tiến độ', '/course-study-plans'],
+    ['Tổng quan', '/'], ['Lớp học', '/classes'], ['Cộng đồng chia sẻ', '/community'], ['Lịch học và tiến độ', '/course-study-plans'],
     ['Khóa học', '/promo'], ['Bảng vinh danh', '/honor'],
     ...(isAdmin ? [['Học viên', '/students'], ['Học phí', '/tuition'], ['Phiếu thu', '/tuition-receipts'],
       ['Nợ phí', '/fee-debts'], ['Người dùng', '/users']] : []),

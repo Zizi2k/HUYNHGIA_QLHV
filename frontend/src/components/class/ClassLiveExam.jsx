@@ -12,6 +12,62 @@ function Spreadsheet({ workbook, value, onChange }) {
     <Workbook workbook={workbook} value={value} onChange={onChange}/>
   </Suspense>;
 }
+function ExamCopyDialog({base,classId,source,mode,onClose,onCopied}) {
+  const [target,setTarget]=useState(mode==='retry'?String(classId):'');
+  const [classes,setClasses]=useState([]);
+  const [loading,setLoading]=useState(mode==='share');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const request=useRef(null);
+  useEffect(()=>{
+    if(mode!=='share')return;
+    const controller=new AbortController();
+    api.get('/classes/share-targets',{params:{exclude_class_id:classId},signal:controller.signal})
+      .then(({data})=>{if(!controller.signal.aborted)setClasses(data);})
+      .catch(err=>{if(!controller.signal.aborted)setError(errorText(err));})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[classId,mode]);
+
+  async function copy(event){
+    event.preventDefault();
+    if(busy||!target)return;
+    setBusy(true);setError('');
+    if(request.current?.target!==target)request.current={target,id:crypto.randomUUID()};
+    try{
+      const {data}=await api.post(base+'/'+source.id+'/copy',{targetClassId:Number(target),requestId:request.current.id});
+      onCopied(data.id,mode);
+    }catch(err){setError(errorText(err));}
+    finally{setBusy(false);}
+  }
+
+  return <Modal show onHide={busy?undefined:onClose} aria-labelledby="live-exam-copy-title">
+    <Form onSubmit={copy}>
+      <Modal.Header closeButton={!busy}><Modal.Title id="live-exam-copy-title">
+        {mode==='retry'?'Mở lượt làm lại':'Chia sẻ đề sang lớp khác'}
+      </Modal.Title></Modal.Header>
+      <Modal.Body>
+        <p className="fw-semibold">{source.title}</p>
+        <p className="small text-body-secondary">{mode==='retry'
+          ? 'Lượt mới mở ngay cho học viên của đề gốc còn trong lớp. Bài làm và thời gian được đặt lại. Lượt cũ vẫn lưu trong lịch sử.'
+          : 'Đề sẽ mở ngay cho học viên của lớp nhận, với cùng nội dung, cách tính giờ và thang điểm.'}</p>
+        {error&&<Alert variant="warning">{error}</Alert>}
+        {mode==='share'&&<Form.Group controlId="live-exam-copy-target">
+          <Form.Label>Lớp nhận đề</Form.Label>
+          <Form.Select required value={target} disabled={busy||loading} onChange={event=>setTarget(event.target.value)}>
+            <option value="">{loading?'Đang tải lớp…':classes.length?'Chọn lớp':'Không có lớp nhận phù hợp'}</option>
+            {classes.map(item=><option key={item.id} value={item.id}>{item.name}{item.code?' · '+item.code:''}</option>)}
+          </Form.Select>
+        </Form.Group>}
+      </Modal.Body>
+      <Modal.Footer>
+        <Button variant="secondary" type="button" disabled={busy} onClick={onClose}>Hủy</Button>
+        <Button type="submit" disabled={busy||!target}>{busy?'Đang xử lý…':mode==='retry'?'Mở lượt mới':'Chia sẻ và mở đề'}</Button>
+      </Modal.Footer>
+    </Form>
+  </Modal>;
+}
+
 function ExamPanel({title,icon,defaultOpen=false,children}) {
   const [open,setOpen]=useState(defaultOpen);
   const id=useId();
@@ -723,6 +779,8 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
   const [selectedExamId, setSelectedExamId] = useState('');
   const [progressTarget,setProgressTarget]=useState(null);
   const [granting, setGranting] = useState(false);
+  const [copyAction,setCopyAction]=useState(null);
+  const [copyNotice,setCopyNotice]=useState('');
   const [past,setPast]=useState(null),[pastId,setPastId]=useState('');
   const [historyBusy,setHistoryBusy]=useState(false);
   const [archivedIds,setArchivedIds]=useState([]);
@@ -811,6 +869,21 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
           try { await act('grantStudents', { studentIds }); setGranting(false); }
           catch { setGranting(false); }
         }} />}
+      {state.manage&&exam&&<div className="d-flex flex-wrap gap-2 my-2">
+        {['grading','published'].includes(exam.phase)&&<Button size="sm" variant="outline-primary" disabled={busy}
+          onClick={()=>setCopyAction({source:exam,mode:'retry'})}>Cho làm lại</Button>}
+        <Button size="sm" variant="outline-secondary" disabled={busy}
+          onClick={()=>setCopyAction({source:exam,mode:'share'})}>Chia sẻ đề</Button>
+      </div>}
+      {copyNotice&&<Alert variant="success" dismissible onClose={()=>setCopyNotice('')}>{copyNotice}</Alert>}
+      {state.manage&&copyAction&&<ExamCopyDialog key={copyAction.mode+':'+copyAction.source.id}
+        base={base} classId={classId} source={copyAction.source} mode={copyAction.mode} onClose={()=>setCopyAction(null)}
+        onCopied={(id,mode)=>{
+          generation.current++;
+          if(mode==='retry')setSelectedExamId(id);
+          setCopyNotice(mode==='retry'?'Đã mở lượt làm lại.':'Đã chia sẻ và mở đề ở lớp nhận.');
+          setCopyAction(null);
+        }}/>}
       {connectionError&&<Alert variant="warning">{connectionError} Đang kết nối lại…</Alert>}
       {error&&<Alert variant="warning" dismissible onClose={()=>setError('')}>{error}</Alert>}
       {builder&&<ExamBuilder base={base} Document={Document} Editor={Editor} busy={busy}
@@ -880,6 +953,11 @@ export default function ClassLiveExam({classId,userId,Document,Editor,active=tru
         </Form.Group>
         {past&&past.id===pastId&&past.id!==exam?.id&&<>
           {['grading','published'].includes(past.phase)&&<ReviewDisclosure key={'history-review:'+past.id} exam={past} Document={Document} manage/>}
+          <div className="d-flex flex-wrap gap-2 mt-2">
+            {['grading','published'].includes(past.phase)&&<Button size="sm" variant="outline-primary"
+              onClick={()=>setCopyAction({source:past,mode:'retry'})}>Cho làm lại</Button>}
+            <Button size="sm" variant="outline-secondary" onClick={()=>setCopyAction({source:past,mode:'share'})}>Chia sẻ đề</Button>
+          </div>
           <ExamSolutionEditor key={'history-solutions:'+past.id} exam={past} busy={historyBusy} Editor={Editor} Document={Document}
             save={async(questionId,solution)=>{
               const id=past.id;
