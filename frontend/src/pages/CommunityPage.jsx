@@ -293,6 +293,10 @@ function CommunityRoom({ branch, config, user }) {
 
 export default function CommunityPage() {
   const { user } = useAuth();
+  const [chatTheme,setChatTheme]=useState(()=>{
+    try { return localStorage.getItem('hg-community-chat-theme') === 'light' ? 'light' : 'dark'; }
+    catch { return 'dark'; }
+  });
   const [config, setConfig] = useState(null);
   const [branch, setBranch] = useState('');
   const [error, setError] = useState('');
@@ -308,12 +312,26 @@ export default function CommunityPage() {
     return () => controller.abort();
   }, []);
 
-  return <div className="community-page community-night" data-bs-theme="dark">
-    <h1 className="h3 mb-3">Cộng đồng chia sẻ</h1>
+  const dark=chatTheme==='dark';
+  function toggleTheme(){
+    const next=dark?'light':'dark';
+    setChatTheme(next);
+    try { localStorage.setItem('hg-community-chat-theme',next); } catch { /* unavailable */ }
+  }
+
+  return <div className="community-page">
+    <div className="community-page-heading">
+      <h1 className="h3 mb-0">Cộng đồng chia sẻ</h1>
+      <button type="button" className="community-theme-toggle" onClick={toggleTheme}
+        aria-label="Chế độ tối của khung chat" aria-pressed={dark}>
+        <i className={dark?'bi bi-moon-stars':'bi bi-sun'} aria-hidden="true" />
+        {dark?'Chế độ tối':'Chế độ sáng'}
+      </button>
+    </div>
     {error && <Alert variant="warning">{error}</Alert>}
     {!config && !error && <p role="status">Đang tải cộng đồng…</p>}
     {config && !branch && <Alert variant="info">Tài khoản chưa được gán chi nhánh HG hoặc EG.</Alert>}
-    {branch && user && <div className="community-layout">
+    {branch && user && <div className={`community-layout ${dark?'community-night':'community-day'}`} data-bs-theme={chatTheme}>
       <nav className="community-rooms" aria-label="Phòng cộng đồng">
         <h2>Phòng trò chuyện</h2>
         {config.branches.map(value => <button type="button" className="community-room-button" key={value}
