@@ -45,7 +45,7 @@ export default function Sidebar({ collapsed, inMobileMenu, onNavigate }) {
       <nav className="app-sidebar-nav" onClick={handleClick}>
         <div className="app-sidebar-section">
           {!collapsed && <div className="app-sidebar-section-label">Điều hướng chính</div>}
-          <NavItem to="/" icon="speedometer2" label="Tổng quan" end />
+          <NavItem to="/dashboard" icon="speedometer2" label="Tổng quan" end />
           <NavItem to="/classes" icon="collection" label="Lớp học" />
           <NavItem to="/community" icon="chat-square-text" label="Cộng đồng chia sẻ" />
           <NavItem to="/event-hub" icon="calendar2-check" label="Bảng tin & Sự kiện" />

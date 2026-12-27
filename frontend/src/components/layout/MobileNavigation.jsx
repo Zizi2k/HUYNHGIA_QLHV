@@ -2,7 +2,7 @@ import { NavLink } from 'react-router-dom';
 
 export default function MobileNavigation({ staff, open, onMore }) {
   const items = [
-    { to: '/', icon: 'grid', label: 'Tổng quan' },
+    { to: '/dashboard', icon: 'grid', label: 'Tổng quan' },
     { to: '/classes', icon: 'collection', label: 'Lớp học' },
     staff
       ? { to: '/staff-clock', icon: 'camera', label: 'Chấm công', primary: true }
