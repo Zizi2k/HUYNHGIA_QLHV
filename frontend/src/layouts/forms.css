@@ -1,0 +1,96 @@
+/* Shared form styling for dialogs and inline editors. */
+@media screen {
+  :root {
+    --hg-form-edge: var(--hg-edge, var(--bs-border-color));
+    --hg-form-surface: var(--hg-surface, var(--bs-body-bg));
+    --hg-form-band: var(--hg-tint, var(--bs-tertiary-bg));
+    --hg-form-focus: var(--hg-accent, var(--app-primary, #4f46c7));
+    --hg-form-padding: clamp(1rem, 2.8vw, 1.625rem);
+  }
+
+  html .modal-content:has(form) {
+    border-radius: .875rem;
+    box-shadow: 0 16px 50px rgb(15 23 42 / 20%), 0 0 0 4px rgb(255 255 255 / 20%);
+  }
+
+  html .modal-content:has(form) :is(.modal-header, .modal-footer) {
+    flex-shrink: 0;
+    padding: .875rem var(--hg-form-padding);
+    background: var(--hg-form-band);
+    border-color: var(--hg-form-edge);
+  }
+
+  html .modal-content:has(form) .modal-title {
+    font-size: clamp(1.125rem, 2vw, 1.375rem);
+    font-weight: 650;
+    line-height: 1.35;
+  }
+
+  html .modal-content:has(form) .modal-body {
+    padding: var(--hg-form-padding);
+    background-color: var(--hg-form-surface);
+  }
+
+  html .modal-content:has(form) .modal-footer .btn {
+    margin-block: 0;
+  }
+
+  html .modal-content:has(form) .modal-footer .btn-secondary {
+    --bs-btn-bg: var(--hg-form-surface);
+    --bs-btn-color: var(--hg-ink, var(--bs-body-color));
+    --bs-btn-border-color: var(--hg-form-edge);
+    --bs-btn-hover-bg: var(--hg-form-band);
+    --bs-btn-hover-color: var(--hg-ink, var(--bs-body-color));
+    --bs-btn-hover-border-color: var(--hg-form-focus);
+  }
+
+  html :is(form, .modal, .offcanvas) :is(.form-label, .col-form-label) {
+    font-size: .875rem;
+    font-weight: 600;
+    margin-bottom: .375rem;
+  }
+
+  html :is(form, .modal, .offcanvas) :is(.form-control, .form-select) {
+    --bs-border-radius: .4375rem;
+    border-color: var(--hg-form-edge);
+    font-size: .9375rem;
+  }
+
+  html :is(form, .modal, .offcanvas) :is(.form-control, .form-select):not(.form-control-sm, .form-select-sm, .form-control-lg, .form-select-lg) {
+    min-height: 2.375rem;
+  }
+
+  html :is(form, .modal, .offcanvas) :is(.form-control, .form-select):focus:not(.is-invalid, .is-valid) {
+    border-color: var(--hg-form-focus);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--hg-form-focus) 22%, transparent);
+  }
+
+  .hg-form-section {
+    min-width: 0;
+    margin-bottom: 1.25rem;
+  }
+
+  .hg-form-section > legend {
+    float: none;
+    width: auto;
+    margin-bottom: .75rem;
+    font-size: 1rem;
+    font-weight: 650;
+  }
+
+  .hg-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .875rem 1rem;
+  }
+
+  .hg-form-span {
+    grid-column: 1 / -1;
+  }
+}
+
+@media screen and (max-width: 575.98px) {
+  .hg-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
