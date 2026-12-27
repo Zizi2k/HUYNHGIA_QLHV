@@ -306,7 +306,7 @@ export default function EventHubPage() {
       <Modal.Header closeButton><Modal.Title id="hub-detail-title">{detail.title}</Modal.Title></Modal.Header>
       <Modal.Body>
         {error&&<Alert variant="warning">{error}</Alert>}
-        {detail.cover_mime&&<Cover item={detail} variant="detail" revision={revision} />}
+        {detail.cover_mime&&<Cover item={detail} variant={detail.kind === 'news' ? 'news-detail' : 'detail'} revision={revision} />}
         <Badge className="hub-category">{detail.category}</Badge>
         {detail.kind==='event'&&<p className="mt-2"><strong>{prettyDate(detail.starts_ms)} – {prettyDate(detail.ends_ms)}</strong>{detail.location&&<><br/>{detail.location}</>}</p>}
         {detail.summary&&<p className="fw-semibold">{detail.summary}</p>}
