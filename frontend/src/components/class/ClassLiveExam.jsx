@@ -97,7 +97,7 @@ const errorText = err => err.response?.data?.message || 'Không thể kết nố
 const number = n => Number(n).toLocaleString('vi-VN');
 const vnDateTime = value => new Date(value).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'});
 const vnInput = value => new Date(value + 7 * 3600000).toISOString().slice(0,16);
-const scheduleMillis = value => value ? Date.parse(value + ':00+07:00') : NaN;
+const scheduleMillis = value => value ? Date.parse(value + '+07:00') : NaN;
 const examPhaseLabel = {
   scheduled: 'Hẹn giờ', open: 'Đang mở', grading: 'Đang chấm',
   published: 'Đã công bố', cancelled: 'Đã hủy',
@@ -253,11 +253,19 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
       </div>}
       {!appendTo&&<div className="border rounded p-3 mb-3">
         <Form.Label className="fw-semibold">Thời gian mở đề</Form.Label>
-        <Form.Select value={startMode} onChange={e=>setStartMode(e.target.value)} aria-label="Thời gian mở đề">
+        <Form.Select value={startMode} onChange={e=>{
+          const mode=e.target.value;
+          if(mode==='later'&&!(scheduleMillis(startTime)>Date.now()))setStartTime(vnInput(Date.now()+15*60000));
+          setStartMode(mode);
+        }} aria-label="Thời gian mở đề">
           <option value="now">Mở ngay</option><option value="later">Hẹn giờ mở đề</option>
         </Form.Select>
-        {startMode==='later'&&<Form.Group className="mt-2"><Form.Label>Ngày và giờ bắt đầu (giờ Việt Nam)</Form.Label>
-          <Form.Control type="datetime-local" min={vnInput(Date.now()+60000)} value={startTime} onChange={e=>setStartTime(e.target.value)} />
+        {startMode==='later'&&<Form.Group className="mt-2" controlId="live-exam-start-time"><Form.Label>Ngày và giờ bắt đầu (giờ Việt Nam)</Form.Label>
+          <Form.Control type="datetime-local" min={vnInput(Date.now()+60000)} value={startTime}
+            isInvalid={!validSchedule} aria-describedby="live-exam-start-hint" onChange={e=>setStartTime(e.target.value)} />
+          <Form.Text id="live-exam-start-hint">
+            {validSchedule ? 'Đề sẽ tự mở lúc '+vnDateTime(scheduledAt)+' (giờ Việt Nam).' : 'Chọn ngày và giờ trong tương lai để lưu lịch mở đề.'}
+          </Form.Text>
         </Form.Group>}
       </div>}
       {!appendTo&&<div className="border rounded p-3 mb-3">
@@ -380,6 +388,7 @@ function ExamBuilder({base,onClose,onStart,Document,Editor,busy,appendTo=null}) 
     <Modal.Footer>
       <Button variant="secondary" onClick={onClose} disabled={busy||importing||imageUploading}>Hủy</Button>
       <Button disabled={busy||importing||imageUploading||!valid||!validTotal||!title.trim()||!validSchedule||!validDuration||(!appendTo&&audience==='selected'&&!studentIds.length)} onClick={async()=>{
+        if(startMode==='later'&&!(scheduledAt>Date.now())){setError('Giờ mở đề phải ở trong tương lai.');return;}
         if(!window.confirm(appendTo?'Bổ sung tự luận vào đề đang mở? Học viên đã hoàn thành sẽ nhận thêm thời gian cho phần mới.':startMode==='later'?'Hẹn giờ mở đề lúc '+vnDateTime(scheduledAt)+'?':'Mở đề ngay cho '+(audience==='class'?'cả lớp':studentIds.length+' học viên đã chọn')+'?'))return;
         setError('');
         try{await onStart({title,requestId,scheduledAt,timing,...(!appendTo&&audience==='selected'?{studentIds}:{}),totalSeconds:shared?Number(minutes)*60:null,questions:questions.map(q=>({...q,seconds:shared?60:Number(q.seconds),maxPoints:Number(q.maxPoints)}))});}
