@@ -28,7 +28,7 @@ export default function Topbar({ onToggleSidebar, appearance, onAppearanceChange
   const isSuper = isSuperAdmin(user);
   const adminScope = getAdminScope(user);
   const modules = [
-    ['Tổng quan', '/'], ['Lớp học', '/classes'], ['Cộng đồng chia sẻ', '/community'], ['Bảng tin & Sự kiện', '/event-hub'], ['Lịch học và tiến độ', '/course-study-plans'],
+    ['Tổng quan', '/dashboard'], ['Lớp học', '/classes'], ['Cộng đồng chia sẻ', '/community'], ['Bảng tin & Sự kiện', '/event-hub'], ['Lịch học và tiến độ', '/course-study-plans'],
     ['Khóa học', '/promo'], ['Bảng vinh danh', '/honor'],
     ...(isAdmin ? [['Học viên', '/students'], ['Học phí', '/tuition'], ['Phiếu thu', '/tuition-receipts'],
       ['Nợ phí', '/fee-debts'], ['Người dùng', '/users']] : []),
@@ -39,7 +39,7 @@ export default function Topbar({ onToggleSidebar, appearance, onAppearanceChange
   ];
   const normalize = (value) => value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/g, 'd');
   const matches = query.trim() ? modules.filter(([name]) => normalize(name).includes(normalize(query.trim()))) : [];
-  const currentModule = modules.find(([, route]) => route === '/' ? pathname === route : pathname.startsWith(route + '/') || pathname === route);
+  const currentModule = modules.find(([, route]) => pathname === route || pathname.startsWith(route + '/'));
   const pageLabel = currentModule?.[0] || (/^\/profile\//.test(pathname) ? 'Trang cá nhân' :
     /^\/quizzes\//.test(pathname) ? 'Bài kiểm tra' : 'Huỳnh Gia');
   const goToModule = (route) => {
@@ -158,8 +158,8 @@ export default function Topbar({ onToggleSidebar, appearance, onAppearanceChange
           </Dropdown>
         </div>
       </header>
-      {studio && currentModule && pathname !== '/' && <nav className="studio-breadcrumb" aria-label="Đường dẫn">
-        <Link to="/">Tổng quan</Link><span aria-hidden="true">/</span><strong>{currentModule[0]}</strong>
+      {studio && currentModule && pathname !== '/dashboard' && <nav className="studio-breadcrumb" aria-label="Đường dẫn">
+        <Link to="/dashboard">Tổng quan</Link><span aria-hidden="true">/</span><strong>{currentModule[0]}</strong>
       </nav>}
 
       {isSuper&&<SystemAppearanceModal show={showSystemAppearance} onHide={()=>setShowSystemAppearance(false)}/>}

@@ -29,7 +29,7 @@ export default function Navbar() {
           <BSNavbar.Toggle aria-controls="nav" />
           <BSNavbar.Collapse id="nav">
             <Nav className="me-auto">
-              <Nav.Link as={Link} to="/">Tổng quan</Nav.Link>
+              <Nav.Link as={Link} to="/dashboard">Tổng quan</Nav.Link>
               <Nav.Link as={Link} to="/classes">Lớp học</Nav.Link>
               {user?.role === 'admin' && (
                 <Nav.Link as={Link} to="/users">Quản lý người dùng</Nav.Link>

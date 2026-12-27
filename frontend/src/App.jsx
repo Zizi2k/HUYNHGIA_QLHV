@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { BrandingProvider } from './context/BrandingContext';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import AuthSessionHandler from './components/auth/AuthSessionHandler';
 import MainLayout from './layouts/MainLayout';
 import LoginPage from './pages/LoginPage';
@@ -29,6 +29,11 @@ import ProfilePage from './pages/ProfilePage';
 import PromoCoursesPage from './pages/PromoCoursesPage';
 import AIChatbot from "./components/ai/AIChatbot";
 
+function HomeRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={user?.role === 'admin' ? '/dashboard' : '/event-hub'} replace />;
+}
+
 function App() {
   return (
     <AuthProvider><BrandingProvider>
@@ -37,7 +42,8 @@ function App() {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route element={<MainLayout />}>
-            <Route path="/" element={<DashboardPage />} />
+            <Route path="/" element={<HomeRedirect />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/classes" element={<ClassesPage />} />
             <Route path="/community" element={<CommunityPage />} />
             <Route path="/event-hub" element={<EventHubPage />} />
