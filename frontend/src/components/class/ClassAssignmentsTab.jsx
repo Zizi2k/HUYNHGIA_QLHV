@@ -21,7 +21,7 @@ import AttachmentList from '../common/AttachmentList';
 import ContentAttachmentPreview from '../common/ContentAttachmentPreview';
 
 const emptyForm = {
-  title: '', description: '', deadline: '',
+  title: '', description: '', deadline: '', group_id: '',
   visible_from: '', is_hidden: false,
   attachments: emptyAttachmentDraft(),
 };
@@ -75,7 +75,7 @@ export default function ClassAssignmentsTab({
 
   const openCreate = () => {
     setEditingId(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm, group_id: selectedGroup ? String(selectedGroup.id) : '' });
     setError('');
     setShowForm(true);
   };
@@ -84,6 +84,7 @@ export default function ClassAssignmentsTab({
     setEditingId(a.id);
     setForm({
       title: a.title,
+      group_id: a.group_id == null ? '' : String(a.group_id),
       description: a.description || '',
       deadline: a.deadline ? a.deadline.slice(0, 16) : '',
       visible_from: toDatetimeLocalValue(a.visible_from),
@@ -166,6 +167,7 @@ export default function ClassAssignmentsTab({
         title: form.title,
         description: form.description,
         deadline: form.deadline || null,
+        group_id: form.group_id ? Number(form.group_id) : null,
       };
       appendVisibilityFields(base, form);
 
@@ -177,6 +179,7 @@ export default function ClassAssignmentsTab({
         formData.append('title', form.title);
         formData.append('description', form.description || '');
         formData.append('deadline', form.deadline || '');
+        formData.append('group_id', form.group_id);
         appendVisibilityFields(formData, form);
         appendAttachmentsToFormData(formData, draft);
         if (!editingId) formData.append('class_id', classId);
@@ -234,7 +237,7 @@ export default function ClassAssignmentsTab({
 
   const renderVisibilityFields = () => (
     <>
-      <Form.Group className="mb-3">
+      <Form.Group controlId="assignment-visible-from">
         <Form.Label>Thời điểm hiển thị cho học sinh</Form.Label>
         <Form.Control
           type="datetime-local"
@@ -245,7 +248,7 @@ export default function ClassAssignmentsTab({
           Để trống = hiển thị ngay (khi không bật ẩn). Học sinh chỉ thấy sau thời điểm này.
         </Form.Text>
       </Form.Group>
-      <Form.Group className="mb-3">
+      <Form.Group className="hg-form-span">
         <Form.Check
           type="switch"
           id="assignment-hidden-switch"
@@ -468,6 +471,8 @@ export default function ClassAssignmentsTab({
       <Modal
         show={showForm}
         onHide={() => setShowForm(false)}
+        size="lg"
+        centered
         scrollable
         dialogClassName="scrollable-form-modal"
       >
@@ -477,33 +482,44 @@ export default function ClassAssignmentsTab({
         <Form id="assignment-form" onSubmit={handleSave}>
           <Modal.Body>
             {error && <Alert variant="danger" className="py-2">{error}</Alert>}
-            <Form.Group className="mb-3">
-              <Form.Label>Tiêu đề</Form.Label>
-              <Form.Control
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                required
-              />
-            </Form.Group>
-            <Form.Group className="mb-3">
-              <Form.Label>Mô tả</Form.Label>
-              <Form.Control
-                as="textarea"
-                rows={3}
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-              />
-            </Form.Group>
-            <Form.Group className="mb-3">
-              <Form.Label>Hạn nộp</Form.Label>
-              <Form.Control
-                type="datetime-local"
-                value={form.deadline}
-                onChange={(e) => setForm({ ...form, deadline: e.target.value })}
-              />
-            </Form.Group>
-
-            {renderVisibilityFields()}
+            <fieldset className="hg-form-section">
+              <legend>Thông tin bài tập</legend>
+              <div className="hg-form-grid">
+                <Form.Group controlId="assignment-title">
+                  <Form.Label>Tiêu đề</Form.Label>
+                  <Form.Control value={form.title}
+                    onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+                </Form.Group>
+                <Form.Group controlId="assignment-group">
+                  <Form.Label>Nhóm bài tập</Form.Label>
+                  <Form.Select value={form.group_id}
+                    onChange={(e) => setForm({ ...form, group_id: e.target.value })}>
+                    <option value="">Chưa phân loại</option>
+                    {form.group_id && !known.has(form.group_id) && (
+                      <option value={form.group_id}>Nhóm hiện tại</option>
+                    )}
+                    {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+                  </Form.Select>
+                  {groupError && <Form.Text>{groupError}</Form.Text>}
+                </Form.Group>
+                <Form.Group controlId="assignment-description" className="hg-form-span">
+                  <Form.Label>Mô tả</Form.Label>
+                  <Form.Control as="textarea" rows={3} value={form.description}
+                    onChange={(e) => setForm({ ...form, description: e.target.value })} />
+                </Form.Group>
+              </div>
+            </fieldset>
+            <fieldset className="hg-form-section">
+              <legend>Thời gian và hiển thị</legend>
+              <div className="hg-form-grid">
+                <Form.Group controlId="assignment-deadline">
+                  <Form.Label>Hạn nộp</Form.Label>
+                  <Form.Control type="datetime-local" value={form.deadline}
+                    onChange={(e) => setForm({ ...form, deadline: e.target.value })} />
+                </Form.Group>
+                {renderVisibilityFields()}
+              </div>
+            </fieldset>
 
             <AttachmentManager
               value={form.attachments}

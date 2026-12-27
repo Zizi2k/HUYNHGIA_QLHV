@@ -80,8 +80,31 @@ const getAssignments = async (req, res) => {  try {
   }
 };
 
+async function saveAssignmentGroup(conn, assignmentId, classId, groupId) {
+  // Omitted by existing clients and by visibility-only updates.
+  if (groupId === undefined) return;
+  if (groupId === null || groupId === '') {
+    await conn.query('DELETE FROM assignment_group_items WHERE assignment_id=?', [assignmentId]);
+    return;
+  }
+  if (!['string', 'number'].includes(typeof groupId) || !/^[1-9]\d{0,9}$/.test(String(groupId)) ||
+      Number(groupId) > 2147483647) {
+    throw new Error('Nhóm bài tập không hợp lệ');
+  }
+  const [[group]] = await conn.query(
+    'SELECT id FROM assignment_groups WHERE id=? AND class_id=? FOR UPDATE',
+    [groupId, classId],
+  );
+  if (!group) throw new Error('Không tìm thấy nhóm bài tập trong lớp này');
+  await conn.query(
+    `INSERT INTO assignment_group_items (assignment_id,group_id) VALUES (?,?)
+     ON DUPLICATE KEY UPDATE group_id=?`,
+    [assignmentId, group.id, group.id],
+  );
+}
+
 const createAssignment = async (req, res) => {
-  const conn = await pool.getConnection();
+  let conn;
   try {
     const { class_id, title, description, deadline } = req.body;
     if (!title?.trim()) {
@@ -93,6 +116,8 @@ const createAssignment = async (req, res) => {
     const legacy = syncLegacyColumns(attachments);
     const visibility = parseVisibilityFields(req.body);
 
+    if (req.body.group_id !== undefined) await ensureGroups();
+    conn = await pool.getConnection();
     await conn.beginTransaction();
 
     const [result] = await conn.query(
@@ -110,6 +135,7 @@ const createAssignment = async (req, res) => {
       await insertAttachments(conn, 'assignment', result.insertId, attachments);
     }
 
+    await saveAssignmentGroup(conn, result.insertId, class_id, req.body.group_id);
     await conn.commit();
     await logAction({
       actorId: req.user.id,
@@ -121,15 +147,15 @@ const createAssignment = async (req, res) => {
     });
     res.status(201).json({ message: 'Giao bài tập thành công', id: result.insertId });
   } catch (err) {
-    await conn.rollback();
+    await conn?.rollback();
     res.status(400).json({ message: err.message || 'Không thể tạo bài tập' });
   } finally {
-    conn.release();
+    conn?.release();
   }
 };
 
 const updateAssignment = async (req, res) => {
-  const conn = await pool.getConnection();
+  let conn;
   try {
     const classId = await getAssignmentClassId(req.params.id);
     if (!classId) {
@@ -143,6 +169,8 @@ const updateAssignment = async (req, res) => {
       return res.status(404).json({ message: 'Không tìm thấy bài tập' });
     }
 
+    if (req.body.group_id !== undefined) await ensureGroups();
+    conn = await pool.getConnection();
     await conn.beginTransaction();
 
     const attachments = await mergeAttachmentsOnUpdate(
@@ -163,6 +191,7 @@ const updateAssignment = async (req, res) => {
       return res.status(404).json({ message: 'Không tìm thấy bài tập' });
     }
 
+    await saveAssignmentGroup(conn, req.params.id, classId, req.body.group_id);
     await conn.commit();
     await logAction({
       actorId: req.user.id,
@@ -174,10 +203,10 @@ const updateAssignment = async (req, res) => {
     });
     res.json({ message: 'Cập nhật bài tập thành công' });
   } catch (err) {
-    await conn.rollback();
+    await conn?.rollback();
     res.status(400).json({ message: err.message || 'Không thể cập nhật bài tập' });
   } finally {
-    conn.release();
+    conn?.release();
   }
 };
 
