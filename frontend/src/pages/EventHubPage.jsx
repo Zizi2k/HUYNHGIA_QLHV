@@ -15,24 +15,24 @@ const phase = (item, now) => Number(item.ends_ms) <= now ? 'ended' : Number(item
 const canRegister = (item, now) => Boolean(item.registration_open) && phase(item, now) !== 'ended';
 const errorText = error => error.response?.data?.message || 'Không thể kết nối. Vui lòng thử lại.';
 
-function Cover({ item, variant = '', revision }) {
+function Cover({ item, variant = '', revision, position, alt = '' }) {
   const [image,setImage] = useState('');
   useEffect(() => {
     setImage('');
-    if (!item?.cover_mime) return;
+    if (!position && !item?.cover_mime) return;
     const controller = new AbortController();
     let url;
-    api.get('/event-hub/' + item.id + '/cover', {responseType:'blob',signal:controller.signal})
+    api.get('/event-hub/' + item.id + (position ? '/photos/' + position : '/cover'), {responseType:'blob',signal:controller.signal})
       .then(({data}) => {
         if (controller.signal.aborted) return;
         url=URL.createObjectURL(data);
         setImage(url);
       }).catch(()=>{});
     return ()=>{controller.abort();if(url)URL.revokeObjectURL(url);};
-  }, [item?.id,item?.cover_mime,revision]);
+  }, [item?.id,item?.cover_mime,revision,position]);
 
-  return <div className={`hub-cover hub-cover-${variant}`} aria-hidden="true">
-    {image ? <img src={image} alt="" /> : variant === 'hero'
+  return <div className={`hub-cover hub-cover-${variant}`} aria-hidden={alt ? undefined : true}>
+    {image ? <img src={image} alt={alt} /> : variant === 'hero'
       ? <img src="/event-hub-cover.webp" alt="" />
       : <i className={`bi ${item?.kind === 'news' ? 'bi-journal-text' : 'bi-calendar-event'}`} />}
   </div>;
@@ -77,6 +77,8 @@ function PostEditor({ item, categories, close, save, busy, error }) {
     featured:Boolean(item?.featured),registration:item ? Boolean(item.registration_open) : true,
   }));
   const [file,setFile] = useState(null);
+  const [photos,setPhotos] = useState([]);
+  const [photoError,setPhotoError] = useState('');
   const [removeCover,setRemoveCover] = useState(false);
   const event = draft.kind==='event';
   const change = (key,value) => setDraft(previous=>({...previous,[key]:value}));
@@ -98,13 +100,14 @@ function PostEditor({ item, categories, close, save, busy, error }) {
           } else form.set(key,typeof value==='boolean'?(value?'1':'0'):value);
         }
         if (file) form.set('cover',file);
+        if (!event) photos.forEach(photo=>form.append('photos',photo));
         if (removeCover) form.set('removeCover','1');
         save(form);
       }}>
         <fieldset disabled={busy} className="hub-editor-fields">
           <div className="hub-editor-row">
             <Form.Group controlId="hub-kind"><Form.Label>Loại bài</Form.Label>
-              <Form.Select value={draft.kind} disabled={Boolean(item)} onChange={e=>change('kind',e.target.value)}>
+              <Form.Select value={draft.kind} disabled={Boolean(item)} onChange={e=>{change('kind',e.target.value);setFile(null);setPhotos([]);setPhotoError('');}}>
                 <option value="event">Sự kiện</option><option value="news">Tin tức học tập</option>
               </Form.Select>
             </Form.Group>
@@ -126,11 +129,36 @@ function PostEditor({ item, categories, close, save, busy, error }) {
             <Form.Check id="hub-registration" label="Mở đăng ký tham gia" checked={draft.registration} onChange={e=>change('registration',e.target.checked)} />
             <Form.Check id="hub-featured" label="Ưu tiên hiển thị trên banner" checked={draft.featured} onChange={e=>change('featured',e.target.checked)} />
           </>}
-          <Form.Group controlId="hub-cover"><Form.Label>Ảnh bìa</Form.Label>
+          {event&&<Form.Group controlId="hub-cover"><Form.Label>Ảnh bìa</Form.Label>
             <Form.Control type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setFile(e.target.files[0]||null)} />
             <Form.Text>PNG, JPEG hoặc WebP, tối đa 4 MB.</Form.Text>
-          </Form.Group>
-          {item?.cover_mime&&!file&&<Form.Check id="hub-remove-cover" label="Gỡ ảnh bìa hiện tại" checked={removeCover} onChange={e=>setRemoveCover(e.target.checked)} />}
+          </Form.Group>}
+          {!event&&<Form.Group controlId="hub-news-photos">
+            <Form.Label>Ảnh tin tức</Form.Label>
+            <Form.Control type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={e=>{
+              const picked=Array.from(e.target.files);
+              e.target.value='';
+              const next=[...photos,...picked];
+              const existing=Number(item?.photo_count||0)+Number(Boolean(item?.cover_mime));
+              if(next.length+existing>6 || next.reduce((total,photo)=>total+photo.size,0)>4*1024*1024){
+                setPhotoError('Mỗi tin có tối đa 6 ảnh. Tổng dung lượng mỗi lần tải tối đa 4 MB.');
+                return;
+              }
+              setPhotoError('');
+              setPhotos(next);
+            }} />
+            <Form.Text>PNG, JPEG hoặc WebP. Tối đa 6 ảnh, tổng dung lượng mỗi lần tải tối đa 4 MB. Ảnh đầu tiên làm ảnh đại diện.</Form.Text>
+            {photoError&&<Alert variant="warning" className="mt-2">{photoError}</Alert>}
+            {photos.length>0&&<ul className="list-unstyled mb-0 mt-2">
+              {photos.map((photo,index)=><li className="d-flex align-items-center gap-2 mb-1" key={index}>
+                <span className="text-break">{photo.name}</span>
+                <Button type="button" size="sm" variant="outline-secondary" onClick={()=>{
+                  setPhotos(photos.filter((_,i)=>i!==index));setPhotoError('');
+                }}>Bỏ ảnh</Button>
+              </li>)}
+            </ul>}
+          </Form.Group>}
+          {event&&item?.cover_mime&&!file&&<Form.Check id="hub-remove-cover" label="Gỡ ảnh bìa hiện tại" checked={removeCover} onChange={e=>setRemoveCover(e.target.checked)} />}
         </fieldset>
       </Form>
     </Modal.Body>
@@ -311,6 +339,10 @@ export default function EventHubPage() {
         {detail.kind==='event'&&<p className="mt-2"><strong>{prettyDate(detail.starts_ms)} – {prettyDate(detail.ends_ms)}</strong>{detail.location&&<><br/>{detail.location}</>}</p>}
         {detail.summary&&<p className="fw-semibold">{detail.summary}</p>}
         <p className="hub-detail-text mb-0">{detail.body}</p>
+        {detail.kind==='news'&&Number(detail.photo_count)>0&&<div className="hub-news-photos mt-3">
+          {Array.from({length:Number(detail.photo_count)},(_,index)=><Cover key={index} item={detail}
+            variant="news-detail" position={index+1} revision={revision} alt={'Ảnh '+(index+2)+' của '+detail.title} />)}
+        </div>}
       </Modal.Body>
       <Modal.Footer>
         {detail.canEdit&&<Button variant="outline-primary" disabled={busy} onClick={()=>{setEditorError('');setEditor({item:detail});}}>Sửa bài</Button>}

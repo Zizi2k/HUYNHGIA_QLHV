@@ -6,7 +6,7 @@ const { getUserScope } = require('../utils/adminScope');
 
 const router = express.Router();
 const categories = ['Tiếng Anh', 'Tin học MOS', 'Tiếng Trung', 'Toán học', 'Kỹ năng', 'Khác'];
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024, files: 1, fields: 12 } }).single('cover');
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024, files: 6, fields: 12 } }).fields([{ name: 'cover', maxCount: 1 }, { name: 'photos', maxCount: 6 }]);
 let schema;
 
 function route(handler) {
@@ -25,6 +25,10 @@ function route(handler) {
         pool.query(`CREATE TABLE IF NOT EXISTS hub_registrations (
           post_id INT UNSIGNED NOT NULL, user_id INT NOT NULL, PRIMARY KEY (post_id,user_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
+        pool.query(`CREATE TABLE IF NOT EXISTS hub_post_photos (
+          post_id INT UNSIGNED NOT NULL, position TINYINT UNSIGNED NOT NULL,
+          mime VARCHAR(20) NOT NULL, photo MEDIUMBLOB NOT NULL, PRIMARY KEY (post_id,position)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`),
       ]).catch(error => { schema = null; throw error; });
       await schema;
       await handler(req, res);
@@ -38,7 +42,7 @@ function authorOnly(req, res, next) {
 }
 
 function readCover(req, res, next) {
-  upload(req, res, error => error ? res.status(400).json({ message: 'Ảnh bìa tối đa 4 MB.' }) : next());
+  upload(req, res, error => error ? res.status(400).json({ message: 'Chọn tối đa 6 ảnh, mỗi ảnh tối đa 4 MB.' }) : next());
 }
 
 function coverMime(bytes) {
@@ -60,6 +64,7 @@ router.get('/', route(async (req, res) => {
   const [items] = await pool.query(
     `SELECT p.id,p.author_id,p.owner_scope,p.kind,p.category,p.title,p.summary,p.body,p.location,
       p.starts_ms,p.ends_ms,p.featured,p.registration_open,p.cover_mime,p.created_ms,
+      (SELECT COUNT(*) FROM hub_post_photos WHERE post_id=p.id) AS photo_count,
       r.user_id IS NOT NULL AS registered
       FROM hub_posts p LEFT JOIN hub_registrations r ON r.post_id=p.id AND r.user_id=?
       ORDER BY p.created_ms DESC,p.id DESC`, [req.user.id],
@@ -73,6 +78,15 @@ router.get('/:id/cover', route(async (req, res) => {
   const [[row]] = await pool.query('SELECT cover_mime,cover_data FROM hub_posts WHERE id=?', [req.params.id]);
   if (!row?.cover_data) return res.sendStatus(404);
   res.set('X-Content-Type-Options', 'nosniff').type(row.cover_mime).send(row.cover_data);
+}));
+
+router.get('/:id/photos/:position', route(async (req, res) => {
+  const [[row]] = await pool.query(
+    'SELECT f.mime,f.photo FROM hub_post_photos f JOIN hub_posts p ON p.id=f.post_id WHERE f.post_id=? AND f.position=?',
+    [req.params.id, req.params.position],
+  );
+  if (!row) return res.sendStatus(404);
+  res.set('X-Content-Type-Options', 'nosniff').type(row.mime).send(row.photo);
 }));
 
 async function savePost(req, res) {
@@ -89,28 +103,64 @@ async function savePost(req, res) {
     startTime <= 0 || endTime <= startTime || endTime > 4102444800000)) {
     return res.status(400).json({ message: 'Giờ kết thúc phải sau giờ bắt đầu.' });
   }
-  const mime = coverMime(req.file?.buffer);
-  if (req.file && !mime) return res.status(400).json({ message: 'Ảnh bìa phải là PNG, JPEG hoặc WebP.' });
+  let cover = req.files?.cover?.[0];
+  const photos = req.files?.photos ?? [];
+  const uploads = cover ? [cover, ...photos] : photos;
+  if ((event && photos.length) || uploads.some(file => !coverMime(file.buffer)) ||
+      uploads.reduce((total, file) => total + file.size, 0) > 4 * 1024 * 1024) {
+    return res.status(400).json({ message: 'Ảnh phải là PNG, JPEG hoặc WebP. Tổng dung lượng mỗi lần tải tối đa 4 MB.' });
+  }
   const values = [kind, category, title.trim(), summary.trim(), body.trim(), event ? location.trim() : null,
     startTime, endTime, event && featured === '1', event && registration === '1'];
   const scope = getUserScope(req.user);
-  if (!req.params.id) {
-    const [result] = await pool.query(
-      `INSERT INTO hub_posts (kind,category,title,summary,body,location,starts_ms,ends_ms,featured,registration_open,
-        author_id,owner_scope,cover_mime,cover_data,created_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [...values, req.user.id, scope, mime, req.file?.buffer ?? null, Date.now()],
-    );
-    return res.status(201).json({ id: result.insertId });
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    let id = req.params.id;
+    let count = 0;
+    if (id) {
+      const [[existing]] = await conn.query(
+        'SELECT cover_mime FROM hub_posts WHERE id=? AND kind=? AND (? IS NULL OR owner_scope=? OR author_id=?) FOR UPDATE',
+        [id, kind, scope, scope, req.user.id],
+      );
+      if (!existing) {
+        await conn.rollback();
+        return res.status(404).json({ message: 'Bài viết không tồn tại hoặc bạn không có quyền sửa.' });
+      }
+      const [[gallery]] = await conn.query('SELECT COUNT(*) AS total FROM hub_post_photos WHERE post_id=?', [id]);
+      count = Number(gallery.total);
+      if (!cover && !existing.cover_mime && !count) cover = photos.shift();
+      if (count + photos.length > 5) {
+        await conn.rollback();
+        return res.status(400).json({ message: 'Mỗi tin có tối đa 5 ảnh bổ sung ngoài ảnh đại diện.' });
+      }
+      const replaceCover = Boolean(cover) || removeCover === '1';
+      await conn.query(
+        `UPDATE hub_posts SET category=?,title=?,summary=?,body=?,location=?,starts_ms=?,ends_ms=?,featured=?,registration_open=?,
+         cover_mime=IF(?,?,cover_mime),cover_data=IF(?,?,cover_data) WHERE id=?`,
+        [...values.slice(1), replaceCover, coverMime(cover?.buffer), replaceCover, cover?.buffer ?? null, id],
+      );
+    } else {
+      cover ??= photos.shift();
+      const [result] = await conn.query(
+        `INSERT INTO hub_posts (kind,category,title,summary,body,location,starts_ms,ends_ms,featured,registration_open,
+         author_id,owner_scope,cover_mime,cover_data,created_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [...values, req.user.id, scope, coverMime(cover?.buffer), cover?.buffer ?? null, Date.now()],
+      );
+      id = result.insertId;
+    }
+    for (const photo of photos) {
+      await conn.query('INSERT INTO hub_post_photos (post_id,position,mime,photo) VALUES (?,?,?,?)',
+        [id, ++count, coverMime(photo.buffer), photo.buffer]);
+    }
+    await conn.commit();
+    res.status(req.params.id ? 200 : 201).json({ id: Number(id) });
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
   }
-  const [result] = await pool.query(
-    `UPDATE hub_posts SET category=?,title=?,summary=?,body=?,location=?,starts_ms=?,ends_ms=?,featured=?,registration_open=?,
-      cover_mime=IF(?,?,cover_mime),cover_data=IF(?,?,cover_data)
-      WHERE id=? AND kind=? AND (? IS NULL OR owner_scope=? OR author_id=?)`,
-    [...values.slice(1), Boolean(req.file) || removeCover === '1', mime,
-      Boolean(req.file) || removeCover === '1', req.file?.buffer ?? null, req.params.id, kind, scope, scope, req.user.id],
-  );
-  if (!result.affectedRows) return res.status(404).json({ message: 'Bài viết không tồn tại hoặc bạn không có quyền sửa.' });
-  res.json({ id: Number(req.params.id) });
 }
 
 router.post('/', authorOnly, readCover, route(savePost));
